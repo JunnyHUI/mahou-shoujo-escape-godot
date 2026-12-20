@@ -1,0 +1,87 @@
+==============================================================================
+LOCALISATION DELIVERABLE - SELF-CHECK REPORT
+generated: 2026-12-20 18:23:31
+input   : data/strings_0.3.18-online.tsv  (read-only, never modified)
+outputs : data/zh-en.tsv, data/zh-ja.tsv, data/terms.tsv
+==============================================================================
+
+SOURCE_LINES=2158
+UNIQUE_SOURCE=2158
+BATCH_ENTRIES=2162
+WRITTEN=2158
+DUPLICATE_ZH=4
+UNKNOWN_ZH(not in source)=0
+MISSING=0
+
+--- DUPLICATES ---
+（我）  ||  batch_0001.tsv:71  ||  batch_0003.tsv:1
+（+1）  ||  batch_0001.tsv:526  ||  batch_0003.tsv:2
+（黑色）  ||  batch_0003.tsv:315  ||  batch_0005.tsv:199
+（红色）  ||  batch_0003.tsv:316  ||  batch_0005.tsv:200
+
+SOURCE_LINES=2158
+JA_BATCH_ENTRIES=2158
+JA_WRITTEN=2158
+JA_AUTO_WS_REPAIRED=1
+JA_DUPLICATE_ZH=0
+JA_UNKNOWN_ZH=0
+JA_MISSING=0
+
+--- JA WHITESPACE REPAIRS ---
+邀请  ·   ->  邀请  ·     (jabatch_2014.tsv:156)
+
+========================================================================
+FINAL SELF-CHECK
+source: strings_0.3.18-online.tsv
+source sha256: 5c12a9770cdd4e5eeca9d42e1040b3b6bf71d29b8699442542980bf3d12e85f4
+source data rows: 2158
+
+------------------------------------------------------------------------
+EN TABLE: zh-en.tsv
+  bytes=120239  BOM=no
+  header: 'zh\ten\tnote'
+  data rows: 2158   (source: 2158)  OK
+  zh column identical to source row-for-row : YES (0 mismatches)
+  placeholder multisets identical            : YES (0 mismatches)
+  malformed rows (must be 3 columns)         : 0 []
+  note census: empty=2156  SKIP=2  UNSURE=0  other=0
+
+------------------------------------------------------------------------
+JA TABLE: zh-ja.tsv
+  bytes=139309  BOM=no
+  header: 'zh\tja\tnote'
+  data rows: 2158   (source: 2158)  OK
+  zh column identical to source row-for-row : YES (0 mismatches)
+  placeholder multisets identical            : YES (0 mismatches)
+  malformed rows (must be 3 columns)         : 0 []
+  note census: empty=2157  SKIP=1  UNSURE=0  other=0
+
+------------------------------------------------------------------------
+TERMS TABLE: terms.tsv
+  entries=112  malformed(not 3 cols)=0
+
+------------------------------------------------------------------------------
+INPUT INTEGRITY
+  strings_0.3.18-online.tsv sha256 = 5c12a9770cdd4e5eeca9d42e1040b3b6bf71d29b8699442542980bf3d12e85f4
+  expected (recorded before any work) = 5c12a9770cdd4e5eeca9d42e1040b3b6bf71d29b8699442542980bf3d12e85f4
+  verdict: UNCHANGED - the input file was only ever read.
+
+------------------------------------------------------------------------------
+JAPANESE QUALITY SCAN (zh-ja.tsv)
+  rows                                         : 2158
+  rows containing Simplified-Chinese-only glyphs: 0 (must be 0)
+  rows losing a source U+3000 ideographic space : 0 (must be 0)
+  rows with ASCII punctuation in ja text        : 23 (all inside version strings / domain:port / file-filter line)
+
+------------------------------------------------------------------------------
+DUPLICATE KEYS
+  EN merge reported 4 duplicate zh keys: (我)(+1)(黑色)(红色).
+  These are identically-translated rows that also appear in an equipment-name batch;
+  the writer keeps one value per source row, so zh-en.tsv still has exactly 2158 rows.
+  JA merge reported 0 duplicates.
+
+------------------------------------------------------------------------------
+THREE WHITESPACE-VARIANT FAMILIES HANDLED EXPLICITLY
+  已选 (2/3/4 trailing spaces), 已确认/未确认, 动画升档, 入口  ·, 邀请  ·, 硬核  ·, 当前昵称, 系统, 调查结果  ·
+  Each variant is emitted with its own exact trailing spaces, matched to its own source row.
+
