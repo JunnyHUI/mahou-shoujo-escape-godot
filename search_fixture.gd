@@ -195,16 +195,14 @@ func _draw()->void:
 				var p:=outline.size*.5*Vector2(x,y)
 				draw_polyline(PackedVector2Array([p-Vector2(x*4,0),p,p-Vector2(0,y*3)]),Color("#c8bd94a8"),.65,true)
 	if not overhead and not table:Shadow.paint(self,footprint.grow(-.8),HEIGHT[kind])
+	var area := footprint if passcode else frame
+	draw_texture_rect(picture,area,false)
 	if passcode:
-		# Keep the display upright while the access rail follows the actual front.
-		draw_set_transform(Vector2.ZERO,-global_rotation,footprint.size/picture.get_size())
-		draw_texture(picture,Vector2(-48,-48))
+		# The indicator strip sits on the lid next to the sliding door.
 		var led := Color("#77ffcd") if door.opened else Color("#ffbe63")
+		var unit := area.size / picture.get_size()
 		for i in 4:
-			draw_rect(Rect2(-15+i*8,-21,6,4),led)
-		draw_set_transform(Vector2.ZERO)
-	else:
-		draw_texture_rect(picture,frame,false)
+			draw_rect(Rect2(area.position + Vector2(33+i*8,78)*unit,Vector2(6,4)*unit),led)
 	if not overhead and door and door.opened:
 		var depth:=footprint.size.y*.30 if door is HingedCabinet else 4.0
 		var lip:=Rect2(footprint.position.x+2,footprint.end.y-depth-1,footprint.size.x-4,depth)

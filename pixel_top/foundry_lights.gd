@@ -93,6 +93,6 @@ func _shadow(parent: Node2D, box: Rect2) -> void:
 	var shade := Sprite2D.new()
 	shade.texture = Shade
 	shade.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	shade.scale = (box.size+Vector2(5,4))/Vector2(80,60)
-	shade.position = box.get_center()+Vector2(1.5,3)
+	shade.scale = (box.size+Vector2(2,2))/Vector2(80,60)
+	shade.position = box.get_center()+Vector2(.65,1.15)
 	parent.add_child(shade)

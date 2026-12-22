@@ -67,6 +67,7 @@ func check_stock(count: int):
 		var matching = vaults().filter(func(b): return b.room == room)
 		check(matching.size() == 1, room)
 		for box in matching:
+			check(box.picture == preload("res://pixel_top/storage/electronic-safe.svg"), room + " dedicated keypad lid")
 			check(box.loot.size() == count and box.loot.all(func(it):return it.rarity == Loot.Item.Rarity.RARE), room + " exact rare count")
 			check(box.passcode == Vaults.code(current_scene.vault_seed, room), room + " seed")
 

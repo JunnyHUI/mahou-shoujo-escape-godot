@@ -21,9 +21,7 @@ func _ready()->void:
 			prop.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 			if prop.searchable:
 				prop.frame=prop.footprint
-				if prop.passcode:
-					prop.picture=preload("res://pixel_top/foundry/electronic-safe.png")
-					continue
+				if prop.passcode:continue
 				prop.picture=load("res://pixel_top/foundry/"+prop.kind+".png")
 				var leaf=prop.door
 				if leaf is HingedDoor:

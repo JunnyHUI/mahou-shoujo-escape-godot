@@ -4,7 +4,7 @@
 
 ## 画面
 
-- `art_source/draw_foundry.cjs` 读取 `layout.json` 内的尺寸，按像素绘制 90 张 PNG，输出到 `pixel_top/foundry/`。配色、灯具、器械和物件均在脚本中定义。运行游戏无须安装 Node。
+- `art_source/draw_foundry.cjs` 读取 `layout.json` 内的尺寸，按像素绘制 89 张 PNG，输出到 `pixel_top/foundry/`。配色、灯具、器械和物件均在脚本中定义。运行游戏无须安装 Node。
 - `pixel_top/floor.gd` 依照墙的连接方向取转角图。试画时去掉了密集的管线和风栅。蓝灰墙板与碰撞等宽，短墙不装灯，长墙只装一盏。门牌沿用原来的位置和字形。
 - `pixel_top/stage.gd`、`pixel_top/door_art.gd`、`factory.gd`、`search_fixture.gd` 接入场景道具、门、柜体、床和桌面。把手和柜门保留各自的运动节点。
 - `pixel_top/foundry_lights.gd` 负责灯光、设备区地面标线和家具投影。静态投影绘制在墙板下方，圆凳和线盘用圆形投影，凳子的投影随坐面一起滑动。两份着色器 `foundry_floor.gdshader` 和 `foundry_air.gdshader` 使用世界坐标，分别绘制地面天光和浮尘。
@@ -13,6 +13,12 @@
 ## 正俯视细化
 
 对照点 `a14e56b`。圆凳以像素中心采样直径 24 像素的圆形坐面，保留原来的锚点和碰撞尺寸。座面用拼木、内嵌铆钉和窄包边表达材质。取消凳腿、线盘侧缘和桌子正面的抽屉。工具台、缝纫台和阅图桌分别靠台钳、线轴和图纸区分。示波器使用单屏和旋钮，监控室保留三联屏。家具的细节随机数按资源名独立，调整一种道具不会重排其余家具的纹理。
+
+## 箱柜与设备的正俯视
+
+对照点 `b15812a`。电子保险箱沿用 `search_fixture.gd` 的专用顶盖 `pixel_top/storage/electronic-safe.svg`，场景载入时跳过通用箱柜贴图。顶盖的三道黄铜标记与查看模型一致，四格灯条贴近门轨，随开口转向，开箱后由琥珀色变为薄荷绿。键盘保留在查看模型和密码输入界面。普通保险柜的转轮只随柜门绘制。
+
+监控台从上方能看到三联屏的顶边、线缆、键盘和鼠标。档案架按悬挂式文件夹绘制，露出纸边和错开的索引签。工具箱、储物柜、示波器、缝纫机、清洁车与包装箱等按相同视角调整。缩短固定家具的投影，墙体、碰撞和交互位置沿用原设置。
 
 ## 复现
 
@@ -36,8 +42,9 @@ try {
 
 ## 验证记录
 
-- 独立目录重绘 90 张 PNG，逐份校验与提交的素材一致。圆凳的 24 × 24 像素轮廓与同尺寸圆形碰撞对应，轮廓旋转 90° 后差异从 96 个像素降到 0。
-- 本次细化运行 `tools/verify_stool.gd`，坐下、推动、卡门、读档等 58 项检查全部通过。另运行 `verify_table_storage` 和 `verify_random_map`，桌上箱子的开启和取物、240 组布局及 10 张实机地图均通过。
-- 上一版还通过了 `verify_patrol_doors`、`verify_map_grid`、`verify_map_landmarks` 和 `verify_field_layout`。巡逻检查使用 `--fixed-fps 60 --quit-after 30000`。
-- `pwsh -NoProfile -File ./build-both.ps1` 已导出并验证两个 Windows 包。使用打包资源分别取景，覆盖 16 个房间和环廊。种子 1269317439 下，本次发布包与上一版截图对应的房间范围、人物坐标、相机参数一致。截图脚本移动角色取景，通行验证另由地图和门测试完成。
+- 独立目录重绘 89 张 PNG，与工作树内的 89 张逐份一致。圆凳的 24 × 24 像素轮廓与同尺寸圆形碰撞对应，轮廓旋转 90° 后差异从 96 个像素降到 0。
+- 圆凳细化时运行 `tools/verify_stool.gd`，坐下、推动、卡门、读档等 58 项检查全部通过。另运行 `verify_table_storage` 和 `verify_random_map`，桌上箱子的开启和取物、240 组布局及 10 张实机地图均通过。
+- 箱柜修正时先在 `tools/verify_vaults.gd` 加入专用贴图检查。修正前监控室、档案室共触发 14 次失败，修正后 620 项检查全部通过。另通过 `verify_table_storage` 的桌面箱柜测试与 `verify_stool` 的 58 项检查。
+- 早先版本还通过了 `verify_patrol_doors`、`verify_map_grid`、`verify_map_landmarks` 和 `verify_field_layout`。巡逻检查使用 `--fixed-fps 60 --quit-after 30000`。
+- `pwsh -NoProfile -File ./build-both.ps1` 已导出并验证两个 Windows 包。使用打包资源分别取景，覆盖 16 个房间和环廊。种子 1269317439 下，本次发布包与上一版截图对应的房间范围、人物坐标、相机参数一致。本次另在发布包对两台电子保险箱执行开锁，取样确认每台箱子开箱前后各四格指示灯的颜色。截图脚本移动角色取景，通行验证另由地图和门测试完成。
 - 这次检查限于 Windows。尚未在安卓设备上核对光效和性能。

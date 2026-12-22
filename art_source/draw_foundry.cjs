@@ -252,32 +252,36 @@ function tag(x,y) {
   for(let i=0;i<3;i++)rect(x+2+i*2,y+2,1,2,0x97604d)
 }
 start(44,26)
-chest(0,0,W,H,0xc45034)
-rect(14,4,16,5,0x722f32)
-pipe(16,5,12,5,iron)
-rect(16,10,12,6,0x843830)
-for(let i=0;i<3;i++)line(17+i*4,14,19+i*4,11,lemon,2)
-rect(10,3,1,7,0xe97c41);rect(33,3,1,7,rust)
-rect(14,4,2,5,steel);rect(28,4,2,5,steel)
-for(let x of [10,29]){rect(x,17,5,2,0x793437);rect(x,17,4,1,0xe98653)}
+plate(0,0,W,H,0xc45034,3)
+for(let x of [3,36])pipe(x,1,H-2,5,iron,true)
+for(let y of [4,18]){
+  rect(10,y,24,3,0x933935);rect(10,y,23,1,0xf18149)
+}
+rect(11,9,22,8,0x802732)
+for(let x of [11,29]){rect(x,8,4,8,steel);bolt(x+2,10)}
+pipe(14,9,16,6,iron)
+rect(16,10,12,1,0x70829c)
+for(let x of [10,29]){rect(x,21,5,4,ink);rect(x+1,21,3,3,gold)}
 png('toolbox')
-start(108,40)
-chest(0,0,W,H,0x416488)
-for(let x of [10,59]){
-  plate(x,6,39,22,0x395472)
-  louver(x+4,9,31,10,iron)
-  rect(x+4,22,18,2,steel)
+for(const [id,w,h] of [['locker-low',108,40],['locker-tall',44,34]]){
+  start(w,h)
+  plate(0,0,W,H,0x3c5472,3)
+  plate(3,3,W-6,H-6,0x527492,2)
+  // Pressed steel roof with two stiffeners and a small asset label.
+  for(const y of [8,14]){
+    rect(10,y,W-20,4,iron)
+    rect(10,y,W-21,1,0x89a6b3)
+    rect(11,y+1,W-22,2,0x6385a0)
+  }
+  tag(W-20,H-13)
+  studs(6,6,W-13,H-13)
+  if(w>60){
+    for(let x of [11,W-22])pipe(x,0,11,4,steel)
+    for(let i=0;i<3;i++)line(12+i*5,29,15+i*5,24,silver,2)
+    light(50,32,8,sea)
+  }
+  png(id)
 }
-for(let x of [11,61]){
-  rect(x,27,33,1,0x496380)
-  for(let i=0;i<3;i++)rect(x+i*4,30,3,2,0x7190a0)
-}
-tag(83,21);light(51,8,6,sea)
-png('locker-low')
-start(44,34)
-chest(0,0,W,H,0x466d83)
-louver(11,5,22,10,steel);tag(12,17)
-png('locker-tall')
 start(66,46)
 chest(0,0,W,H,0x9f5d38)
 for(let x=10;x<56;x+=8) {
@@ -292,26 +296,16 @@ for(let a of [1,-1]){
 }
 tag(42,6)
 png('crate')
-for(let id of ['safe','electronic-safe']){
-  const smart=id!=='safe'
-  start(smart?96:50,smart?96:52)
-  const n=W/2
-  plate(0,0,W,H,iron,5)
-  plate(4,4,W-8,H-11,shadow,4)
-  studs(4,5,W-9,H-12)
-  if(smart){
-    plate(16,13,64,67,steel,5)
-    rect(22,19,52,55,ink)
-    for(let j=0;j<4;j++)for(let i=0;i<3;i++)plate(25+i*16,34+j*10,14,9,j===3?copper:steel,1)
-    rect(26,21,44,11,deep)
-    for(let j=0;j<6;j++)rect(23,78+j*2,49,1,steel)
-  }else{
-    disc(n,23,15,ink);disc(n,23,13,steel)
-    disc(n,23,12,shadow);cog(n,23,9,gold)
-    light(19,40,12,gold)
-  }
-  png(id)
-}
+// The wheel belongs to the hinged door. The electronic vault has its own SVG lid.
+start(50,52)
+plate(0,0,W,H,iron,5)
+plate(4,4,W-8,H-8,shadow,3)
+plate(6,6,W-12,H-12,0x405b77,2)
+studs(10,10,29,31)
+rect(13,13,24,1,0x536d86)
+rect(20,15,17,1,0x516b83)
+tag(15,36)
+png('safe')
 for(const [id,c] of [['sliding-panel',0x578290],['access-panel',0x536096],['hinged-panel',copper]]){
   start(96,14)
   plate(0,0,96,14,c,1)
@@ -426,23 +420,20 @@ function spool(x,y,r){
   }
   if(large)for(let i of [-1,1])for(let j of [-1,1])bolt(x+i*11,y+j*11,0x90969a)
 }
-function flasks(x,y,c=teal) {
-  plate(x,y,10,14,c)
-  rect(x+2,y-2,6,4,steel)
-  rect(x+2,y+6,6,3,lemon)
-  rect(x+2,y+2,1,5,silver)
+function bottle(x,y,c) {
+  disc(x,y,6,ink);disc(x,y,5,mix(c,deep,.3));disc(x,y-1,4,c)
+  disc(x,y,3,deep);disc(x,y,2,lemon)
+  rect(x-1,y-2,2,1,white);dot(x-3,y-3,white)
 }
 function lamp(x,y){
   disc(x,y,6,ink);disc(x,y,5,iron);disc(x,y,3,copper)
   path(ink,4,x-1,y-2,x-2,y-14,x+10,y-19)
   path(steel,2,x-1,y-1,x-1,y-13,x+10,y-18)
   bolt(x-1,y-12,gold)
-  const a=x+11,b=y-15
-  disc(a,b+3,7,ink,5)
-  disc(a,b+2,6,lemon,5);disc(a,b+3,4,white,4)
-  disc(a,b-1,8,ink,5);disc(a,b-2,7,0x14626e,4)
-  disc(a-2,b-3,4,0x279697,2);rect(a-4,b-4,4,1,mint)
-  rect(a-7,b+1,15,1,teal)
+  const a=x+11,b=y-14
+  disc(a,b,8,ink);disc(a,b,7,0x174154);disc(a,b-1,6,teal)
+  disc(a-1,b-2,4,0x39ada5);disc(a,b,3,deep);bolt(a,b,gold)
+  rect(a-3,b-5,3,1,mint)
 }
 function terminal(x,y,w,h,c=mint) {
   plate(x,y,w,h,iron)
@@ -568,42 +559,57 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
         lamp(9,26)
       }else if(id==='tea-table'){
         disc(16,16,9,rust);disc(16,14,8,lemon);disc(16,14,5,0x864237)
-        rect(22,13,4,3,lemon);flasks(W-20,12,sea)
+        rect(22,13,4,3,lemon);bottle(W-16,17,sea)
       }else {spool(21,15,11);chest(58,3,27,29,copper)}
       break
     case 'scope':
-      plate(0,0,W,H,steel,4);plate(2,2,W-4,H-4,iron,3)
-      plate(4,5,42,36,shadow);rect(7,8,36,29,0x0d3845)
-      for(let i=9;i<42;i+=5)rect(i,9,1,27,0x195661)
-      for(let j=11;j<37;j+=5)rect(8,j,34,1,0x195661)
-      for(let i=8;i<42;i++){
-        const y=Math.round(22+Math.sin(i*.42)*Math.cos(i*.15)*10)
-        rect(i,y,1,3,sea);dot(i,y,mint)
+      // Flat bench scope, recessed display, two probe leads laid across the mat.
+      bench(W,H,0x3c5268)
+      mat(8,4,W-16,H-10)
+      plate(10,7,34,32,steel,3)
+      plate(12,9,30,20,deep)
+      rect(14,11,26,15,0x0d3845)
+      for(let i=16;i<40;i+=5)rect(i,11,1,15,0x195661)
+      for(let j=13;j<26;j+=5)rect(14,j,26,1,0x195661)
+      for(let i=14;i<40;i++){
+        const y=Math.round(17+Math.sin(i*.58)*Math.cos(i*.26)*6)
+        rect(i,y,1,2,sea);dot(i,y,mint)
       }
-      for(let x of [51,60])for(let y of [11,22,33]){
-        disc(x,y,4,ink);disc(x,y,3,y===33?copper:steel)
-        line(x,y,x+(x===51?-1:1),y-2,lemon)
+      light(14,31,6);light(23,31,6,gold)
+      for(let j=0;j<2;j++){
+        const x=48+j*8,c=j?red:gold
+        const lead=[36,33-j*4,39,36-j*3,x-3,36-j*3,x,33-j*3,x,22]
+        path(ink,3,...lead);path(c,1,...lead)
+        bolt(36,33-j*4,silver)
+        rect(x,9,1,8,silver);pipe(x-2,15,10,5,c,true)
+        rect(x-3,15,7,2,ink)
       }
-      light(12,40,7);light(24,40,7,gold);break
+      break
     case 'monitor-console':
-      plate(0,7,W,H-7,iron,4)
+      bench(W,H,0x374c62)
+      // Three monitor backs. Cables run to the rear edge of the desk.
       for(let i=0;i<3;i++){
-        let w=Math.floor((W-12)/3)
-        terminal(4+i*(w+2),1,w,cy+2,i===1?mint:0x53adf4)
+        const x=8+i*39
+        const tint=i===1?mint:0x70cdff
+        path(ink,3,x+8,2,x+8,8,x+13,13)
+        path(steel,1,x+8,2,x+8,8,x+13,13)
+        plate(x+10,8,16,20,iron)
+        pipe(x+15,6,12,6,steel,true)
+        plate(x,11,36,11,deep)
+        for(let k=4;k<31;k+=3)rect(x+k,13,1,4,iron)
+        rect(x+1,19,34,2,tint);rect(x+14,19,7,1,white)
+        dot(x+32,17,sea)
       }
-      plate(4,cy+4,W-8,cy-6,shadow)
-      rect(7,cy+7,cx-9,H-cy-13,ink)
-      for(let x=9;x<cx-3;x+=5)for(let j=0;j<3;j++){
-        rect(x,cy+9+j*4,3,3,iron);rect(x,cy+9+j*4,3,2,j===1?steel:silver)
+      mat(24,30,82,21)
+      plate(29,31,55,18,shadow)
+      for(let j=0;j<3;j++)for(let x=32;x<=79;x+=4){
+        rect(x,34+j*4,3,3,iron);rect(x,34+j*4,3,2,j===1?steel:silver)
       }
-      rect(cx/2-4,cy+17,14,2,silver)
-      for(let i=0;i<3;i++){
-        const x=cx+4+i*10
-        light(x,cy+9,6,i%2?gold:mint)
-        pipe(x,cy+15,6,4,steel)
-      }
-      louver(W-31,cy+7,21,14,iron)
-      bolt(W-27,cy+14,gold);bolt(W-15,cy+14)
+      rect(44,43,16,2,silver)
+      path(ink,1,95,38,95,30,100,25,105,25,105,21)
+      plate(90,35,11,14,steel,4);rect(95,36,1,5,deep);rect(95,37,1,3,mint)
+      for(let y of [32,38,44])light(11,y,7,y===44?gold:mint)
+      louver(W-22,32,12,15,steel)
       break
     case 'test-platform':case 'robot-jig':case 'motor-stand':case 'prototype':
       plate(0,0,W,H,steel,6)
@@ -677,42 +683,62 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
       for(let x of [cx-15,cx+14]){disc(x,6,4,ink);disc(x,6,3,x<cx?red:sea)}
       break
     case 'clean-stores':case 'mop-cart':
-      plate(2,6,W-4,H-7,teal)
-      for(let i=0;i<3;i++)flasks(6+i*13,10,[gold,teal,red][i])
+      plate(1,1,W-2,H-2,teal)
+      plate(3,3,W-6,H-6,shadow)
+      for(let i=0;i<3;i++)bottle(11+i*13,11,[gold,teal,red][i])
+      pipe(3,18,W-6,4,steel)
       if(id==='mop-cart'){
-        line(5,H-5,W-4,2,ink,5);line(5,H-5,W-4,2,copper,3)
-        disc(10,H-10,10,silver,8);disc(10,H-10,6,steel,5)
-      }else{chest(5,26,41,22,steel)}
+        disc(14,30,10,ink);disc(14,30,9,silver);disc(14,30,7,teal)
+        disc(14,30,5,0x195779);rect(9,26,4,1,mint)
+        line(15,30,W-3,5,ink,5);line(15,30,W-3,5,copper,3)
+        line(14,29,W-4,4,gold);disc(15,30,2,lemon)
+        rect(31,25,10,10,0xa0bdbf);rect(33,25,2,10,0xe6ece9)
+      }else chest(5,24,46,23,steel)
       break
     case 'sewing-bench':
       bench(W,H)
       plate(13,4,48,33,0x667d90);rect(16,23,42,10,0x38475b)
       chamfer(16,19,29,14,0x234555,2);rect(17,21,22,12,0x329198)
       for(let x=18;x<37;x+=3)rect(x,29,2,1,0xb0e5c3)
-      pipe(23,20,10,5,steel,true);rect(25,23,1,6,white)
-      pipe(47,10,12,8,0x344463)
-      plate(19,8,33,14,0xf2c995,3);plate(39,7,16,24,0xc88b66,3)
-      rect(23,10,13,2,0xffefb1);bolt(23,16,rust)
-      disc(47,22,5,deep);disc(47,22,4,steel);bolt(47,22)
+      pipe(55,11,6,15,iron);pipe(56,9,19,5,steel,true)
+      plate(18,10,37,16,0xf2c995,3)
+      rect(22,12,13,2,0xffefb1);bolt(22,19,rust)
+      disc(46,17,6,deep);disc(46,17,5,rust);disc(46,17,4,red);bolt(46,17)
+      path(0xffe1b8,1,45,13,33,17,25,17,23,19)
       for(let x of [68,78]){
         disc(x,13,5,ink);disc(x,13,4,x===68?red:teal);bolt(x,13)
       }
       line(66,28,79,34,silver,2);line(66,35,79,27,iron,2)
       for(let v of [28,35]){disc(66,v,3,ink);disc(66,v,2,red);dot(66,v,deep)}
       break
-    case 'file-rack':case 'rack':case 'roll-rack':case 'pipe-bundle':case 'flat-cartons':
+    case 'file-rack':case 'rack':
+      // Suspension files seen from above. Only paper edges and tabs break the rails.
+      plate(0,0,W,H,iron)
+      rect(4,4,W-8,H-8,ink)
+      for(let b=5;b<W-20;b+=38){
+        const w=Math.min(34,W-b-5)
+        for(let y=7;y<H-10;y+=6){
+          const x=b+rand(2),c=pick([0xa7563e,0xd8904a,0x218490,0x96617a])
+          rect(x,y,w-1,5,c)
+          rect(x+2,y+1,w-5,3,0xf6ddb1)
+          rect(x+3,y+2,w-8,1,0xc5a687)
+          const tab=x+2+rand(3)*10
+          rect(tab,y-1,9,3,c);rect(tab+1,y,5,1,0xffebb1)
+        }
+        if(b+w<W-6)pipe(b+w,3,H-6,4,steel,true)
+      }
+      for(let y of [1,H-6])pipe(2,y,W-4,5,steel)
+      studs(4,3,W-9,H-7)
+      break
+    case 'roll-rack':case 'pipe-bundle':case 'flat-cartons':
       plate(0,1,W,H-1,iron)
       for(let x=5;x<W-12;x+=10){
-        let c=id==='pipe-bundle'?pick([copper,steel,silver]):pick([0xa35641,0x8a6578,0xd59862,0x367e87])
-        if(id==='file-rack'||id==='rack'){
-          const n=x%7
-          rect(x,5+n,9,H-14-n,c);rect(x,5+n,1,H-15-n,shade(c,29))
-          rect(x,9+n,8,4,lemon);rect(x+2,10+n,5,1,0xaf7052)
-          rect(x,15+n,7,1,deep);rect(x+3,H-14,3,3,shadow)
-        }else if(id==='flat-cartons')rect(x,5,9,H-9,0xa7734e)
+        const c=id==='pipe-bundle'?pick([copper,steel,silver]):pick([0xa35641,0x8a6578,0xd59862,0x367e87])
+        if(id==='flat-cartons')rect(x,5,9,H-9,0xa7734e)
         else pipe(x,3,H-8,10,c,true)
       }
-      pipe(0,H-10,W,8,steel);studs(3,5,W-7,H-12)
+      for(let y of [1,H-6])pipe(0,y,W,5,steel)
+      studs(3,3,W-7,H-7)
       break
     case 'conveyor':case 'scale':
       plate(0,1,W,H-1,steel)
@@ -720,12 +746,21 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
         for(let i=4;i<W-7;i+=8)pipe(i,5,H-14,8,steel,true)
         stripes(6,H-10,W-12,5)
       }else{
-        plate(4,4,W-8,H-12,iron);terminal(14,17,29,24)
+        plate(3,3,W-6,H-6,iron)
+        plate(7,6,W-14,H-21,steel)
+        for(let x=11;x<W-8;x+=4)rect(x,9,1,23,0x7390a1)
+        rect(14,37,29,8,ink)
+        for(let x=20;x<39;x+=7){
+          rect(x,38,4,6,sea);rect(x+1,39,2,4,ink)
+        }
+        bolt(48,41,gold)
       }
       break
     case 'folded-cloths':
-      for(let i=0;i<3;i++)plate(i*2,16-i*7,W-i*4,19,[rust,teal,0xd4947e][i],4)
-      rect(11,5,W-20,2,lemon);break
+      for(let i=0;i<3;i++)plate(i*2,5-i*2,W-7,H-7,[rust,teal,0xd4947e][i],4)
+      for(let x of [10,36])rect(x,3,2,H-13,lemon)
+      rect(14,6,18,1,0xebaf88);rect(17,7,11,1,0xb57263)
+      break
     case 'record-bundles':
       plate(0,2,W,H-2,0x604346)
       for(let i=0;i<3;i++){
@@ -751,10 +786,14 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
       }
       break
     case 'carton-stack':case 'stack':case 'cart':
-      plate(1,4,W-2,H-4,iron)
+      plate(1,2,W-2,H-3,iron)
       for(let i=3;i<W-16;i+=23){
-        const x=i,y=2+rand(6)
-        plate(x,y,22,H-10,0xc37c4f);rect(x+8,y+1,6,H-15,lemon);tag(x+3,y+9)
+        const x=i,y=3+rand(3),w=Math.min(22,W-x-2),h=H-8
+        plate(x,y,w,h,0xc37c4f)
+        const m=x+Math.floor(w/2)
+        rect(m-3,y+1,6,h-3,0xf9ce8a);rect(m,y+1,1,h-3,0xb78257)
+        for(let j of [y+4,y+h-7])rect(x+2,j,w-4,1,0x925439)
+        tag(x+2,y+9)
       }
       if(id==='cart'){
         for(let x=1;x<W-5;x+=14)pipe(x,8,H-10,6,iron,true)
