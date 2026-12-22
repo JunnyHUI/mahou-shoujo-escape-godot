@@ -5,21 +5,21 @@ const WornIcon := preload("res://factory/art/commands/worn_buckle.svg")
 const Display := preload("res://factory/art/fonts/display.otf")
 const Gold := Color("#f3d39a")
 const GoldWash := Color("#493b32")
-const Midnight := Color("#101825")
-const Ocean := Color("#162435")
-const Rim := Color("#34485d")
+const Midnight := Color("#101722")
+const Ocean := Color("#17212f")
+const Rim := Color("#303e50")
 const Accent := Color("#594f99")
 const Highlight := Color("#b2b9fa")
 const Mint := Color("#91d6c6")
-const Ink := Color("#101426")
-const Edge := Color("#4a526e")
-const Paper := Color("#e8eafa")
+const Ink := Color("#0e1520")
+const Edge := Color("#3a475a")
+const Paper := Color("#edf1f7")
 
-const Enamel := Color("#23273d")
-const Inset := Color("#1b1f32")
-const Quiet := Color("#b9c2dc")
-const Plate := Color("#272d47")
-const Print := Color("#e2e7fa")
+const Enamel := Color("#1b2636")
+const Inset := Color("#121c2a")
+const Quiet := Color("#aebed0")
+const Plate := Color("#202c3c")
+const Print := Color("#e2e9f4")
 const PrintedGreen := Color("#83d4bc")
 const Item := preload("res://items/item.gd")
 const Height := Item.Height
@@ -64,7 +64,7 @@ static func quality_list(list: ItemList, row: int, grade: int) -> void:
 	list.set_item_custom_bg_color(row,Color(QualityBase[grade],0.78))
 
 static func merge_hint(stack: Item, incoming: Item, cost: int) -> String:
-	return "魔力 −%d" % cost if cost else "%d → %d" % [stack.quantity, stack.quantity + incoming.quantity]
+	return "−%d" % cost if cost else "%d → %d" % [stack.quantity, stack.quantity + incoming.quantity]
 
 static func wear_marks(canvas: Control, area: Rect2, item: Item, gap := 4.0) -> void:
 	var count := maxi(1, item.maximum_uses)
@@ -82,6 +82,8 @@ static func removal_action(button: Button) -> void:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 static func spark(c: CanvasItem, center: Vector2, radius: float, color: Color) -> void:
+	# The last subpixel frame of a fading spark can collapse its inner vertices.
+	if radius < 0.5: return
 	var points := PackedVector2Array()
 	for i in 8:
 		var direction := Vector2.from_angle(i*PI/4.0)
@@ -130,8 +132,10 @@ static func box(color: Color, line: Color, x: float, y: float, radius := 5) -> S
 static func print_header(parent: Container) -> HBoxContainer:
 	var band := PanelContainer.new()
 	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var skin := box(Plate,Color.TRANSPARENT,15,8,0)
+	var skin := box(Color.TRANSPARENT,Rim,0,0,0)
 	skin.set_border_width_all(0)
+	skin.border_width_bottom = 1
+	skin.content_margin_bottom = 12
 	band.add_theme_stylebox_override("panel",skin)
 	parent.add_child(band)
 	var row := HBoxContainer.new()
@@ -162,18 +166,18 @@ static func make_theme(font: Font, points := 0) -> Theme:
 	for type in ["Button","CheckButton","OptionButton","MenuButton","HSlider"]:
 		theme.set_stylebox("focus",type,focus)
 	for type in ["Button","OptionButton","MenuButton"]:
-		theme.set_stylebox("normal",type,box(Color("#30364e"),Edge,10,5))
-		theme.set_stylebox("hover",type,box(Color("#3d4663"),Color("#8592b8"),10,5))
-		theme.set_stylebox("pressed",type,box(Color("#464367"),Highlight,10,5))
-		theme.set_stylebox("disabled",type,box(Color("#202439"),Color("#41465d"),10,5))
+		theme.set_stylebox("normal",type,box(Plate,Edge,10,5,3))
+		theme.set_stylebox("hover",type,box(Color("#334459"),Color("#778da5"),10,5,3))
+		theme.set_stylebox("pressed",type,box(Color("#364b55"),Mint,10,5,3))
+		theme.set_stylebox("disabled",type,box(Inset,Rim,10,5,3))
 		theme.set_color("font_color",type,Paper)
-		theme.set_color("font_disabled_color",type,Color("#b6bfd5"))
+		theme.set_color("font_disabled_color",type,Color("#93a2b6"))
 	theme.set_type_variation(&"PrimaryAction", &"Button")
 	for state in ["normal", "hover", "pressed"]:
-		var fill := Accent if state == "normal" else (Color("#665b9c") if state == "hover" else Color("#4a447d"))
+		var fill := Gold if state == "normal" else (Color("#ffe3b6") if state == "hover" else Color("#e3b982"))
 		theme.set_stylebox(state, &"PrimaryAction", box(fill, fill, 14, 6, 3))
 	for color_name in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
-		theme.set_color(color_name, &"PrimaryAction", Paper)
+		theme.set_color(color_name, &"PrimaryAction", Ink)
 	theme.set_type_variation(&"SpellSlot", &"Button")
 	var spell_skins := {
 		"normal": [Color("#272942"), Color("#494d73")],

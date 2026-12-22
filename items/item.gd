@@ -9,6 +9,7 @@ const CATEGORY_NAMES := ["资料", "音像", "道具", "钥匙"]
 enum Height { LOW = 1, MEDIUM = 2, HIGH = 4 }
 const HEIGHT_NAMES := {Height.HIGH: "高", Height.MEDIUM: "中", Height.LOW: "低"}
 
+@export var is_needle := false
 @export var is_garter := false
 @export var display_name: String
 @export var icon: Texture2D
@@ -29,6 +30,7 @@ const HEIGHT_NAMES := {Height.HIGH: "高", Height.MEDIUM: "中", Height.LOW: "�
 @export var tier := 1
 @export var recording_id: StringName
 var stock_rooms: Array = []
+var supply_id: StringName
 @export var document_id: StringName
 @export var quantity := 1
 # Preserve source identities when custody restocks the original containers.
@@ -89,7 +91,7 @@ var remaining_uses: int:
 var height: int = Height.LOW
 
 func usable() -> bool:
-	return remaining_uses > 0 and (effect_fraction > 0.0 or use_method in [Binding.Method.KEY, Binding.Method.PICK])
+	return remaining_uses > 0 and (is_needle or effect_fraction > 0.0 or use_method in [Binding.Method.KEY, Binding.Method.PICK])
 
 static func is_room_code(code: StringName) -> bool:
 	return String(code).begins_with("room_") or String(code).begins_with("access_") or String(code).begins_with("pin_")
@@ -107,6 +109,10 @@ func opens_lock(lock_kind: StringName) -> bool:
 	return usable() and lock_kind != &"" and use_method in [Binding.Method.KEY, Binding.Method.PICK] and (key_for == &"" or key_for == lock_kind)
 
 func can_use_on(binding: Binding, point: StringName = &"") -> bool:
+	if binding and binding.kind == Binding.Kind.LATEX_SUIT_II:
+		if point not in Binding.SUIT_HANDS: return false
+		return usable() and (not binding.leaking if is_needle else use_method == Binding.Method.CUT and binding.leaking)
+	if is_needle: return false
 	if use_method in [Binding.Method.KEY, Binding.Method.PICK]:
 		return binding.locked_at(point) and opens_lock(binding.lock_kind)
 	return usable() and binding.allows(use_method)

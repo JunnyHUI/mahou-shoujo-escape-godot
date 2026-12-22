@@ -10,7 +10,10 @@ const Binding := preload("res://player/restraint.gd")
 const SLOTS := [Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] + Binding.HOOK_ASSISTS
 const ART_RECT := Rect2(-5.5, -3, 11, 11)
 const RELEASE_SLOT := 1
+const BEAD_LENGTH := 18.0
+var bead_start := 0.0
 const PULL_DISTANCE := 3.0
+const FORCE_STRENGTH := 10
 const FORCE_SPEED := 1.5
 const SIDE_SPEED := 15.0
 var pull_origin := Vector2.ZERO
@@ -52,12 +55,14 @@ func can_release(actor) -> bool:
 func first_available(actor) -> StringName:
 	if _attached or actor.zipper_hook or _busy(actor):
 		return &""
+	if available(actor,Binding.BEADS): return Binding.BEADS
 	for slot: StringName in SLOTS:
 		if available(actor, slot): return slot
 	return &""
 
 func interaction_label(actor, _index: int) -> String:
-	return "脱钩" if attached_to(actor) else "使用挂钩"
+	if attached_to(actor): return "脱钩"
+	return "挂上拉珠" if available(actor,Binding.BEADS) else "使用挂钩"
 
 func contacts(actor, part: StringName) -> bool:
 	if (actor.global_position - global_position).dot(inward) < 0.0:
@@ -73,6 +78,10 @@ func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
 	var point := interaction_point()
 	if actor.global_position.distance_squared_to(point) > actor.Footprint.CONTACT_REACH ** 2:
 		return false
+	if slot == Binding.BEADS:
+		# The loose end can reach a wall hook above the attachment point.
+		var height := Height.MEDIUM if mount_height == Height.HIGH else mount_height
+		return actor._profile_contacts(&"anus",point,height,false)
 	if slot in Binding.FOOT_HOOKS and actor.posture != actor.Posture.SUPINE: return false
 	if slot in actor.body.SHOULDERS:
 		# Both faces of the shoulder can catch a hook, including while seated.
@@ -80,7 +89,8 @@ func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
 		if not (actor._contact_heights(slot) & mount_height): return false
 		var side: float = actor.marker.to_local(point).x
 		return allow_alignment or absf(side) <= 0.00001 or (side < 0) == (slot == &"shoulder_left")
-	if actor.posture == actor.Posture.STANDING: return false
+	# A standing latch has no higher posture to pull from.
+	if actor.posture == actor.Posture.STANDING and actor.current_strength < FORCE_STRENGTH: return false
 	var target: Dictionary = item.hook_target(slot)
 	return not target.is_empty() and actor._profile_contacts(target.profile, point, mount_height, false)
 
@@ -88,6 +98,7 @@ func available(actor, slot: StringName) -> bool:
 	if not reaches(actor, slot, true):
 		return false
 	var item = actor.body.binding_at(slot)
+	if slot == Binding.BEADS: return true
 	if item.ZIPPERS.has(item.kind):
 		return item.can_unzip(slot)
 	return not item.hook_assisted and actor.body.allows_active(item, item.Method.SLIP, actor.dexterity_at(slot))
@@ -97,7 +108,9 @@ func attach(actor, slot: StringName, restoring := false) -> bool:
 	var item = actor.body.binding_at(slot)
 	if not item or actor.body.covered_by_suit(slot): return false
 	var zipper: bool = item.ZIPPERS.has(item.kind)
-	if restoring and zipper:
+	if restoring and slot == Binding.BEADS:
+		if not actor.body.beads_accessible() or actor.global_position.distance_to(interaction_point()) > actor.Footprint.CONTACT_REACH + BEAD_LENGTH: return false
+	elif restoring and zipper:
 		# A player may have turned away since latching.
 		if not item.can_unzip(slot) or actor.global_position.distance_to(interaction_point()) > actor.Footprint.CONTACT_REACH + PULL_DISTANCE:
 			return false
@@ -108,7 +121,13 @@ func attach(actor, slot: StringName, restoring := false) -> bool:
 	_slot = slot
 	_attached = item
 	actor.body.equipment_changed.connect(_check_attachment)
-	if zipper:
+	if slot == Binding.BEADS:
+		pull_origin = actor.global_position
+		initial_height = 1
+		bead_start = item.durability
+		actor.zipper_hook = self
+		actor.queue_redraw()
+	elif zipper:
 		initial_height = actor._contact_heights(item.hook_target(slot).profile)
 		pull_origin = actor.global_position
 		actor.zipper_hook = self
@@ -149,6 +168,7 @@ func supports_rise(target: int) -> bool:
 	return _valid_zipper() and _above_latch(target)
 
 func posture_settled() -> void:
+	if _slot == Binding.BEADS: return
 	if not _valid_zipper():
 		release()
 		return
@@ -156,7 +176,7 @@ func posture_settled() -> void:
 		# Only a sustained pull during the rise turns an ordinary release into a snap.
 		var offset: Vector2 = _actor.global_position - pull_origin
 		var intent: Vector2 = _actor.tethered_motion(_actor.get_physics_process_delta_time())
-		var forcing: bool = _actor.current_strength >= 10 and not _side_pull(offset) \
+		var forcing: bool = _actor.current_strength >= FORCE_STRENGTH and not _side_pull(offset) \
 			and offset.normalized().dot(intent.normalized()) > 0.9
 		_unzip(forcing)
 
@@ -164,16 +184,43 @@ func _side_pull(direction: Vector2) -> bool:
 	return mount_height == Height.LOW and absf(direction.dot(inward.orthogonal())) > absf(direction.dot(inward))
 
 func tension() -> float:
+	if _slot == Binding.BEADS: return 1.0 - _attached.durability / 100.0
 	return clampf(_actor.global_position.distance_to(pull_origin) / PULL_DISTANCE, 0.0, 1.0)
 
+func _bead_valid() -> bool:
+	return is_instance_valid(_actor) and not _actor.being_escorted and _actor.body.binding_at(_slot) == _attached and _actor.body.beads_accessible() and _actor.global_position.distance_to(pull_origin) <= BEAD_LENGTH + 0.1
+
+func _pull_beads(input: Vector2, delta: float) -> void:
+	if not _bead_valid():
+		release()
+		return
+	var actor = _actor
+	var motion := input.limit_length() * 12.0 * delta
+	var start := pull_origin.distance_to(global_position)
+	var limit := start + BEAD_LENGTH * bead_start / 100.0
+	var pos: Vector2 = actor.global_position
+	var end := global_position + (pos + motion - global_position).limit_length(limit)
+	end = pull_origin + (end - pull_origin).limit_length(BEAD_LENGTH)
+	if not actor.support_allows_pose(end,actor.marker.global_rotation,actor.posture): return
+	actor.move_and_collide(end-pos,false,0.001)
+	actor.queue_redraw()
+	var distance: float = actor.global_position.distance_to(global_position) - start
+	var steps := clampi(floori((distance + .001) * 10.0 / BEAD_LENGTH),0,10)
+	var remaining := 0.0 if distance >= limit-start-.001 else bead_start - steps * 10
+	if remaining < _attached.durability:
+		actor.body.pull_beads(_attached.durability - remaining)
+
 func pull(input: Vector2, delta: float) -> void:
+	if _slot == Binding.BEADS:
+		_pull_beads(input,delta)
+		return
 	if not _valid_zipper():
 		release()
 		return
 	var tangent := inward.orthogonal()
 	var sideways := input.dot(tangent)
 	var side_pull := _side_pull(input)
-	if not side_pull and _actor.current_strength < 10: return
+	if not side_pull and _actor.current_strength < FORCE_STRENGTH: return
 	var motion := (tangent * sideways * SIDE_SPEED if side_pull else input * FORCE_SPEED) * delta
 	var offset: Vector2 = _actor.global_position - pull_origin
 	motion = (offset + motion).limit_length(PULL_DISTANCE) - offset
@@ -210,7 +257,8 @@ func _unzip(forced: bool) -> void:
 		outcome += "，还需卸下大臂加固带"
 	else:
 		outcome += "，%s脱落" % item.display_name
-	actor.action_reported.emit(outcome, &"open")
+	var brief: String = "还需卸下大臂加固带" if retained else item.display_name + "脱落"
+	actor.report_action(outcome, &"open", item, brief)
 	if forced and actor.posture == actor.Posture.STANDING:
 		actor._lose_balance()
 
@@ -218,6 +266,9 @@ func _physics_process(_delta: float) -> void:
 	_check_attachment()
 
 func _check_attachment() -> void:
+	if _slot == Binding.BEADS:
+		if not _bead_valid(): release()
+		return
 	if is_instance_valid(_actor) and _actor.zipper_hook == self:
 		if not _valid_zipper(): release()
 	elif not is_instance_valid(_actor) or _actor.body.binding_at(_slot) != _attached or not reaches(_actor, _slot, true):

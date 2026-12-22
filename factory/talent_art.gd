@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Tones := [Color("#ffb39e"), Color("#83dce9"), Color("#c5aaff")]
 const Rule := Color("#394566")
@@ -8,7 +9,7 @@ const SPELL_STEP := 61
 const SPELL_HEIGHT := SPELL_STEP - 3
 
 static func wash(c: CanvasItem, r: Rect2, left: Color, right: Color) -> void:
-	c.draw_polygon(PackedVector2Array([r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)]),PackedColorArray([left,right,right,left]))
+	Night.wash(c,r,left,right)
 
 static func diamond(c: CanvasItem, p: Vector2, radius: float, ink: Color, filled := true) -> void:
 	var points := PackedVector2Array([p+Vector2.UP*radius,p+Vector2.RIGHT*radius,p+Vector2.DOWN*radius,p+Vector2.LEFT*radius])
@@ -28,6 +29,16 @@ static func _seal(c: CanvasItem, p: Vector2, ink: Color) -> void:
 			Style.spark(c,p+dir*32,6,ink)
 		else:
 			c.draw_line(p+dir*29,p+dir*31,Color(ink,0.7),1,true)
+
+static func frame(c: Control) -> void:
+	c.draw_rect(Rect2(Vector2.ZERO,c.size),Color("#86819a"),false,2)
+	for x in [0,1]:
+		for y in [0,1]:
+			c.draw_set_transform(Vector2(c.size.x*x,c.size.y*y),0,Vector2(1-2*x,1-2*y))
+			c.draw_polyline(PackedVector2Array([Vector2(1,50),Vector2(1,1),Vector2(70,1)]),Gold,2,true)
+			c.draw_polyline(PackedVector2Array([Vector2(7,43),Vector2(7,22),Vector2(22,7),Vector2(56,7)]),Color(Gold,0.65),1.2,true)
+			Style.spark(c,Vector2(9,9),6,Gold)
+	c.draw_set_transform(Vector2.ZERO)
 
 static func sheet(c: Control) -> void:
 	c.draw_rect(Rect2(Vector2.ZERO,c.size),Color("#131a30"))
@@ -58,14 +69,7 @@ static func sheet(c: Control) -> void:
 	for y in [106,550,740]:
 		diamond(c,Vector2(772,y),6,Gold,false)
 		diamond(c,Vector2(772,y),2,Gold)
-	c.draw_rect(Rect2(Vector2.ZERO,c.size),Color("#86819a"),false,2)
-	for x in [0,1]:
-		for y in [0,1]:
-			c.draw_set_transform(Vector2(c.size.x*x,c.size.y*y),0,Vector2(1-2*x,1-2*y))
-			c.draw_polyline(PackedVector2Array([Vector2(1,50),Vector2(1,1),Vector2(70,1)]),Gold,2,true)
-			c.draw_polyline(PackedVector2Array([Vector2(7,43),Vector2(7,22),Vector2(22,7),Vector2(56,7)]),Color(Gold,0.65),1.2,true)
-			Style.spark(c,Vector2(9,9),6,Gold)
-	c.draw_set_transform(Vector2.ZERO)
+	frame(c)
 	for i in 3:
 		_stat(c,i)
 	for i in preload("res://player/talent_build.gd").OPTIONS.size() - 1:

@@ -34,10 +34,8 @@ func execute(id: int) -> bool:
 		encounter.change_alert(-15)
 	elif id == Command.INSPECTION:
 		if encounter._visitor:
-			if encounter._visit >= encounter.Visit.REPORT:
-				encounter._inspection_left = encounter.Alert.INSPECTION_SECONDS[encounter.alert.tier]
 			encounter._visitor.disengage()
-			encounter._visitor = null
+			encounter._cancel_visit()
 			encounter._visit_phase(encounter.Visit.ARRIVING)
 		encounter.alert_changed.emit()
 	encounter.actor.action_reported.emit(message,&"info")
@@ -80,11 +78,11 @@ func retire(unit: Patrol) -> void:
 	if not unit.cargo.is_empty():
 		for other: Patrol in encounter.units:
 			if other == unit or other.reinforcement or other.is_queued_for_deletion(): continue
-			if other.kind != Patrol.Kind.BOX or other in encounter._reserve: continue
+			if other.kind != Patrol.Kind.BOX or other in encounter._reserve or other.health <= 0 or other.down_left > 0.0: continue
 			other.cargo.append_array(unit.cargo)
 			unit.cargo.clear()
 			break
-		if not unit.cargo.is_empty(): return
+		if not unit.cargo.is_empty(): encounter.cargo_released.emit(unit)
 	encounter.actor.remove_collision_exception_with(unit)
 	if encounter._carrier and encounter._carrier != unit:
 		encounter._carrier.remove_collision_exception_with(unit)
@@ -136,6 +134,7 @@ func advance(delta: float) -> void:
 			if unit.repair_left > 0.0 or count >= limit(): continue
 			if unit.global_position.distance_to(encounter.actor.global_position) <= WARNING_RANGE:
 				unit.boot_left = 3.0
+				encounter.actor.report_action(unit.title + "将在 3 秒后重启", &"enemy", Patrol.portrait(unit.kind), "即将重启 · 3 秒")
 				unit.status_changed.emit()
 				continue
 		if count >= limit(): continue

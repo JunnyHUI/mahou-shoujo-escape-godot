@@ -236,6 +236,7 @@ func run() -> void:
 	body.primary_family = State.Binding.Family.LEATHER
 	var site := &"nipples"
 	sheet._select(site)
+	tap(sheet.launcher)
 	await process_frame
 	await process_frame
 	check(sheet.nipple_rings.is_visible_in_tree() and not portrait.rings.surface.visible, "rings initially absent")
@@ -247,6 +248,9 @@ func run() -> void:
 	var single = portrait.ChestLayers.get_frame_texture(&"rings", portrait.RingFrame.SINGLE)
 	check(portrait.rings.current == single and portrait.rings.surface.visible, "ring-only layer")
 	check_ring_light(single, Vector2i(208,801), Vector2i(487,788))
+	tap(sheet.close_button)
+	await process_frame
+	check(not paused, "chest: return to play after fitting")
 	for full in [false, true]:
 		if full:
 			body.equip_binding(&"wrist")

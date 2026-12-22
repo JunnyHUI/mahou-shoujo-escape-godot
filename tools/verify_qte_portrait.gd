@@ -81,6 +81,28 @@ func _sample(label: String, clip: ArrayMesh, save := false, first: Image = null)
 	if clip: _check_action(frame, first, label)
 	return frame
 
+func _check_side_portrait(before: Image, label: String) -> void:
+	if not graphics: return
+	var screen := root.get_texture().get_image()
+	var main: Rect2 = trial.get_parent().console.portrait.get_global_rect()
+	var area := Rect2i(root.get_final_transform() * main)
+	# Compare the whole portrait, including its underlay. Facial animation moves a few pixels.
+	var loss := 0.0
+	var count := 0
+	for y in range(area.position.y,area.end.y,4):
+		for x in range(area.position.x,area.end.x,4):
+			loss += before.get_pixel(x,y).get_luminance() - screen.get_pixel(x,y).get_luminance()
+			count += 1
+	check(count > 0 and absf(loss / count) < .025, label + ": field portrait brightness retained")
+	var gauges: Rect2 = root.get_final_transform() * trial.readout.get_global_rect()
+	for row in 3:
+		var lit := 0
+		var cell := Rect2i(gauges.position + Vector2(0,row * gauges.size.y / 3),Vector2(gauges.size.x,gauges.size.y / 3))
+		for y in range(cell.position.y,cell.end.y):
+			for x in range(cell.position.x,cell.position.x+int(cell.size.x*.24)):
+				if screen.get_pixel(x,y).v > .7: lit += 1
+		check(lit > 10,label + ": visible gauge icon " + str(row))
+
 func _start(point: StringName, clip: ArrayMesh, label: String, method := Method.STRUGGLE) -> void:
 	trial.inspector._select(point)
 	trial.inspector._act(method)
@@ -195,13 +217,17 @@ func run() -> void:
 	body.primary_family = Binding.Family.ROPE
 	await _head_cases(p)
 	body.binding_at(Shoulder).set_fit(0.65)
+	await _drawn()
+	var before := root.get_texture().get_image() if graphics else null
 	await _start(Shoulder, Arm, "shoulder")
+	_check_side_portrait(before, "struggle")
 	await _hold(Arm, "shoulder_effort")
 	await _switch(trial.close_button, Arm, "summary")
 	check(trial.round_state.phase == State.Round.Phase.FINISHED, "shoulder summary")
 	await _switch(trial.again, Arm, "retry")
 	check(trial.round_state == p.escape.balance and portrait.frame == 0.0, "new round starts at rest")
 	await _switch(trial.mode_buttons[1], Arm, "slip")
+	_check_side_portrait(before, "slip")
 	check(trial.slip_board.trial and trial.slip_board.trial == p.escape.slip_round, "switch to slip")
 	await _hold(Arm, "slip_effort")
 	await _switch(trial.mode_buttons[0], Arm, "back")

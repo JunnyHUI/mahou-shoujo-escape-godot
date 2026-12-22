@@ -1,6 +1,7 @@
 extends ColorRect
 
 const Build := preload("res://player/talent_build.gd")
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const CommandFace := preload("res://factory/command_face.gd")
 const StatusStrip := preload("res://factory/status_strip.gd")
@@ -100,6 +101,7 @@ func _button(parent: Control, rect: Rect2, value: String, callback: Callable, pr
 	focus.set_expand_margin_all(2)
 	button.add_theme_stylebox_override("focus", focus)
 	button.add_theme_color_override("font_focus_color", ink)
+	if primary: Night.action(button,true,2)
 	_place(parent, button, rect)
 	if callback.is_valid(): button.pressed.connect(callback)
 	Device.bind_menu_accept(button)
@@ -162,6 +164,7 @@ func _open_skills() -> void:
 	_place(self,skill_panel,Rect2(Vector2.ZERO,Sheet))
 	skill_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	move_child(page_tabs, -1)
+	Style.reveal(skill_panel)
 	skill_panel.rows[skill_panel.choice].grab_focus()
 
 func _close_skills() -> void:
@@ -172,6 +175,7 @@ func _close_skills() -> void:
 	skill_button.set_pressed_no_signal(false)
 	allocation_button.set_pressed_no_signal(true)
 	allocation.show()
+	Style.reveal(allocation)
 	_sync()
 	(details_buttons[0] if plus[0].disabled else plus[0]).grab_focus()
 
@@ -379,7 +383,7 @@ func _sync() -> void:
 		var threshold := 5*(1+i%2)
 		var reached := build.points[i >> 1] >= threshold
 		var upcoming := build.points[i >> 1] == threshold-1 and build.remaining() > 0
-		var prefix := "%d 点" % threshold
+		var prefix := tr("%d 点") % threshold
 		perks[i].text = "%s　%s%s" % [prefix, Build.TRAITS[i], "  ✓" if reached else ""]
 		perk_buttons[i].accessibility_description = "%s　·　%s %d 点\n%s" % [Build.TRAITS[i], Build.NAMES[i >> 1], threshold, Build.DETAILS[i]]
 		perks[i].add_theme_color_override("font_color", Style.Gold if reached else (Tones[i >> 1] if upcoming else Style.Quiet))

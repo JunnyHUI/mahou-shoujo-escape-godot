@@ -110,10 +110,10 @@ group('法术与锁具',{spell:['法术',0,spells],charge:pct('魔法弹蓄力�
 group('警戒与资料',{alert:['警戒值',0,0,100],change:['警戒变化',-5,-100,100],file1:['一级资料',1,0,999],file2:['二级资料',1,0,999],file3:['三级资料',0,0,999]})
 const c=(label,v,hi=10,step=.01,lo=0)=>[label,v,lo,hi,step]
 const series=(prefix,names,vals,hi=3,step=.01,lo=0)=>Object.fromEntries(names.map((n,i)=>[prefix+i,c(n,vals[i],hi,step,lo)]))
-group('体力与行动',{hpBase:c('基础体力',100,500,1,1),hpAdd:c('每点力量增加体力',5,50,.5),rest:c('静止基础回复',3,20,.1),restAdd:c('每点力量回复加成',.1,2),boost:c('活动肌肉加值',2,8,1),time:c('每点属性动作速率',.04,.19),eye:c('每级眼罩耗时加成',.4,2),fade:c('快感基础衰减',2,20,.1),slow:c('每件衰减分母增量',.25,3),weakHP:c('余韵体力倍率',.5,1,.05,.05)},true)
+group('体力与行动',{hpBase:c('基础体力',100,500,1,1),hpAdd:c('每点力量增加体力',5,50,.5),rest:c('静止基础回复',3,20,.1),restAdd:c('每点力量回复加成',.1,2),boost:c('活动肌肉加值',2,8,1),time:c('每点属性动作速率',.04,.19),eye:c('每级眼罩耗时加成',.4,2),fade:c('快感基础衰减',2,20,.1),slow:c('每件衰减分母增量',.2,3),weakHP:c('余韵体力倍率',.5,1,.05,.05)},true)
 group('移动速度',{speed:c('基础移速',64,300,1,1),steady:c('稳步倍率',1.2,3,.05,.1),rush:c('冲刺倍率',1.5,4,.05,.1),weakMove:c('余韵移速倍率',.5,1,.05,.05),chant:c('咏唱移速倍率',.6,1,.05,.05),turn:c('基础转速',300,720,5,30),...series('pm',poses.map(n=>n+'速度倍率'),[1,.5,.5,.25],3,.01,.01),...series('pen',[0,1,2,3,4].map(n=>'受限 '+n+' 档倍率'),[1,.85,.35,.18,.09],2,.01,.01)},true)
 group('移动消耗与姿势',{...series('dr',poses.map(n=>n+'基础耗体'),[0,4,4,8],40,.5),rushCost:c('冲刺额外耗体',8,40,.5),hop:c('基础跳距',12,60,.5,1),hopAdd:c('每点力量跳距加成',.06,.19),wind:c('首跳准备时间',2,10,.1),hopCost:c('普通跳跃耗体',3,30,.5),hopRush:c('冲刺跳跃耗体',4.5,30,.5),poseGrade:c('每档换姿耗时加成',.4,2),poseDex:c('换姿灵巧系数',.006,.04,.001),wall:c('靠墙换姿倍率',.7,1,.05,.05)},true)
-group('近战与平衡',{punch:c('近身打基础伤害',6,100,1,1),kick:c('飞踢基础伤害',8,100,1,1),perHit:c('每加 1 伤害所需力量',4,15,1,1),punchCD:c('近身打间隔',.4,5,.05,.05),kickCD:c('飞踢间隔',1.8,8,.05,.05),gain:c('基础摔倒累计',7.2,40,.1),fallDex:c('每点灵巧累计倍率',.87,1.5,.01,.1),fallMax:c('稳步摔倒上限',200,600,1,1),fallEye:c('每级眼罩负荷加成',.5,3),legLoad:c('腿部负荷系数',.16,1),srcLoad:c('每处受限负荷系数',.12,1),footLoad:c('足部负荷系数',.35,1)},true)
+group('近战与平衡',{punch:c('近身打基础伤害',6,100,1,1),kick:c('飞踢基础伤害',8,100,1,1),perHit:c('每加 1 伤害所需力量',4,15,1,1),punchCD:c('近身打间隔',.4,5,.05,.05),kickCD:c('飞踢间隔',1.8,8,.05,.05),gain:c('基础摔倒累计',7.2,40,.1),fallDex:c('每点灵巧累计倍率',.87,1.5,.01,.1),fallMax:c('稳步摔倒上限',200,600,1,1),fallEye:c('每级眼罩负荷加成',.5,3),legLoad:c('腿部负荷系数',.16,1),legGain:c('腿部束缚 1、2 级摔倒负荷倍率',.9,2),srcLoad:c('每处受限负荷系数',.12,1),footLoad:c('足部负荷系数',.35,1)},true)
 group('挣扎与滑脱',{sharp:c('尖锐角落力量',2,15,1),bolt:c('凸出螺丝力量',3,15,1),pull:c('力量奖励分母系数',4,20,1,1),strengthGain:c('每点力量挣扎增幅',.05,1),progressGain:c('满进度滑脱增幅',1,3),power:c('强力挣脱倍率',1.5,5,.1),help:c('手部协助倍率',2,5,.1),leather:c('上锁皮革伤害倍率',.5,2),lockForce:c('突破锁定所需力量',10,30,1,1),block:c('每个阻塞部位减伤',.2,1),reinforce:c('加固带部位伤害倍率',.5,1),slide:c('滑脱基础门槛',.5,2),perDex:c('每点灵巧门槛增量',.04,.5),effort:c('每点属性基础效力',2,15,.1),diff:c('每级难度分母增量',.35,2)},true)
 group('小游戏判定',{stretch:c('每点力量拉伸增量',.12,1),widthStr:c('每点力量判定宽度',.1,1),widthDex:c('每点灵巧单侧容差',.025,.25,.001),pullSec:c('每点力量缩短保持秒数',.025,.035,.001),slipScale:c('滑脱灵巧速度系数',.15,2),slipDex:c('每点灵巧增加半宽',.0025,.01,.0005),slideSec:c('每点灵巧缩短保持秒数',.02,.1,.001),zoneMove:c('每档目标区移速',.12,1)},true)
 group('魔力与施法',{mpBase:c('基础魔力',100,500,1,1),mpAdd:c('每点法力增加魔力',5,50,.5),mpTick:c('每点法力每轮回复',.5,5,.05),castRate:c('每点法力咏唱速率',.1,.19),magicTime:c('每点魔耗咏唱秒数',.1,1),expert:c('精通咏唱耗时倍率',.8,2,.05,.05),expertAdd:c('精通每点成功率加成',.05,1),units:c('每点控物魔力距离',24,200,1,1),...series('cost',spells.map(n=>n+'消耗'),costs,100,1)},true)
@@ -125,14 +125,14 @@ const mult=(...vs)=>vs.map(fmt).join(' × ')
 
 
 // The first six modules predate equipment. Old local profiles inherit only added fields.
-const legacyFields=new Set(Object.keys(defaults).filter(k=>!['strengthGain','progressGain','prayer'].includes(k)))
+const legacyFields=new Set(Object.keys(defaults).filter(k=>!['strengthGain','progressGain','prayer','legGain'].includes(k)))
 const sites=['股间皮带','胸部皮带','腿根皮带','足底细带'],parts=['小穴','乳头','腿根','足底']
 const arrange=a=>a.length?a.flatMap(i=>arrange(a.filter(j=>i!==j)).map(rest=>[i,...rest])):[[]]
 const orders=arrange([0,1,2,3])
 const pulseKeys='pulseBase0 pulseBase1 siteSensitivity pulseTight pulseFit pulseLoose pulseFail eyeGain markGain afterGain tension interval collarTight collarFit'
-group('快感试算',{eventType:['触发方式',0,['消耗体力','摔倒']],requested:['基础耗体',3,0,150,.1],available:['剩余体力',100,0,500,.1],neckState:['项圈',0,['未佩戴','紧勒','贴身','松脱','即将失效']],mark:flag('淫纹'),stopGain:['当前状态',0,['正常','净心咒生效','高潮中']],sequence:['结算顺序',0,orders.map(a=>a.map(i=>['股','胸','腿','足'][i]).join(' → '))],
+group('快感试算',{eventType:['触发方式',0,['消耗体力','摔倒','贴地移动','跳跃落地']],requested:['基础耗体',3,0,150,.1],available:['剩余体力',100,0,500,.1],neckState:['项圈',0,['未佩戴','紧勒','贴身','松脱','即将失效']],mark:flag('淫纹'),stopGain:['当前状态',0,['正常','净心咒生效','高潮中']],sequence:['结算顺序',0,orders.map(a=>a.map(i=>['股','胸','腿','足'][i]).join(' → '))],
  ...Object.fromEntries(sites.flatMap((n,i)=>[['gearState'+i,[n,i===0?1:0,['未佩戴','紧勒','贴身','松脱','即将失效']]],['sens'+i,[parts[i]+'敏感度',i===0?2:0]],['carryCost'+i,[n+'已累计',0,0,30,.1]]]))})
-group('装备快感',{pulseBase0:c('股间皮带基础值',2,50,.1),pulseBase1:c('胸部皮带基础值',2,50,.1),siteSensitivity:c('乳头与后庭敏感度系数',.5,2),pulseTight:c('紧勒倍率',1.5),pulseFit:c('贴身倍率',1),pulseLoose:c('松脱倍率',.5),pulseFail:c('即将失效倍率',0),tension:c('牵扯快感倍率',.5,2),interval:c('每次触发所需体力',3,30,.1,.1),eyeGain:c('每级眼罩快感加成',.15,2),markGain:c('淫纹倍率',1.5),afterGain:c('余韵快感倍率',.5,1,.05),collarTight:c('紧勒项圈耗体倍率',1.5),collarFit:c('贴身项圈耗体倍率',1.25),lockTime:c('高潮基础秒数',5,60,.1),afterTime:c('余韵基础秒数',30,180,.1),climaxLoss:c('体力与魔力扣除比例',.2,1)},true)
+group('装备快感',{pulseBase0:c('股间皮带基础值',2,50,.1),pulseBase1:c('胸部皮带基础值',2,50,.1),siteSensitivity:c('小穴以外的敏感度系数',.5,2),pulseTight:c('紧勒倍率',1.5),pulseFit:c('贴身倍率',1),pulseLoose:c('松脱倍率',.5),pulseFail:c('即将失效倍率',0),tension:c('牵扯快感倍率',.5,2),interval:c('每次触发所需体力',3,30,.1,.1),eyeGain:c('每级眼罩快感加成',.15,2),markGain:c('淫纹倍率',1.5),afterGain:c('余韵快感倍率',.5,1,.05),collarTight:c('紧勒项圈耗体倍率',1.5),collarFit:c('贴身项圈耗体倍率',1.25),lockTime:c('高潮基础秒数',5,60,.1),afterTime:c('余韵基础秒数',30,180,.1),climaxLoss:c('体力与魔力扣除比例',.2,1)},true)
 // Indexed by Binding.Kind. The source keeps a struggle track even for items that prohibit struggling.
 const bindings=['普通拘束皮带','普通细拘束皮带','普通口球','皮革眼罩','股间皮带','手铐','马具口球','普通皮革项圈','皮革踝铐','趾铐','高跟鞋','单手套','单手套肩带','加固单手套','加固拘束皮带','乳胶全身拘束衣','口衔'].map((name,i)=>({
  name,level:[2,2,2,2,2,0,3,2,2,0,2,3,2,3,3,2,1][i],key:[5,9].includes(i)?'metal':'dur'+i,
@@ -223,13 +223,15 @@ function calculate(p){
   row(k+'Reach',name+'距离',(fist?20:26)*[1,.85,.7,.55][fist?arm:kickGrade]*(sit?.5:1),'单位',mult(fist?20:26,[1,.85,.7,.55][fist?arm:kickGrade],sit?.5:1),'',available?'满足姿势与肢体条件。':'当前姿势或肢体受限。')
  }
  const fallD=steady?D:d,load=[.8,1.15,1.45,1.8][arm]*(1+p.legLoad*lg+p.srcLoad*sources)*(1+p.footLoad*p.feet)*(1+p.fallEye*p.blind)
- const excess=max(0,load-2.1),soft=min(load,2.1)+excess/(1+excess/1.2),factor=soft*p.fallDex**(fallD-5),gain=p.gain*(H?2:1)*prayer*factor,limit=steady?p.fallMax:200*(1+.1*(d-5))
+ const scaleLoad=x=>min(x,2.1)+max(0,x-2.1)/(1+max(0,x-2.1)/1.2)
+ const legGain=lg===1||lg===2?p.legGain:1,soft=scaleLoad(load*legGain),dexScale=p.fallDex**(fallD-5)
+ const factor=scaleLoad(load)*dexScale,gain=p.gain*(H?2:1)*prayer*soft*dexScale,limit=steady?p.fallMax:200*(1+.1*(d-5))
  src='player/fall_balance.gd · multiplier / player/player.gd · _add_fall_gain'
- row('fall','单次摔倒累计',gain,'点',mult(p.gain,H?2:1,prayer,soft)+' × '+p.fallDex+' ^ ('+fallD+' − 5)','gain fallDex fallEye legLoad srcLoad footLoad','无支撑时跳跃落地或从蹲姿站起才计入。高跟鞋使增量翻倍，后手观音缚再增加 25%。稳步按基础灵巧判定。')
+ row('fall','单次摔倒累计',gain,'点',mult(p.gain,H?2:1,prayer,soft)+' × '+p.fallDex+' ^ ('+fallD+' − 5)','gain legGain fallDex fallEye legLoad srcLoad footLoad','无支撑时跳跃落地或从蹲姿站起才计入。腿部束缚 1、2 级时，折算前的负荷乘 '+fmt(p.legGain)+'，完全拘束时不变。高跟鞋使增量翻倍，后手观音缚再增加 25%。稳步按基础灵巧判定。')
  row('load','原始负荷',load,'倍',mult([.8,1.15,1.45,1.8][arm],1+p.legLoad*lg+p.srcLoad*sources,1+p.footLoad*p.feet,1+p.fallEye*p.blind),'legLoad srcLoad footLoad fallEye','手臂倍率 × (1 + 腿档 × '+p.legLoad+' + 受限来源数 × '+p.srcLoad+') × (1 + 足部件数 × '+p.footLoad+') × (1 + 眼罩等级 × '+p.fallEye+')。当前来源数 '+sources+'。')
- row('soft','折算负荷',soft,'倍','超过 2.1 的部分 x 折为 x ÷ (1 + x ÷ 1.2)')
+ row('soft','折算负荷',soft,'倍',mult(load,legGain)+'，超过 2.1 的部分 x 折为 x ÷ (1 + x ÷ 1.2)','legGain','腿部束缚 1、2 级的减幅只影响摔倒积蓄，平衡按键数按原负荷计算。')
  row('limit','摔倒值上限',limit,'点',steady?'稳步固定 '+p.fallMax:'200 × (1 + 0.1 × (当前灵巧 − 5))','fallMax','未解锁稳步时，快感也占用此上限。')
- row('times','触发平衡判定',gain?max(1,ceil((limit-(steady?0:P))/gain)):'无累计','次','向上取整((上限 − 起始值) ÷ 单次累计)','gain fallDex fallMax','累计从零开始，不含间隔衰减。停止 5 秒后每秒降低上限的 50%。')
+ row('times','触发平衡判定',gain?max(1,ceil((limit-(steady?0:P))/gain)):'无累计','次','向上取整((上限 − 起始值) ÷ 单次累计)','gain legGain fallDex fallMax','累计从零开始，不含间隔衰减。停止 5 秒后每秒降低上限的 50%。')
  row('keys','平衡按键数',max(2,ceil(1.7*factor))+p.extra,'个','max(2, ⌈1.7 × '+fmt(factor)+'⌉) + '+p.extra,'','输入时限 3.5 秒。每次成功后，下一次多 1 键。')
 
  section=3
@@ -328,18 +330,19 @@ function calculate(p){
 
  section=6
  src='player/body_parts.gd · _pulse_damage / stimulate / fall_stimulus'
- const collar=[1,p.collarTight,p.collarFit,1,1][p.neckState],falling=!!p.eventType
+ const collar=[1,p.collarTight,p.collarFit,1,1][p.neckState],falling=p.eventType===1
  const paid=falling?0:min(p.available,cap,p.requested*collar)
  const eyes=1+p.eyeGain*p.blind,mark=p.mark?p.markGain:1,afterGain=A?p.afterGain:1,gain=eyes*mark*afterGain
  const pieces=sites.map((name,i)=>{
-  const state=p['gearState'+i],sen=p['sens'+i],base=p['pulseBase'+i]||0,active=state>0&&(i<2||sen>0)
-  const factor=[0,p.pulseTight,p.pulseFit,p.pulseLoose,p.pulseFail][state]
+  const state=p['gearState'+i],sen=p['sens'+i],base=i<2?p['pulseBase'+i]:1,active=state>0&&(i<2||sen>0)
+  const movingSole=i===3&&active&&!H
+  const factor=[0,p.pulseTight,p.pulseFit,p.pulseLoose,p.pulseFail][state]*(movingSole&&p.eventType===2?2:1)
   const prior=p['carryCost'+i],cost=prior+paid
   const count=!active?0:falling?1:paid>0?floor((cost+1e-7)/p.interval):0
   const left=!active?0:falling?prior:max(0,cost-count*p.interval)
-  const weight=i===1?p.siteSensitivity:1
-  const formula='('+base+' + '+sen+(weight===1?'':' × '+fmt(weight))+')'
-  return {i,name,state,sen,base,formula,active,factor,prior,count,left,unit:active?(base+sen*weight)*factor*p.tension:0,credited:0}
+  const rate=.05*(i===0?1:p.siteSensitivity)
+  const formula=base+' × (1 + '+sen+' × '+fmt(rate)+')'
+  return {i,name,state,sen,base,formula,active,factor,prior,count,left,unit:active?base*(1+sen*rate)*factor*p.tension:0,credited:0}
  })
  const order=orders[p.sequence].map(i=>pieces[i])
  let end=p.stopGain===2?0:P,peak=0,added=0
@@ -354,6 +357,11 @@ function calculate(p){
   give(order.reduce((n,g)=>n+g.unit,0))
   for(const g of pieces)g.credited=p.stopGain?0:g.unit*gain
  }else for(const g of order)for(let j=0;j<g.count&&!peak&&!p.stopGain;j++)g.credited+=give(g.unit)
+ const sole=pieces[3]
+ if(p.eventType===3&&!H&&sole.active){
+  sole.count++
+  sole.credited+=give(sole.unit)
+ }
  const climax=peak/100
  detail={pieces,falling,paid,collar,eyes,mark,afterGain,gain,end,peak,added}
  row('paid','实际耗体',paid,'点',falling?'摔倒单独结算，不消耗累计值':'取剩余体力、体力上限、'+mult(p.requested,collar)+' 中的最小值','collarTight collarFit hpBase hpAdd weakHP','项圈只影响耗体。余韵与力量沿用角色属性。','player/player.gd · spend_stamina')
@@ -468,7 +476,7 @@ function block(i){
 function gearControls(){
  const panel=(name,ks,fold=false)=>{const tag=fold?'details':'div'
  return '<'+tag+' class="block">'+(fold?'<summary class="paramTitle flex">'+name+'</summary>':'<h2 class="paramTitle">'+name+'</h2>')+ks.split(' ').map(k=>field(k)).join('')+'</'+tag+'>'}
- if(page===6)return panel('本次动作','eventType requested ple blind mark')+panel('体力与状态','available neckState stopGain after count',true)+panel('已累计体力与顺序','sequence carryCost0 carryCost1 carryCost2 carryCost3',true)+panel('基础属性','str dex mag',true)
+ if(page===6)return panel('本次动作','eventType requested heels ple blind mark')+panel('体力与状态','available neckState stopGain after count',true)+panel('已累计体力与顺序','sequence carryCost0 carryCost1 carryCost2 carryCost3',true)+panel('基础属性','str dex mag',true)
  return panel('施加条件','itemIndex grade tightness lockOption')+panel('工具试算','blade cuts oils oneHand')+panel('挣扎条件','str ple muscle corner screw',true)
 }
 const gearEdit=(keys,label,id='')=>'<button data-fields="'+keys.split(' ').join(',')+'" '+(id?'data-metric="'+id+'"':'')+'>'+icon('sliders')+label+'</button>'
@@ -489,11 +497,12 @@ function gearRefresh(){
  if(page===6){
   const g=live.detail
   disable('requested',g.falling)
+  const footNote=!g.pieces[3].active||p.eventType<2?'':p.heels?'高跟鞋抵消脚掌的移动和落地加成。':p.eventType===2?'脚掌牵扯快感翻倍。':'落地额外牵扯脚掌一次，不消耗累计体力。'
   const stopping=p.stopGain?meta.stopGain.choices[p.stopGain]+'，本次不增加。':''
   const unusual=g.pieces.some(v=>v.active&&v.prior>=p.interval)
   const budget=floor((p.str+p.dex+p.mag)/2),used=g.pieces.reduce((a,v)=>a+v.sen,0)
   const total=g.pieces.reduce((a,v)=>a+v.count,0)
-  $('equation').innerHTML='<div class="gearTotal">'+(p.stopGain===2?0:p.ple)+' <strong>+ '+fmt(g.added)+'</strong> = '+fmt(g.peak||g.end)+(g.peak?' <em>→ 清零</em>':'')+'</div><div class="gearMath">单次快感 =（基础值 + 敏感度 × 部位系数）× 状态倍率 × 眼罩倍率 × 淫纹倍率 × 牵扯倍率（'+fmt(p.tension)+'）</div><p class="gearSub">'+(g.falling?'摔倒时每件生效装备算 1 次，合计后结算，保留已累计体力。':'实际消耗 <b>'+fmt(g.paid)+'</b> 点体力，每件装备独立累计，每满 <b>'+p.interval+'</b> 点触发一次。')+stopping+(unusual&&!g.falling?'已累计体力达到触发门槛，多出的次数也计入本次耗体。':'')+'</p>'
+  $('equation').innerHTML='<div class="gearTotal">'+(p.stopGain===2?0:p.ple)+' <strong>+ '+fmt(g.added)+'</strong> = '+fmt(g.peak||g.end)+(g.peak?' <em>→ 清零</em>':'')+'</div><div class="gearMath">单次快感 =基础值 ×（1 + 敏感度 × 部位系数）× 状态倍率 × 眼罩倍率 × 淫纹倍率 × 牵扯倍率（'+fmt(p.tension)+'）</div><p class="gearSub">'+(g.falling?'摔倒时每件生效装备算 1 次，合计后结算，保留已累计体力。':'实际消耗 <b>'+fmt(g.paid)+'</b> 点体力，每件装备独立累计，每满 <b>'+p.interval+'</b> 点触发一次。')+footNote+stopping+(unusual&&!g.falling?'已累计体力达到触发门槛，多出的次数也计入本次耗体。':'')+'</p>'
   for(const v of g.pieces){
    const i=v.i
    $('piece'+i).classList.toggle('wearing',!!v.active)
@@ -503,7 +512,7 @@ function gearRefresh(){
   }
   const factors=[p.pulseTight,p.pulseFit,p.pulseLoose,p.pulseFail]
   const lines=orders[p.sequence].map(i=>g.pieces[i]).filter(v=>v.active).map(v=>'<p><b>'+v.name+'</b>　'+v.formula+' × '+mult(v.factor,g.eyes,g.mark,g.afterGain,p.tension)+' = '+fmt(v.unit*g.gain)+(g.falling?'':'　<small>结余 '+fmt(v.left)+' 体力</small>')+'</p>')
-  $('gainInfo').innerHTML=(lines.join('')||'请选择装备。腿根、足底敏感度大于 0 时才生效。')+'<p class="gearSub">乳头和后庭的部位系数为 '+fmt(p.siteSensitivity)+'，其余为 1。计入牵扯后，贴身时每点乳头或后庭敏感度增加 '+fmt(p.siteSensitivity*p.tension*p.pulseFit)+' 点快感。股间皮带只计小穴。</p><p class="gearSub">按挣扎剩余比例从高到低取首个符合的档位<br>'+['＞75%','＞50%','＞25%','≤25%'].map((x,i)=>x+' '+meta.gearState0.choices[i+1]+' ×'+factors[i]).join('　')+'</p><p>四处敏感度合计 '+used+' / '+budget+(used>budget?'（超出可分配点数）':'')+'。眼罩 ×'+fmt(g.eyes)+'，淫纹 ×'+fmt(g.mark)+'，余韵 ×'+fmt(g.afterGain)+'，牵扯 ×'+fmt(p.tension)+'。'+(g.peak?'达到 100 后，本次后续触发不再增加快感。':total&&!g.falling?'按装备生效顺序结算。':'')+'</p>'
+  $('gainInfo').innerHTML=(lines.join('')||'请选择装备。腿根、足底敏感度大于 0 时才生效。')+'<p class="gearSub">每点敏感度使小穴快感增加 5%，其他部位增加 '+fmt(5*p.siteSensitivity)+'%。股间皮带只计小穴。</p><p class="gearSub">按挣扎剩余比例从高到低取首个符合的档位<br>'+['＞75%','＞50%','＞25%','≤25%'].map((x,i)=>x+' '+meta.gearState0.choices[i+1]+' ×'+factors[i]).join('　')+'</p><p>四处敏感度合计 '+used+' / '+budget+(used>budget?'（超出可分配点数）':'')+'。眼罩 ×'+fmt(g.eyes)+'，淫纹 ×'+fmt(g.mark)+'，余韵 ×'+fmt(g.afterGain)+'，牵扯 ×'+fmt(p.tension)+'。'+(g.peak?'达到 100 后，本次后续触发不再增加快感。':total&&!g.falling?'按装备生效顺序结算。':'')+'</p>'
  }else{
   const b=live.item
   disable('grade',b.fixed);disable('blade',b.metal);disable('cuts',b.metal);disable('oils',!b.sliding)
@@ -615,7 +624,7 @@ function refresh(){
  $('budget').innerHTML='<span>天赋点'+(used>live.budget?' · 超出 '+(used-live.budget)+' 点':'')+'</span><b>'+used+' / '+live.budget+'</b>'
  $('budget').classList.toggle('warn',used>live.budget)
  }
- $('badge').textContent=['Lv. '+(live.budget-11),poses[p.pose]+' · '+live.gait,'手臂 '+live.arm+' 档 · 腿部 '+live.lg+' 档',live.mode,spells[p.spell],live.tier,live.detail.falling?'摔倒':'耗体触发',bindings.length+' 类'][page]
+ $('badge').textContent=['Lv. '+(live.budget-11),poses[p.pose]+' · '+live.gait,'手臂 '+live.arm+' 档 · 腿部 '+live.lg+' 档',live.mode,spells[p.spell],live.tier,meta.eventType.choices[p.eventType],bindings.length+' 类'][page]
  const diff=coeffs.filter(k=>p[k]!==defaults[k]).length
  $('tune').innerHTML=icon('sliders')+'<span>调整系数'+(diff?' · '+diff:'')+'</span>'
  table();graph();updatePreview()

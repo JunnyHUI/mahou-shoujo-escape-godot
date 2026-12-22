@@ -2,11 +2,13 @@ extends Control
 
 signal closed
 const Guide := preload("res://factory/guide_catalog.gd")
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
+const Gear := preload("res://factory/gear_marks.gd")
 const Device := preload("res://factory/input_device.gd")
 const Binding := Guide.Binding
 const Kind := Binding.Kind
-const Models := preload("res://factory/body_inspector.gd").Models
+const ModelPaths := preload("res://factory/body_inspector.gd").ModelPaths
 const Exhibit := preload("res://factory/exhibit_view.gd")
 const BodyFont := preload("res://factory/art/fonts/body.otf")
 const Page := Guide.Page
@@ -48,9 +50,11 @@ func _ready() -> void:
 		nav.add_child(tab)
 		tabs.append(tab)
 	back = _button("返回主页",144)
+	Night.action(back)
 	back.pressed.connect(_close)
 	_place(back,1236,39,144,48)
 	_setup_index()
+	Style.reveal(self)
 	_place(scroll,492,150,888,694)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
@@ -61,16 +65,25 @@ func _ready() -> void:
 	index.grab_focus()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Style.Ink)
-	draw_rect(Rect2(0,118,445,size.y-118),Style.Inset)
-	draw_line(Vector2(0,118),Vector2(size.x,118),Style.Edge)
-	draw_line(Vector2(445,118),Vector2(445,size.y),Rule)
-	Style.draw_key(self,Vector2(66,65),13,-0.51,Style.Highlight)
-	draw_line(Vector2(45,793),Vector2(401,793),Rule)
+	draw_rect(Rect2(Vector2.ZERO,size),Night.Ink)
+	# Keep the two reading columns centered on wide displays.
+	var inset := ((size - Vector2(1440,900)) * .5).round()
+	draw_set_transform(inset)
+	Night.wash(self,Rect2(0,0,1440,118),Color("#323155"),Color("#171c36"))
+	Night.wash(self,Rect2(22,118,423,738),Color("#1e2442"),Color("#161b34"),true)
+	draw_line(Vector2(445,118),Vector2(445,856),Night.Rim)
+	Night.line(self,Vector2(445,118),Vector2(1398,118))
+	Night.line(self,Vector2(445,118),Vector2(29,118),Night.Violet)
+	Night.orbit(self,Vector2(74,63),29,Night.Violet)
+	Style.draw_key(self,Vector2(66,70),8,-.66,Night.Gold)
+	Night.line(self,Vector2(45,793),Vector2(401,793),Night.Violet)
+	Night.line(self,Vector2(1379,856),Vector2(978,856))
+	draw_set_transform(Vector2.ZERO)
 
 func _place(control: Control, x: float, y: float, w: float, h: float) -> void:
 	add_child(control)
-	control.position = Vector2(x,y)
+	control.set_anchors_preset(Control.PRESET_CENTER)
+	control.position = Vector2(x,y) + ((size-Vector2(1440,900))*.5).round()
 	control.size = Vector2(w,h)
 
 func _button(text: String, width: int) -> Button:
@@ -84,19 +97,26 @@ func _button(text: String, width: int) -> Button:
 func _flat_tab(button: Button) -> void:
 	for state: String in ["normal","hover","pressed","hover_pressed"]:
 		var selected := state.contains("pressed")
-		var fill := Style.Enamel if state.begins_with("hover") else Color.TRANSPARENT
-		var skin := Style.box(fill, Style.Highlight, 9,4,0)
+		var fill := Color("#3d4268") if state.begins_with("hover") else (Color("#36365a") if selected else Color.TRANSPARENT)
+		var skin := Style.box(fill, Night.Gold, 9,4,5)
 		skin.set_border_width_all(0)
 		if selected: skin.border_width_bottom = 3
 		button.add_theme_stylebox_override(state,skin)
 	button.add_theme_color_override("font_color",Style.Quiet)
-	button.add_theme_color_override("font_pressed_color",Style.Highlight)
+	button.add_theme_color_override("font_pressed_color",Night.Gold)
 	button.add_theme_color_override("font_hover_pressed_color",Style.Paper)
 
 func _setup_index() -> void:
 	search.clear_button_enabled = true
-	search.add_theme_stylebox_override("normal",Style.box(Style.Ink,Style.Edge,14,6,4))
-	search.add_theme_stylebox_override("focus",Style.box(Style.Ink,Style.Highlight,14,6,4))
+	for state in ["normal","focus"]:
+		var frame := Style.box(Night.Ink,Night.Violet if state == "focus" else Night.Rim,14,6,7)
+		frame.content_margin_left = 49
+		search.add_theme_stylebox_override(state,frame)
+	search.draw.connect(func():
+		var c := Vector2(23,roundf(search.size.y*.5)-2)
+		search.draw_circle(c,8,Night.Violet,false,2,true)
+		search.draw_line(c+Vector2(5,5),c+Vector2(13,13),Night.Violet,2,true)
+	)
 	search.add_theme_color_override("font_placeholder_color",Muted)
 	search.add_theme_color_override("font_color",Style.Paper)
 	search.add_theme_color_override("caret_color",Style.Highlight)
@@ -118,7 +138,7 @@ func _setup_index() -> void:
 	for key: String in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:
 		var selected := key.contains("selected")
 		var fill := Color("#393b64") if key.ends_with("focus") else Color("#2f3352")
-		var skin := Style.box(fill if selected else Style.Plate,Style.Highlight,9,2,2)
+		var skin := Style.box(fill if selected else Color("#252a48"),Night.Gold,9,2,4)
 		skin.set_border_width_all(0)
 		if selected: skin.border_width_left = 4
 		skin.expand_margin_left = 10
@@ -161,6 +181,8 @@ func _filter(query: String) -> void:
 	for i in results.size():
 		var entry: Dictionary = results[i]
 		var icon: Texture2D = entry.get("icon")
+		if not icon and entry.has("variants"):
+			icon = Gear.texture(Gear.ByKind.get(entry.variants[0].kind,Gear.Mark.BELT))
 		var caption: String = entry.title if icon else "%02d    %s" % [i+1,entry.title]
 		var row := index.add_item(caption,icon)
 		if entry.has("item"): Style.quality_list(index,row,entry.item.rarity)
@@ -171,7 +193,6 @@ func _filter(query: String) -> void:
 	if results.is_empty():
 		_clear_reader()
 		_read_label("没有找到匹配项",34,Style.Paper,true)
-		_read_label("试试其他关键词，或清空搜索。",22,Style.Quiet)
 	else:
 		index.select(0)
 		_select(0)
@@ -203,7 +224,7 @@ func _select(row: int) -> void:
 	if row < 0 or row >= results.size(): return
 	_clear_reader()
 	active = results[row]
-	_read_label(active.group,20,Style.Highlight)
+	_read_label(active.group,20,Night.Violet)
 	var tint: Color = Style.QualityInk[active.item.rarity] if active.has("item") else Style.Paper
 	heading = _read_label(active.title,40,tint,true)
 	if page != Page.HELP:
@@ -213,7 +234,10 @@ func _select(row: int) -> void:
 	for label: String in active.sections:
 		var block := VBoxContainer.new()
 		block.add_theme_constant_override("separation",7)
-		block.add_child(Style.label(label,22,Style.Highlight))
+		var section := Style.label(label,22,Night.Gold)
+		section.add_theme_stylebox_override("normal",Style.box(Color.TRANSPARENT,Color.TRANSPARENT,17,0,0))
+		section.draw.connect(func(): Style.spark(section,Vector2(5,section.size.y*.5),6,Night.Gold))
+		block.add_child(section)
 		var body := Style.label(active.sections[label],22,Style.Print)
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.add_theme_constant_override("line_spacing",6)
@@ -279,7 +303,7 @@ func _draw_medallion(art: Control) -> void:
 	var center := art.size * 0.5
 	var grade: int = active.item.rarity if active.has("item") else 0
 	art.draw_circle(center,101,Style.QualityBase[grade])
-	art.draw_arc(center,100,0,TAU,96,Style.QualityEdge[grade],1.4,true)
+	Night.orbit(art,center,100,Style.QualityInk[grade])
 	for i in 4:
 		var dir := Vector2.from_angle(i * PI / 2)
 		art.draw_line(center + dir*92,center + dir*108,Style.QualityInk[grade],2,true)
@@ -294,7 +318,7 @@ func _grade(choice: int) -> void:
 		var reinforced := binding.kind in [Kind.REINFORCED_ARMBINDER,Kind.REINFORCEMENT_BELT]
 		studio.show_armbinder(true,reinforced,reinforced)
 	else:
-		studio.show_equipment(Models[binding.kind],binding.kind,binding.level,binding.dildo_gag)
+		studio.show_equipment(load(ModelPaths[binding.kind]),binding.kind,binding.level,binding.deep_gag)
 
 func _facts(values: Dictionary) -> void:
 	for child in stats.get_children():

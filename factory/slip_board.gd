@@ -4,21 +4,21 @@ const Slip := preload("res://player/slip_practice.gd")
 const Palette := preload("res://factory/struggle_board.gd")
 const Instrument := preload("res://factory/qte_instrument.gd")
 const LIMB_TRAVEL := 6.0
-const GUIDE_TRAVEL := 60.0
+var guide_travel: float:
+	get: return clampf(roundf((size.y-142)*.37),60,94)
 var trial: Slip
 var keys := PackedStringArray(["A","D"])
 
 var rail_y: float:
-	get: return size.y * 0.43
+	get: return roundf((size.y-80)*.5)
 
 func key_origin(side: int) -> Vector2:
-	return Instrument.key_origin(size.x, rail_y + 70, side)
+	return Instrument.key_origin(size.x, size.y - 55, side)
 
 func _draw() -> void:
 	if not trial:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Palette.Style.Plate)
-	draw_rect(Rect2(14, 10, size.x-28, rail_y+57), Color("#181e31"))
+	Instrument.face(self,rail_y,2*minf(rail_y-4,guide_travel+32))
 	var mid := size.x * 0.5
 	var finished := trial.finished()
 	var cue := trial.lead
@@ -31,16 +31,16 @@ func _draw() -> void:
 		var x := mid + sign_*20.0
 		var displacement := trial.pose if side==0 else -trial.pose
 		var y := rail_y-displacement*LIMB_TRAVEL
-		var marker_y := rail_y-displacement*GUIDE_TRAVEL
+		var marker_y := rail_y-displacement*guide_travel
 		var marker := key_origin(side).x
 		for i in range(-5,6):
-			var tick_y := rail_y+i*12
+			var tick_y := rail_y+i*guide_travel*.2
 			draw_line(Vector2(marker+sign_*8,tick_y),Vector2(marker+sign_*(15 if i%5==0 else 11),tick_y),Color("#8592b0"),1)
 		_draw_limb(x,y,side)
 		draw_dashed_line(Vector2(x+sign_*20,y),Vector2(marker,marker_y),Color("#8592b0"),1,3)
 		_draw_guide(marker,rail_y,marker_y,side==cue and aiming,tint)
 		if side == cue and trial.phase in [Slip.Phase.LIFT, Slip.Phase.RECOIL, Slip.Phase.RESET]:
-			var rest_y := rail_y + sign_ * trial.return_to * GUIDE_TRAVEL
+			var rest_y := rail_y + sign_ * trial.return_to * guide_travel
 			draw_dashed_line(Vector2(marker,marker_y),Vector2(marker,rest_y),Palette.METAL,1,2)
 			draw_line(Vector2(marker-6,rest_y),Vector2(marker+6,rest_y),Palette.METAL,2)
 		if aiming and side == cue:
@@ -50,7 +50,7 @@ func _draw() -> void:
 				var tip := Vector2(marker+sign_*23,marker_y+direction*5)
 				draw_polyline(PackedVector2Array([tip+Vector2(-4,-direction*5),tip,tip+Vector2(4,-direction*5)]),tint,2,true)
 		var release: bool = trial.held[side] and (trial.phase == Slip.Phase.LIFT or trial.reset_required)
-		Instrument.keycap(self, key_origin(side), ("↑ " if release else "") + keys[side], aiming and side == cue, trial.held[side])
+		Instrument.keycap(self,key_origin(side),keys[side],aiming and side == cue,trial.held[side],release)
 	var ratio := trial.displayed_durability / binding.initial_for(Slip.Binding.Method.SLIP)
 	var slide := clampf(1.0 - ratio / Slip.Binding.FITTED_RATIO, -1.0, 1.0)
 	var belt_y := rail_y + 46.0 * slide
@@ -62,6 +62,8 @@ func _draw() -> void:
 			draw_line(Vector2(mid-54,belt_y),Vector2(mid-47,belt_y),ink,2)
 			draw_line(Vector2(mid+47,belt_y),Vector2(mid+54,belt_y),ink,2)
 			return
+		if trial.last_grade == Slip.Grade.CLEAN:
+			Instrument.pulse(self,Vector2(mid,belt_y),trial.feedback)
 		var drift := -1.0 if tightening else 1.0
 		var ink := Palette.MINT if drift > 0.0 else Palette.CORAL
 		ink.a = absf(trial.feedback)
@@ -98,20 +100,23 @@ func _draw_belt(mid: float, y: float, tilt: float, tint: Color) -> void:
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_guide(x: float, y: float, marker_y: float, active: bool, tint: Color) -> void:
-	draw_line(Vector2(x,y-GUIDE_TRAVEL-5),Vector2(x,y+GUIDE_TRAVEL+5),Color("#8592b0"),3)
+	draw_line(Vector2(x,y-guide_travel-5),Vector2(x,y+guide_travel+5),Color("#8592b0"),3)
 	draw_line(Vector2(x-7,y),Vector2(x+7,y),Palette.DIM,1)
 	var marker_color := Palette.DIM
 	if active:
-		var padding := Rect2(x-10,y-trial.safe.y*GUIDE_TRAVEL,20,(trial.safe.y-trial.safe.x)*GUIDE_TRAVEL)
-		draw_line(Vector2(x,y),Vector2(x,y-GUIDE_TRAVEL),Palette.CORAL.darkened(0.3),4)
+		var padding := Rect2(x-10,y-trial.safe.y*guide_travel,20,(trial.safe.y-trial.safe.x)*guide_travel)
+		draw_line(Vector2(x,y),Vector2(x,y-guide_travel),Palette.CORAL.darkened(0.3),4)
 		draw_rect(padding,Palette.AMBER)
 		var zone := trial.green
-		var band := Rect2(x-13,y-zone.y*GUIDE_TRAVEL,26,(zone.y-zone.x)*GUIDE_TRAVEL)
-		draw_rect(band,Color("#284c46"))
-		draw_rect(band,tint,false,1.5)
-		marker_color=Palette.MINT if marker_y >= band.position.y and marker_y <= band.end.y else Palette.AMBER
-	draw_circle(Vector2(x,marker_y),5,Palette.BG,true,-1,true)
-	draw_arc(Vector2(x,marker_y),4,0,TAU,18,marker_color,2,true)
+		var band := Rect2(x-13,y-zone.y*guide_travel,26,(zone.y-zone.x)*guide_travel)
+		var aligned := marker_y >= band.position.y and marker_y <= band.end.y
+		draw_rect(band.grow(5),Color(tint,.16 if aligned else .06))
+		draw_rect(band,Color("#328377") if aligned else Color("#215452"))
+		draw_rect(band,Instrument.Active,false,1.5)
+		marker_color = Instrument.Active if aligned else Palette.AMBER
+	draw_circle(Vector2(x,marker_y),7,Palette.BG,true,-1,true)
+	draw_arc(Vector2(x,marker_y),6,0,TAU,24,marker_color,2,true)
+	draw_circle(Vector2(x,marker_y),2,marker_color,true,-1,true)
 	if active and trial.dwell > 0.0:
 		var fraction := clampf(trial.dwell / trial.hold_seconds, 0.0, 1.0)
 		var ring := Vector2(x + (-27 if x < size.x*0.5 else 27),marker_y)

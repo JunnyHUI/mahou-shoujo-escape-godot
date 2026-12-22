@@ -1,7 +1,10 @@
 extends ColorRect
 
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Device := preload("res://factory/input_device.gd")
+const AudioMenu := preload("res://factory/audio_menu.gd")
+const SaveMenu := preload("res://factory/save_menu.gd")
 const Binding := preload("res://player/restraint.gd")
 const RopePage := preload("res://factory/upper_rope_console.gd")
 
@@ -9,7 +12,11 @@ const RopePage := preload("res://factory/upper_rope_console.gd")
 @onready var inspector = hud.get_node("BodyInspector")
 var panel := PanelContainer.new()
 var heading: Label
+var spread := HBoxContainer.new()
+var commands := VBoxContainer.new()
 var home := VBoxContainer.new()
+var current_room := Style.label("",21,Style.Print)
+var elapsed := Style.label("",20,Night.Gold)
 var console: TabContainer
 var practice: Button
 var sample_grades: Array[Button] = []
@@ -27,6 +34,9 @@ var rope_page: RopePage
 var fit_list: VBoxContainer
 var fit_empty: Label
 var fit_rows := {}
+var bead_buttons: Array[Button] = []
+var insert_button: Button
+var wand_buttons: Array[Button] = []
 var egg_count: Label
 var egg_buttons: Dictionary[StringName, Button] = {}
 var prior_focus: Control
@@ -36,82 +46,128 @@ var prior_pause := false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color = Color("#0c1023a8")
+	color = Color("#060b14ac")
 	z_index = 130
 	hide()
 	add_child(panel)
-	panel.add_theme_stylebox_override("panel",Style.window())
+	Night.frame(panel)
 	var column := VBoxContainer.new()
 	panel.add_child(column)
-	column.add_theme_constant_override("separation",14)
-	var header := Style.print_header(column)
-	heading = Style.label("暂停",24,Style.Print,true)
+	column.add_theme_constant_override("separation", 16)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	heading = Style.label("暂停", 31, Style.Paper, true)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
-	column.add_child(home)
-	home.add_theme_constant_override("separation",8)
-	resume.text = "继续游戏"
-	resume.theme_type_variation = &"PrimaryAction"
-	save_button.text = "存档"
-	load_button.text = "读档"
-	save_button.pressed.connect(_open_saves.bind(true))
-	load_button.pressed.connect(_open_saves.bind(false))
-	abandon.text = "放弃本局"
-	for button in [resume,save_button,load_button,abandon]:
-		button.custom_minimum_size.y = 38
-		home.add_child(button)
-		Device.bind_menu_accept(button)
+	heading.draw.connect(_draw_heading)
+	current_room.clip_text = true
+	current_room.custom_minimum_size.x = 210
+	current_room.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	header.add_theme_constant_override("separation", 22)
+	header.add_child(current_room)
+	header.add_child(elapsed)
+	column.add_child(spread)
+	spread.add_theme_constant_override("separation", 23)
+	spread.add_child(commands)
+	var rule := Control.new()
+	rule.custom_minimum_size.x = 1
+	rule.draw.connect(func():
+		rule.draw_line(Vector2.ZERO,Vector2(0,rule.size.y),Night.Rim)
+		Style.spark(rule,Vector2(.5,rule.size.y*.5),6,Night.Violet)
+	)
+	spread.add_child(rule)
+	spread.add_child(home)
+	spread.visibility_changed.connect(func():
+		current_room.visible = spread.visible
+		elapsed.visible = spread.visible
+	)
+	for side in [commands,home]:
+		side.custom_minimum_size.x = 308
+		side.add_theme_constant_override("separation", 12)
+	_add_action(commands, resume, "继续游戏", _resume)
+	resume.custom_minimum_size.y = 68
+	resume.add_theme_font_size_override("font_size", 25)
+	resume.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	resume.draw.connect(func():
+		var c := Vector2(23, resume.size.y * .5)
+		resume.draw_colored_polygon(PackedVector2Array([c + Vector2(-6,-9), c + Vector2(9,0), c + Vector2(-6,9)]), Style.Ink)
+	)
+	var saves := HBoxContainer.new()
+	saves.add_theme_constant_override("separation", 8)
+	commands.add_child(saves)
+	_add_action(saves, save_button, "存档", _open_saves.bind(true))
+	_add_action(saves, load_button, "读档", _open_saves.bind(false))
+	save_button.draw.connect(func():
+		var c := Vector2(23, save_button.size.y * .5)
+		if save_button.disabled:
+			save_button.draw_texture(Style.LockIcon, c - Vector2(8,8))
+		else:
+			SaveMenu.draw_tray(save_button, c, true)
+	)
+	load_button.draw.connect(func(): SaveMenu.draw_tray(load_button, Vector2(23, load_button.size.y * .5), false))
 	var audio := Button.new()
 	audio.name = "Audio"
-	audio.text = "音量设置"
-	audio.custom_minimum_size.y = 38
-	home.add_child(audio)
-	home.move_child(audio, abandon.get_index())
-	Device.bind_menu_accept(audio)
-	audio.pressed.connect(_open_audio.bind(audio))
+	_add_action(home, audio, "设置", _open_audio.bind(audio))
+	audio.draw.connect(func(): AudioMenu.settings_icon(audio, Vector2(23, audio.size.y * .5), Style.Highlight))
+	var language := preload("res://factory/game_language.gd").picker()
+	Device.bind_menu_accept(language)
+	home.add_child(language)
 	var resolution := preload("res://factory/display_options.gd").new()
 	home.add_child(resolution)
-	home.move_child(resolution, abandon.get_index())
+	resolution.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	resolution.draw.connect(func():
+		var c := Vector2(23, resolution.size.y * .5)
+		resolution.draw_rect(Rect2(c - Vector2(11,9), Vector2(22,15)), Style.Highlight, false, 2)
+		resolution.draw_line(c + Vector2(0,6), c + Vector2(0,10), Style.Highlight, 2)
+		resolution.draw_line(c + Vector2(-6,10), c + Vector2(6,10), Style.Highlight, 2)
+	)
 	var switch := preload("res://factory/marker_switch.gd").new()
 	home.add_child(switch)
-	home.move_child(switch, abandon.get_index())
+	for setting in [switch,language,resolution]:
+		setting.custom_minimum_size.y = 56
+		Night.action(setting)
 	switch.changed.connect(func(enabled: bool): hud.player.marker.use_pixels(enabled))
-	resume.pressed.connect(_resume)
-	abandon.pressed.connect(_ask_abandon)
 	column.add_child(confirmation)
 	confirmation.hide()
 	confirmation.add_theme_constant_override("separation",14)
-	confirmation.add_child(Style.label("返回标题，本局不结算。已有存档会保留。",18,Style.Print))
+	confirmation.add_child(Style.label("返回标题后，本局不结算。\n已有存档会保留。", 18, Style.Paper))
 	var actions := HBoxContainer.new()
 	confirmation.add_child(actions)
-	actions.add_theme_constant_override("separation",12)
-	cancel_abandon.text = "取消"
-	confirm_abandon.text = "确认放弃"
-	cancel_abandon.theme_type_variation = &"PrimaryAction"
-	cancel_abandon.pressed.connect(_cancel_abandon)
-	confirm_abandon.pressed.connect(_return_to_title)
-	for action in [cancel_abandon,confirm_abandon]:
-		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		action.custom_minimum_size.y = 42
-		Device.bind_menu_accept(action)
-		actions.add_child(action)
+	actions.add_theme_constant_override("separation", 8)
+	_add_action(actions, cancel_abandon, "取消", _cancel_abandon)
+	_add_action(actions, confirm_abandon, "确认放弃", _return_to_title)
 	if preload("res://factory/build_mode.gd").allows_tools():
 		_mount_console(column, header)
+	_add_action(commands, abandon, "放弃本局", _ask_abandon)
+	abandon.flat = true
+	abandon.add_theme_color_override("font_color", Style.Quiet)
+	abandon.draw.connect(func():
+		var c := Vector2(23, abandon.size.y * .5)
+		abandon.draw_polyline(PackedVector2Array([c + Vector2(1,-5), c + Vector2(1,-10), c + Vector2(-10,-10),
+			c + Vector2(-10,10), c + Vector2(1,10), c + Vector2(1,5)]), Style.Quiet, 2, true)
+		abandon.draw_line(c - Vector2(4,0), c + Vector2(11,0), Style.Quiet, 2)
+		abandon.draw_polyline(PackedVector2Array([c + Vector2(6,-5), c + Vector2(11,0), c + Vector2(6,5)]), Style.Quiet, 2, true)
+	)
 	resized.connect(_layout)
 	panel.minimum_size_changed.connect(_layout,CONNECT_DEFERRED)
 	get_viewport().gui_focus_changed.connect(_keep_focus)
+
+func _add_action(parent: Container, button: Button, caption: String, action: Callable) -> void:
+	button.text = caption
+	button.add_theme_font_size_override("font_size", 20)
+	Night.action(button, button == resume or button == cancel_abandon)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = 56 if parent == home or parent == commands else 52
+	button.pressed.connect(action)
+	Device.bind_menu_accept(button)
+	parent.add_child(button)
 
 func _mount_console(column: VBoxContainer, header: HBoxContainer) -> void:
 	console = TabContainer.new()
 	practice = Button.new()
 	back = Button.new()
 	open_console = Button.new()
-	open_console.text = "装备调试"
-	open_console.custom_minimum_size.y = 38
-	home.add_child(open_console)
-	home.move_child(open_console,load_button.get_index()+1)
-	Device.bind_menu_accept(open_console)
-	open_console.pressed.connect(_console)
+	_add_action(commands, open_console, "装备调试", _console)
 	var console_actions := HBoxContainer.new()
 	console_actions.add_theme_constant_override("separation", 8)
 	var grades := []
@@ -137,7 +193,7 @@ func _mount_console(column: VBoxContainer, header: HBoxContainer) -> void:
 	column.add_child(console)
 	column.add_child(console_actions)
 	console.visibility_changed.connect(func(): console_actions.visible = console.visible)
-	console.add_theme_stylebox_override("panel",Style.box(Style.Inset,Style.Edge,10,12))
+	console.add_theme_stylebox_override("panel", Style.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 10, 0))
 	for region in inspector.body.REGIONS:
 		var grid := GridContainer.new()
 		grid.name = region.name
@@ -167,12 +223,32 @@ func _mount_console(column: VBoxContainer, header: HBoxContainer) -> void:
 			switches.append(check)
 			if kind == Binding.Kind.HANDCUFFS:
 				cuffs = _sample_switch(slot, label, option)
+	load("res://factory/mouth_plug_preview.gd").mount(console.get_tab_control(inspector.part_region[&"mouth"]))
 	rope_page = RopePage.new(inspector.body, inspector.names_by_point, cuffs)
 	console.add_child(rope_page)
 	# A site can hold multiple units, so a worn/not-worn switch cannot represent it.
 	var grid := console.get_tab_control(inspector.part_region[Binding.EGG_SLOTS[0]])
 	for site: StringName in Binding.EGG_SITES:
 		_egg_button(grid, site, "+ 跳蛋 · " + Binding.EGG_SITES[site])
+	for level in [3,4]:
+		var button := Button.new()
+		button.text = "+ 震动棒 · %d级" % level
+		button.pressed.connect(inspector.body.equip_wand.bind(-1,level))
+		Device.bind_menu_accept(button)
+		grid.add_child(button)
+		wand_buttons.append(button)
+	insert_button = Button.new()
+	insert_button.text = "+ 插入式震动棒 · 4级"
+	insert_button.pressed.connect(inspector.body.equip_insert)
+	Device.bind_menu_accept(insert_button)
+	grid.add_child(insert_button)
+	for size_level in Binding.BEAD_SIZES:
+		var bead_button := Button.new()
+		bead_button.text = "+ " + Binding.BEAD_SIZES[size_level].label + "拉珠"
+		bead_button.pressed.connect(inspector.body.equip_beads.bind(size_level))
+		Device.bind_menu_accept(bead_button)
+		grid.add_child(bead_button)
+		bead_buttons.append(bead_button)
 	egg_count = Style.label("", 16, Style.Print)
 	grid.add_child(egg_count)
 	for slot: StringName in Binding.EGG_SLOTS:
@@ -286,6 +362,11 @@ func _sync(opening := false) -> void:
 	var advanced: bool = inspector.body.belt_preset.black
 	var navy: bool = inspector.body.belt_preset.navy
 	sample_grades[2 if navy else int(advanced)].button_pressed = true
+	for bead_button in bead_buttons:
+		bead_button.disabled = inspector.body.is_worn(Binding.BEADS) or inspector.body.covered_by_suit(Binding.BEADS)
+	insert_button.disabled = inspector.body.is_worn(Binding.INSERT) or inspector.body.covered_by_suit(Binding.INSERT)
+	for button in wand_buttons:
+		button.disabled = inspector.body.is_worn(Binding.WAND) or inspector.body.covered_for_tools(&"thigh_root")
 	var count: int = inspector.body.egg_slots().size()
 	egg_count.text = "跳蛋　%d / %d" % [count, Binding.EGG_SLOTS.size()]
 	for site in Binding.EGG_SITES:
@@ -329,6 +410,8 @@ func _sync(opening := false) -> void:
 			blocked = "先穿戴正面绳缚的大臂上侧和手肘上方两段"
 		elif slot == &"toes" and inspector.body.wearing_heels:
 			blocked = "先脱下高跟鞋"
+		elif slot == Binding.MUZZLE and not inspector.body.has_harness_gag():
+			blocked = "先戴上马具口球"
 		elif not worn and kind not in available[slot]:
 			blocked = "当前绑法下无法加装"
 		elif kind in Binding.RINGS and not worn and not inspector.body.can_fit_ring(kind):
@@ -340,20 +423,21 @@ func _sync(opening := false) -> void:
 
 func _layout() -> void:
 	if not visible: return
-	panel.size = panel.get_combined_minimum_size().max(Vector2(540 if console and console.visible else 280,0))
+	panel.size = panel.get_combined_minimum_size().max(Vector2(540 if console and console.visible else 352, 0))
 	panel.position = ((size - panel.size) * 0.5).round()
 
 func _home() -> void:
 	confirmation.hide()
 	var hardcore: bool = hud.factory.hardcore
-	heading.text = "游戏暂停 · 硬核模式" if hardcore else "游戏暂停"
+	heading.text = "暂停　硬核模式" if hardcore else "暂停"
 	save_button.disabled = hardcore
-	save_button.text = "无法存档" if hardcore else "存档"
+	save_button.tooltip_text = "硬核模式无法存档" if hardcore else ""
+	save_button.accessibility_description = save_button.tooltip_text
 	if console:
 		practice.hide()
 		console.hide()
 		back.hide()
-	home.show()
+	spread.show()
 	_layout()
 	if open_console and open_console.visible: open_console.grab_focus()
 
@@ -362,7 +446,7 @@ func _console() -> void:
 	heading.text = "装备调试"
 	practice.show()
 	practice.disabled = inspector.actor.locked
-	home.hide()
+	spread.hide()
 	back.show()
 	console.show()
 	_sync(true)
@@ -385,10 +469,11 @@ func _return_from_practice() -> void:
 
 func _open_audio(origin: Button) -> void:
 	panel.hide()
-	var menu := preload("res://factory/audio_menu.gd").new()
+	var menu := AudioMenu.new()
 	menu.closed.connect(func():
 		panel.show()
 		_layout()
+		origin.queue_redraw()
 		origin.grab_focus()
 	)
 	add_child(menu)
@@ -396,7 +481,7 @@ func _open_audio(origin: Button) -> void:
 func _open_saves(saving: bool) -> void:
 	if saving and hud.factory.hardcore: return
 	panel.hide()
-	var menu := preload("res://factory/save_menu.gd").new()
+	var menu := SaveMenu.new()
 	menu.stage = get_tree().current_scene
 	menu.saving = saving
 	menu.closed.connect(func():
@@ -408,7 +493,7 @@ func _open_saves(saving: bool) -> void:
 
 func _ask_abandon() -> void:
 	heading.text = "放弃本局？"
-	home.hide()
+	spread.hide()
 	confirmation.show()
 	_layout()
 	cancel_abandon.grab_focus()
@@ -416,6 +501,18 @@ func _ask_abandon() -> void:
 func _cancel_abandon() -> void:
 	_home()
 	abandon.grab_focus()
+
+func _draw_heading() -> void:
+	var c := Vector2(heading.size.x - 20, roundf(heading.size.y * .5))
+	var after_title := heading.get_minimum_size().x + 12
+	if after_title > c.x - 20: return
+	heading.draw_arc(c, 16, -.42, PI + .42, 30, Style.Rim, 1.0, true)
+	heading.draw_arc(c, 16, PI + .82, TAU - .82, 20, Style.Gold, 1.0, true)
+	Style.spark(heading, c - Vector2(16,0), 4, Style.Gold)
+	Style.draw_key(heading, c + Vector2(-5,4), 4.5, -.68, Style.Gold)
+	var start := maxf(after_title, c.x - 84)
+	if start < c.x - 30:
+		heading.draw_line(Vector2(start,c.y), c - Vector2(23,0), Style.Rim)
 
 func _return_to_title() -> void:
 	var tree := get_tree()
@@ -459,6 +556,8 @@ func _open(trial: Control) -> bool:
 		open_console.visible = trial == null
 	hud.player.menu_paused = true
 	get_tree().paused = true
+	current_room.text = hud.console.location.text
+	elapsed.text = hud.console.run_clock.text
 	show()
 	_home()
 	resume.grab_focus()

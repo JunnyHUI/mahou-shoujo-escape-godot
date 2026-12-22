@@ -2,7 +2,7 @@ extends RefCounted
 
 const SensitiveEquipment := preload("res://player/sensitive_equipment.gd")
 const Upper := preload("res://player/upper_rope_set.gd")
-enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER }
+enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND }
 # Neutral points on the 1488 x 2208 raised-leg canvas, including its 28 px border.
 const FOOT_HOOKS := {
 	&"toes": {"profile": &"foot", "back": false, "anchor": Vector2(1232,125), "radius": 16.0},
@@ -14,14 +14,18 @@ const TAPE_OUTER := &"tape_together"
 const TAPE_SLOTS := TAPE_HANDS + [TAPE_OUTER]
 const TAPE_KINDS := [Kind.TAPE_SEPARATE, Kind.TAPE_TOGETHER]
 const PALM_AND_FINGERS := [&"palm", &"fingers"]
+const SUIT_HANDS := [&"wrist", Upper.WRIST_SLOT] + PALM_AND_FINGERS + TAPE_SLOTS
 const CHEST_SLOTS := [&"nipples", &"nipples_outer"]
-const RINGS := [Kind.TENSION_RING, Kind.VIBRATION_RING]
+const PASSIVE_RINGS := [Kind.TENSION_RING, Kind.BELL_RING]
+const RINGS := [Kind.TENSION_RING, Kind.VIBRATION_RING, Kind.BELL_RING]
+const BELL_PULL := {3:0.3, 4:0.5}
 enum Family { OTHER, LEATHER, CUFF, COLLAR, ROPE }
 enum State { TIGHT, FITTED, LOOSE, FAILING }
 enum Method { STRUGGLE, SLIP, UNTIE, CUT, OIL, KEY, PICK }
 const CHEST_ROPE_METHODS := [Method.CUT, Method.UNTIE]
 const STATE_NAMES := ["紧勒", "贴身", "松脱", "即将失效"]
-const MOUTH_KINDS := [Kind.BALL_GAG, Kind.HARNESS_GAG, Kind.BIT_GAG]
+const LIGHT_GAGS := [Kind.BIT_GAG, Kind.CLOTH_GAG, Kind.X_GAG]
+const MOUTH_KINDS := [Kind.BALL_GAG, Kind.HARNESS_GAG, Kind.OPENER, Kind.CLOTH_WAD, Kind.MOUTH_PLUG] + LIGHT_GAGS
 const BIT_GAG_PENALTY_PERCENT := 20
 const METAL_CUFF_DURABILITY := 999.0
 const SHACKLES := [Kind.HANDCUFFS, Kind.FINGER_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES]
@@ -35,33 +39,59 @@ const BELT_GRADES := ["普通", "高级", "强化"]
 const BELT_NAMES := {Kind.BELT: "拘束皮带", Kind.FINE_BELT: "细拘束皮带"}
 const ROPE_COLORS := ["浅棕", "红色", "蓝色"]
 const ROPE_NAMES := {Kind.ROPE: "拘束绳", Kind.FINE_ROPE: "细拘束绳", Kind.UPPER_ROPE: "上身绳缚", Kind.CROTCH_ROPE: "股绳"}
-const CROTCH_KINDS := [Kind.CROTCH_BELT, Kind.CROTCH_ROPE]
+const CROTCH_KINDS := [Kind.CROTCH_BELT, Kind.CROTCH_ROPE, Kind.CHASTITY_BELT]
+const CrotchGear := preload("res://items/crotch_belt.tres")
 const Motor := preload("res://player/vibration/motor.gd")
+const BEADS := &"anus_inner"
+const BEAD_SIZES := {
+	2: {"label":"小型","strength":7,"gain":3,"pulse":1.0},
+	3: {"label":"中型","strength":10,"gain":5,"pulse":1.5},
+	4: {"label":"大型","strength":13,"gain":7,"pulse":2.0},
+}
+const PLUG_CORE := &"plug_core"
+const MUZZLE := &"muzzle"
+const MUZZLE_STRUGGLE := [0.0, 0.25, 0.5, 0.75]
+const INSERT := &"vagina_inner"
+const INSERT_PULL := [0.0, 0.50, 0.65, 0.80]
+const WAND := &"wand"
 const EGG_SLOTS := [&"egg_1", &"egg_2", &"egg_3"]
 const EGG_SITES := {&"anus_inner":"后庭内", &"vagina_inner":"小穴内"}
 var egg_site := &""
-const RING_RELEASE_GAIN := {Kind.TENSION_RING: 2.0, Kind.VIBRATION_RING: Motor.RELEASE_GAIN}
+const RING_RELEASE_GAIN := {Kind.TENSION_RING: 2.0, Kind.BELL_RING: 2.0, Kind.VIBRATION_RING: Motor.RELEASE_GAIN}
 var motor: Motor
 var is_accessory: bool:
-	get: return kind in RINGS or kind in [Kind.VIBRATION_EGG, Kind.GARTER]
+	get: return kind in RINGS or kind in [Kind.VIBRATION_EGG, Kind.GARTER, Kind.WAND, Kind.INSERT_WAND, Kind.BEADS]
 const TYPES := {
-	Kind.GARTER: {"name":"腿环", "level":0, "maximum":1.0, "ordinary_lock":false},
+	Kind.BEADS: {"name":"拉珠", "level":3, "maximum":100.0, "ordinary_lock":false},
+	Kind.INSERT_WAND: {"name":"插入式震动棒", "level":4, "maximum":1.0, "ordinary_lock":false},
+	Kind.WAND: {"name":"震动棒", "level":3, "maximum":1.0, "ordinary_lock":false},
+	Kind.GARTER: {"name":"腿环", "level":2, "maximum":1.0, "ordinary_lock":false},
 	Kind.TAPE_SEPARATE: {"name": "胶带·分别包裹", "level": 2, "maximum": 36.0, "ordinary_lock": false},
 	Kind.TAPE_TOGETHER: {"name": "胶带·全部包裹", "level": 2, "maximum": 36.0, "ordinary_lock": false},
 	Kind.VIBRATION_EGG: {"name":"跳蛋", "level":2, "maximum":1.0, "ordinary_lock":false},
+	Kind.BELL_RING: {"name":"铃铛乳环", "level":3, "maximum":1.0, "ordinary_lock":false},
 	Kind.TENSION_RING: {"name":"乳环", "level":2, "maximum":1.0, "ordinary_lock":false},
 	Kind.VIBRATION_RING: {"name":"震动乳环", "level":2, "maximum":1.0, "ordinary_lock":false},
+	Kind.LATEX_SUIT_II: {"name":"乳胶全身拘束衣Ⅱ型", "level":5, "maximum":999.0, "ordinary_lock":false},
 	Kind.LATEX_SUIT: {"name": "乳胶全身拘束衣", "level": 5, "maximum": 999.0},
 	Kind.BELT: {"name": BELT_GRADES[0] + BELT_NAMES[Kind.BELT], "family": Family.LEATHER, "level": 2, "maximum": 60.0},
 	Kind.FINE_BELT: {"name": BELT_GRADES[0] + BELT_NAMES[Kind.FINE_BELT], "family": Family.LEATHER, "level": 2, "maximum": 36.0},
 	Kind.ROPE: {"name": BELT_GRADES[0] + ROPE_NAMES[Kind.ROPE], "family": Family.ROPE, "level": 2, "maximum": 60.0},
 	Kind.UPPER_ROPE: {"name": BELT_GRADES[0] + ROPE_NAMES[Kind.UPPER_ROPE], "family": Family.ROPE, "level": 2, "maximum": 60.0},
 	Kind.FINE_ROPE: {"name": BELT_GRADES[0] + ROPE_NAMES[Kind.FINE_ROPE], "family": Family.ROPE, "level": 2, "maximum": 36.0},
+	Kind.CLOTH_GAG: {"name": "白布口塞", "level": 1, "maximum": 30.0},
+	Kind.MOUTH_PLUG: {"name": "口栓", "level": 3, "maximum": 60.0},
+	Kind.PLUG_CORE: {"name": "口栓内件", "level": 3, "maximum": 24.0, "ordinary_lock": false},
+	Kind.CLOTH_WAD: {"name": "布团", "level": 2, "maximum": 45.0},
+	Kind.MUZZLE: {"name": "口套", "level": 3, "maximum": 60.0},
+	Kind.X_GAG: {"name": "X形胶带堵嘴", "level": 1, "maximum": 30.0},
+	Kind.OPENER: {"name": "开口器", "level": 3, "maximum": 45.0},
 	Kind.BIT_GAG: {"name": "口衔", "level": 1, "maximum": 30.0},
 	Kind.BALL_GAG: {"name": "普通口球", "dildo_name": "普通假阳具口球", "level": 2, "maximum": 45.0},
 	Kind.BLINDFOLD: {"name": "皮革眼罩", "family": Family.LEATHER, "level": 2, "maximum": 60.0},
-	Kind.CROTCH_ROPE: {"name": BELT_GRADES[0] + ROPE_NAMES[Kind.CROTCH_ROPE], "family": Family.ROPE, "level": 2, "maximum": 60.0, "gear": preload("res://items/crotch_belt.tres")},
-	Kind.CROTCH_BELT: {"name": "股间皮带", "family": Family.LEATHER, "ordinary_lock": true, "level": 2, "maximum": 60.0, "gear": preload("res://items/crotch_belt.tres")},
+	Kind.CROTCH_ROPE: {"name": BELT_GRADES[0] + ROPE_NAMES[Kind.CROTCH_ROPE], "family": Family.ROPE, "level": 2, "maximum": 60.0, "gear": CrotchGear},
+	Kind.CROTCH_BELT: {"name": "股间皮带", "family": Family.LEATHER, "ordinary_lock": true, "level": 2, "maximum": 60.0, "gear": CrotchGear},
+	Kind.CHASTITY_BELT: {"name": "贞操带", "family": Family.LEATHER, "ordinary_lock": true, "level": 2, "maximum": 60.0, "gear": CrotchGear},
 	Kind.FINGER_CUFFS: {"name": "手指铐", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
 	Kind.SHORT_ANKLE_SHACKLES: {"name": "踝短镣", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
 	Kind.ANKLE_SHACKLES: {"name": "踝镣铐", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
@@ -108,8 +138,22 @@ var navy := false:
 var advanced := false:
 	set(value): advanced = value and supports_advanced_belt(kind)
 var dildo_gag := false
+# Reconstructed from the independently saved core when the equipment set is refreshed.
+var plug_open := false
+var deep_gag: bool:
+	get: return kind == Kind.LATEX_SUIT_II or dildo_gag or (kind == Kind.MOUTH_PLUG and not plug_open)
+var leaking := false
+
+func puncture() -> bool:
+	if kind != Kind.LATEX_SUIT_II or leaking: return false
+	leaking = true
+	durability = original_durability * FITTED_RATIO
+	return true
+
 var display_name: String:
 	get:
+		if leaking: return "漏气的拘束衣"
+		if kind == Kind.BEADS: return BEAD_SIZES[level].label + TYPES[kind].name
 		if upper_rope:
 			return BELT_GRADES[level - 2] + Upper.FRONT_LABELS[upper_rope.front] + "＋" + Upper.BACK_LABELS[upper_rope.back]
 		if BELT_NAMES.has(kind) or ROPE_NAMES.has(kind):
@@ -199,7 +243,7 @@ var has_lock := false:
 	get: return suit_locks != 0 if kind == Kind.LATEX_SUIT else has_lock
 	set(value):
 		if kind == Kind.LATEX_SUIT: suit_locks = 3 if value else 0
-		else: has_lock = value and family != Family.ROPE and not is_tape
+		else: has_lock = value and kind != Kind.LATEX_SUIT_II and family != Family.ROPE and not is_tape
 var lock_kind: StringName:
 	get:
 		if not has_lock:
@@ -210,9 +254,9 @@ var family: Family:
 var lockable: bool:
 	get: return family != Family.ROPE and TYPES[kind].get("ordinary_lock", gear == null)
 var has_hand_fastening: bool:
-	get: return not is_tape and kind not in [Kind.SHOULDER_STRAP, Kind.LATEX_SUIT] and family != Family.CUFF and (not gear or (gear.escape_methods & (1 << Method.UNTIE)) != 0)
+	get: return not is_tape and kind not in [Kind.PLUG_CORE, Kind.SHOULDER_STRAP, Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] and family != Family.CUFF and (not gear or (gear.escape_methods & (1 << Method.UNTIE)) != 0)
 var has_slip_track: bool:
-	get: return not is_chest_rope and not is_tape and kind != Kind.LATEX_SUIT and not is_shackle and not upper_band and not is_accessory and not gear and family != Family.COLLAR and kind != Kind.LEATHER_ANKLE_CUFFS
+	get: return not is_chest_rope and not is_tape and kind not in [Kind.PLUG_CORE, Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] and not is_shackle and not upper_band and not is_accessory and not gear and family != Family.COLLAR and kind != Kind.LEATHER_ANKLE_CUFFS
 var difficulty: int:
 	get: return level if level > 0 else 2
 var _practice_level: int
@@ -232,12 +276,14 @@ var oiled_slips := 0
 
 func _init(type: Kind, practice_level := 0, advanced_belt := false) -> void:
 	kind = type
+	if kind == Kind.BELL_RING and practice_level not in BELL_PULL: practice_level = 3
+	if kind == Kind.BEADS and practice_level not in BEAD_SIZES: practice_level = 3
 	advanced = advanced_belt
 	has_lock = family == Family.CUFF or type == Kind.LEATHER_ANKLE_CUFFS
 	if TYPES[kind].has("gear"):
 		gear = TYPES[kind].gear.duplicate()
-	_practice_level = 0 if is_tape or is_shackle or kind == Kind.LATEX_SUIT else clampi(practice_level, 0, MAX_LEVEL)
-	if kind in [Kind.VIBRATION_RING, Kind.VIBRATION_EGG]: motor = Motor.new(level)
+	_practice_level = 0 if is_tape or is_shackle or kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II, Kind.INSERT_WAND] else clampi(practice_level, 0, MAX_LEVEL)
+	if kind in [Kind.VIBRATION_RING, Kind.VIBRATION_EGG, Kind.WAND, Kind.INSERT_WAND]: motor = Motor.new(level,kind in [Kind.WAND, Kind.INSERT_WAND])
 	max_durability = initial_for(Method.STRUGGLE)
 	durability = max_durability
 	slip_max_durability = original_durability if has_slip_track else 0.0
@@ -246,6 +292,7 @@ func _init(type: Kind, practice_level := 0, advanced_belt := false) -> void:
 static func belt_name(type: Kind, high: bool, blue := false, slot := &"") -> String:
 	var grade: String = BELT_GRADES[2 if blue else (1 if high else 0)]
 	if is_chest_rope_at(slot, type): return grade + "胸绳"
+	if type == Kind.CHASTITY_BELT: return (grade if high or blue else "") + TYPES[type].name
 	if ROPE_NAMES.has(type):
 		return grade + ROPE_NAMES[type]
 	if BELT_NAMES.has(type):
@@ -291,6 +338,7 @@ static func hand_capacity(worn: Dictionary) -> int:
 static func kind_for(slot: StringName, primary := Family.LEATHER) -> Kind:
 	if slot in TAPE_HANDS: return Kind.TAPE_SEPARATE
 	if slot == TAPE_OUTER: return Kind.TAPE_TOGETHER
+	if slot == WAND: return Kind.WAND
 	if slot in EGG_SLOTS or slot in EGG_SITES: return Kind.VIBRATION_EGG
 	match slot:
 		&"vagina_outer", &"anus": return Kind.CROTCH_ROPE if primary == Family.ROPE else Kind.CROTCH_BELT
@@ -301,6 +349,8 @@ static func kind_for(slot: StringName, primary := Family.LEATHER) -> Kind:
 		&"footwear": return Kind.HIGH_HEELS
 		&"suit": return Kind.LATEX_SUIT
 		&"eyes": return Kind.BLINDFOLD
+		PLUG_CORE: return Kind.PLUG_CORE
+		MUZZLE: return Kind.MUZZLE
 		&"mouth": return Kind.BALL_GAG
 		&"neck": return Kind.COLLAR
 		&"palm", &"fingers", &"sole", &"toes": return Kind.FINE_ROPE if primary == Family.ROPE else Kind.FINE_BELT
@@ -309,13 +359,20 @@ static func kind_for(slot: StringName, primary := Family.LEATHER) -> Kind:
 func remaining_for(method: Method) -> float:
 	return slip_durability if method == Method.SLIP else durability
 
+func bead_strength() -> int:
+	return ceili(bead_count() * int(BEAD_SIZES[level].strength) / 10.)
+
+func bead_count() -> int:
+	return clampi(ceili(durability / 10.0),0,10)
+
 func initial_for(method: Method) -> float:
-	if family == Family.CUFF or kind == Kind.LATEX_SUIT:
+	if kind == Kind.BEADS: return 100.0
+	if family == Family.CUFF or kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II]:
 		return original_durability
 	return original_durability if method in [Method.SLIP, Method.OIL] else original_durability * STRUGGLE_SCALE
 
 func set_fit(ratio: float, keep_modifiers := false) -> void:
-	if kind == Kind.LATEX_SUIT: return
+	if kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II]: return
 	durability = initial_for(Method.STRUGGLE) * ratio
 	max_durability = maxf(durability, max_durability if keep_modifiers else initial_for(Method.STRUGGLE))
 	if has_slip_track:
@@ -374,11 +431,12 @@ func state(method := Method.STRUGGLE) -> State:
 	return State.FAILING
 
 func gag_cast_chance(by_hand := false) -> float:
-	if kind == Kind.BIT_GAG:
+	if kind in LIGHT_GAGS and (not by_hand or kind == Kind.CLOTH_GAG):
 		return 1.0 - BIT_GAG_PENALTY_PERCENT / 100.0
 	if by_hand:
 		return 1.0
-	if not dildo_gag:
+	if kind == Kind.LATEX_SUIT_II: return 0.0
+	if not deep_gag:
 		return 0.5
 	return 0.25 if state(Method.STRUGGLE) >= State.LOOSE or state(Method.SLIP) >= State.LOOSE else 0.0
 
@@ -399,7 +457,11 @@ func set_storage_load(count: int) -> void:
 		slip_durability = clampf(snappedf(slip_durability - gain.z, 0.0001), 0.0, slip_max_durability)
 
 func receive_escape_damage(amount: float, method: Method, direct: bool) -> void:
-	if kind == Kind.LATEX_SUIT or (is_chest_rope and amount >= 0.0): return
+	if leaking:
+		if method == Method.STRUGGLE and amount > 0.0:
+			durability = maxf(0.0,snappedf(durability - amount,0.000001))
+		return
+	if kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] or (is_chest_rope and amount >= 0.0): return
 	if method == Method.STRUGGLE:
 		if amount < 0.0:
 			if direct:
@@ -430,6 +492,9 @@ func apply_tool(method: Method, fraction: float) -> bool:
 	if method not in [Method.CUT, Method.OIL] or not allows(method):
 		return false
 	var loss := initial_for(method) * (6 - difficulty) * fraction
+	if leaking:
+		receive_escape_damage(loss,Method.STRUGGLE,true)
+		return durability <= 0.0
 	if method == Method.OIL:
 		_lower_slip_limit(loss)
 		oiled_slips = 3
@@ -449,12 +514,15 @@ static func slip_threshold(dexterity: int) -> float:
 	return SLIP_BASE_THRESHOLD + SLIP_THRESHOLD_PER_DEX * maxi(0, dexterity)
 
 func allows(method: Method, dexterity := 0) -> bool:
-	if is_tape: return method == Method.STRUGGLE
+	if is_tape or kind == Kind.PLUG_CORE: return method == Method.STRUGGLE
 	if is_chest_rope: return method in CHEST_ROPE_METHODS
+	if kind == Kind.BEADS: return method in [Method.STRUGGLE, Method.UNTIE]
+	if kind == Kind.WAND: return false
 	if is_accessory: return method == Method.UNTIE
 	if method in [Method.KEY, Method.PICK]:
 		return has_lock
-	if kind == Kind.LATEX_SUIT: return false
+	if leaking: return method in [Method.STRUGGLE,Method.CUT]
+	if kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II]: return false
 	if method == Method.UNTIE:
 		return has_hand_fastening and not has_lock
 	if method in [Method.SLIP, Method.OIL] and not has_slip_track:

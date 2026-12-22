@@ -1,0 +1,10 @@
+[gd_resource type="AtlasTexture" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_muzzle.png" id="1_u1iyq"]
+
+[resource]
+resource_name = "口套"
+atlas = ExtResource("1_u1iyq")
+region = Rect2(0, 0, 208, 432)
+margin = Rect2(230, 4, 454, 1978)
+filter_clip = true

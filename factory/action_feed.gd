@@ -15,7 +15,7 @@ var gate_voice_frame := -1
 var lines: Array[Line] = []
 var actor: Actor
 var portrait: Portrait
-var item_bar: Control
+var commands: Control
 var beside: Control
 var play_corner := Vector2.ZERO:
 	set(value):
@@ -33,7 +33,7 @@ func _ready() -> void:
 func configure(player: Actor, source: Portrait, anchor: Control, modals: Array[Control]) -> void:
 	actor = player
 	portrait = source
-	item_bar = anchor
+	commands = anchor
 	windows = modals
 	actor.pleasure.climax.connect(_on_climax)
 	for window in windows:
@@ -51,7 +51,7 @@ func _sync_visibility() -> void:
 func _on_climax(_scale: float) -> void:
 	# Clear earlier speech on the same beat as the interruption.
 	clear_messages()
-	var muffled := actor.body.is_worn(&"mouth")
+	var muffled := actor.body.effective_gag() != null
 	var pool := &"climax_muffled" if muffled else &"climax"
 	portrait.refresh_expression(actor.body)
 	climax_line_selected.emit(_pick_spoken(pool, Actor.Pleasure.ExpressionStage.BREATHLESS, muffled))
@@ -71,7 +71,7 @@ func report(words: String, cue: StringName) -> void:
 		_next_movement_ms = now + MOVEMENT_COOLDOWN_MS
 	var tone := actor.voice_tier()
 	var voice_cue := Barks.context_for(cue, actor.body, tone)
-	var muffled := actor.body.is_worn(&"mouth")
+	var muffled := actor.body.effective_gag() != null
 	if not lines.is_empty() and lines[0].words == words:
 		if cue != &"hop" and lines[0].tier == tone and lines[0].voice_cue == voice_cue and lines[0].muffled == muffled and lines[0].age < 1.35:
 			return
@@ -111,7 +111,7 @@ func post_speech(words: String, source: Portrait, tone: int, seconds := 0.0, cue
 	_add_speech(entry, source.message_face())
 
 func _add_speech(entry: Line, face: Array[Texture2D]) -> void:
-	var compact := not item_bar
+	var compact := not commands
 	if lines.size() >= (1 if compact else 2):
 		lines.pop_back().queue_free()
 	add_child(entry)
@@ -153,9 +153,8 @@ func _arrange(delta: float) -> void:
 	elif beside:
 		var sheet := get_global_transform().affine_inverse() * beside.get_global_rect()
 		corner = Vector2(sheet.position.x, sheet.end.y)
-	elif item_bar:
-		var dock := item_bar.get_global_rect()
-		corner = get_global_transform().affine_inverse() * Vector2(dock.end.x - 5.0, dock.position.y)
+	elif commands:
+		corner = get_global_transform().affine_inverse() * commands.field_corner()
 	for i in lines.size():
 		var entry := lines[i]
 		var target := (lines[0].size.y + 6.0) * i

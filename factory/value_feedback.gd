@@ -2,8 +2,11 @@ extends Control
 
 const Actor := preload("res://player/player.gd")
 const Playfield := preload("res://factory/playfield.gd")
+const Gear := preload("res://factory/gear_marks.gd")
+const Vital := preload("res://factory/vital_meter.gd")
 enum Kind { MANA, PLEASURE, FALL, EQUIPMENT, ENEMY_DAMAGE }
-const TITLES := ["魔力", "快感", "摔倒", "", "体力"]
+const Meter := {Kind.MANA: 1, Kind.PLEASURE: 2, Kind.FALL: 3, Kind.ENEMY_DAMAGE: 0}
+const MarkWidth := 24.0
 const COLORS := [Color("#d3b5ff"), Color("#ffa8ca"), Color("#ffc374"), Color("#a3e2cf"), Color("#ff9a80")]
 const MERGE_GAP := 0.32
 const LIFETIME := 1.30
@@ -16,9 +19,7 @@ class Change:
 	var quiet := 0.0
 	var text := ""
 	var width := 0.0
-
-	func title_width() -> float:
-		return 0.0 if kind == Kind.EQUIPMENT else 34.0
+	var icon: Texture2D
 
 var changes: Array[Change] = []
 var actor: Actor
@@ -49,11 +50,21 @@ func move_to(surface: Control) -> void:
 	queue_redraw()
 
 func _record_equipment(item: Actor.Body.Binding) -> void:
-	var entry := Change.new()
-	entry.kind = Kind.EQUIPMENT
-	entry.text = "+" + item.display_name
-	entry.width = get_theme_default_font().get_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
-	changes.append(entry)
+	# Several fittings can arrive in one capture. Their individual sites remain in history.
+	var entry: Change
+	for recent in changes:
+		if recent.kind == Kind.EQUIPMENT and recent.quiet <= MERGE_GAP:
+			entry = recent
+			break
+	if not entry:
+		entry = Change.new()
+		entry.kind = Kind.EQUIPMENT
+		changes.append(entry)
+	entry.amount += 1
+	entry.quiet = 0.0
+	entry.icon = Gear.texture(Gear.ByKind[item.kind] if entry.amount == 1 else Gear.Mark.BODY)
+	entry.text = "+%d" % int(entry.amount)
+	entry.width = MarkWidth + get_theme_default_font().get_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
 	set_process(true)
 	queue_redraw()
 
@@ -77,7 +88,7 @@ func _record(amount: float, kind: Kind) -> void:
 	var shown := snappedf(absf(entry.amount), 0.1)
 	if shown > 0.0:
 		entry.text = ("+" if entry.amount > 0.0 else "−") + String.num(shown, 1).trim_suffix(".0")
-		entry.width = entry.title_width() + get_theme_default_font().get_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
+		entry.width = MarkWidth + get_theme_default_font().get_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
 	set_process(true)
 	queue_redraw()
 
@@ -134,10 +145,13 @@ func _draw() -> void:
 			draw_rect(mark,Color(Color("#181c30"),alpha * (0.55 + pulse * 0.24)))
 			draw_rect(Rect2(mark.position,Vector2(2,mark.size.y)),tint)
 		var ink := Color(0.09, 0.07, 0.14, 0.95 * alpha)
-		if not TITLES[entry.kind].is_empty():
-			draw_string_outline(font, at, TITLES[entry.kind], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, ink)
-			draw_string(font, at, TITLES[entry.kind], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, tint)
-			at.x += entry.title_width()
-		draw_string_outline(font, at, entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 5, ink)
-		draw_string(font, at, entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, tint)
+		var number := at + Vector2(MarkWidth,0)
+		draw_string_outline(font, number, entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 5, ink)
+		draw_string(font, number, entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, tint)
+		var center := at + Vector2(10,-7)
+		if entry.icon:
+			draw_texture_rect(entry.icon,Rect2(center-Vector2(12,12),Vector2(24,24)),false,Color(Color.WHITE,alpha))
+		else:
+			draw_circle(center,11,Color(ink,alpha * .72),true,-1,true)
+			Vital.symbol(self,Meter[entry.kind],pivot + (center - pivot) * scale_up,19 * scale_up,tint)
 		y -= ROW_HEIGHT

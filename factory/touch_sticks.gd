@@ -5,9 +5,11 @@ enum Mode { MOVE, SIDES, DIRECTIONS, STRIKE }
 const RADIUS := 76.0
 const ENGAGE := 26.0
 const RELEASE := 14.0
+const MOVE_ENGAGE := 18.0
 const TURN_MARGIN := 8.0
 const SPRINT_ON := 120.0
 const SPRINT_OFF := 96.0
+const MOVE_LIMIT := SPRINT_ON + 16.0
 const MINT := Color("#89f4e0")
 const INK := Color("#10192bc9")
 signal changed(axis: Vector2)
@@ -49,13 +51,18 @@ func drag(id: int, point: Vector2) -> void:
 	if mode == Mode.SIDES:
 		if absf(delta.y) >= ENGAGE: finger.moved = true
 		delta.y = 0
+	elif mode == Mode.MOVE and delta.length_squared() > MOVE_LIMIT * MOVE_LIMIT:
+		# Follow long swipes so a reversal never has to cross the entire screen.
+		delta = delta.limit_length(MOVE_LIMIT)
+		finger.origin = point - delta
 	finger.offset = delta.limit_length(RADIUS)
 	var distance := delta.length()
 	var axis := Vector2.ZERO
 	var was_sprinting := sprinting
 	if mode == Mode.MOVE:
 		sprinting = distance >= (SPRINT_OFF if sprinting else SPRINT_ON)
-		axis = delta.normalized() * clampf((distance - RELEASE) / (RADIUS - RELEASE), 0.0, 1.0)
+		if distance >= (MOVE_ENGAGE if finger.axis.is_zero_approx() else RELEASE):
+			axis = delta.normalized() * clampf((distance - RELEASE) / (RADIUS - RELEASE), 0.0, 1.0)
 	elif distance >= (ENGAGE if finger.axis == Vector2.ZERO else RELEASE):
 		if mode == Mode.STRIKE:
 			axis = Vector2.RIGHT

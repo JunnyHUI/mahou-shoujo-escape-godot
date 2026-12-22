@@ -116,6 +116,7 @@ func _after_take() -> void:
 func tool_at(actor: Actor, part: StringName) -> Item:
 	if not item or not item.installable or not item.usable() or not in_range(actor):
 		return null
+	if item.is_needle or actor.body.suit_hand(part): return item if actor.suit_hand_contact(part, global_position, height) else null
 	return item if actor.environment_contact(part, global_position, height) else null
 
 func tool_used() -> void:

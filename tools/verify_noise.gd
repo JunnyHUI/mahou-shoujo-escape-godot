@@ -51,6 +51,23 @@ func run() -> void:
 			check_noise(true, true, label + " fall")
 			if variant:
 				check_noise(true, true, label + " fall at threshold", true)
+	p.body.equip_binding(&"nipples",Kind.BELL_RING)
+	check_noise(false,true,"ring overrides muffled voice")
+	check_noise(true,true,"combined impact",true)
+	var encounter = current_scene.get_node("PatrolEncounter")
+	var u = encounter.units[-1]
+	p.global_position = encounter._sound_zones.reach("旧工具间",false,Rect2())[0].get_center()
+	u.mode = u.Mode.PATROL
+	u.global_position = p.global_position + Vector2(Actor.Bells.SMALL_RADIUS+1.0,0)
+	p.bells.ring(0)
+	check(u.mode != u.Mode.INVESTIGATE,"outside small")
+	p.bells.ring(1)
+	check(u.mode == u.Mode.INVESTIGATE,"inside medium")
+	u.mode = u.Mode.PATROL
+	u.global_position = p.global_position + Vector2(Actor.Bells.SMALL_RADIUS,0)
+	p.bells.ring(0)
+	check(u.mode == u.Mode.INVESTIGATE,"small boundary")
+	p.body._remove_binding(&"nipples")
 	check(p.body.take_off(&"mouth"), "remove gag")
 	check_noise(false, true, "no gag")
 	current_scene.get_node("Overlay/Location/PauseMenu")._return_to_title()

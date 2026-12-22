@@ -7,6 +7,7 @@ const Item=preload("res://items/item.gd")
 const Fixture=preload("res://search_fixture.gd")
 const Style=preload("res://factory/interface_finish.gd")
 const DetailWindow=preload("res://factory/detail_window.gd")
+const Meter=preload("res://factory/vital_meter.gd")
 signal inspect_requested(box:Fixture,item:Fixture.Actor.Item)
 signal take_requested(box:Fixture,item:Fixture.Actor.Item)
 var source:Fixture
@@ -18,11 +19,32 @@ var swipe:=ListSwipe.new()
 var reject_tap:=false
 var title:=Style.label("",17,Style.Highlight)
 var full_hint:=Style.label("道具栏已满",14,Style.Gold)
-var shortcut:=Style.label("Z  切换",14,Style.Quiet)
-var merge_labels:Dictionary[Fixture.Actor.Item,Label]={}
+var shortcut:=Style.label("Z",15,Style.Highlight)
+var merge_labels:Dictionary[Fixture.Actor.Item,MergeHint]={}
 var selected:Fixture.Actor.Item
 var progress:=-1.0
 var clear_style := StyleBoxEmpty.new()
+
+class MergeHint extends Label:
+	var pocket := false
+	var inset := StyleBoxEmpty.new()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		add_theme_font_size_override("font_size",15)
+		add_theme_stylebox_override("normal",inset)
+		hide()
+
+	func present(amount: String, from_pocket: bool) -> void:
+		if text == amount and pocket == from_pocket: return
+		text = amount
+		pocket = from_pocket
+		tooltip_text = ("魔力 " if pocket else "数量 ") + text
+		inset.content_margin_left = 22 if pocket else 0
+		add_theme_color_override("font_color",Style.Highlight if pocket else Style.Mint)
+
+	func _draw() -> void:
+		if pocket: Meter.mana_symbol(self,Vector2(10,roundf(size.y*.5)),18,Style.Highlight)
 
 func _ready()->void:
 	mouse_filter=Control.MOUSE_FILTER_STOP
@@ -41,6 +63,10 @@ func _ready()->void:
 	header.add_child(full_hint)
 	full_hint.hide()
 	header.add_child(shortcut)
+	shortcut.accessibility_name="Z 切换物品"
+	shortcut.tooltip_text=shortcut.accessibility_name
+	shortcut.mouse_filter=Control.MOUSE_FILTER_PASS
+	shortcut.add_theme_stylebox_override("normal",Style.box(Style.Inset,Style.Edge,7,1,3))
 	shortcut.hide()
 	stack.add_child(header)
 	stack.add_child(HSeparator.new())
@@ -113,14 +139,15 @@ func show_slot(item:Fixture.Actor.Item,available:bool,bag:Fixture.Actor.Inventor
 			if not part is Button:part.modulate=tint
 	if not item.stackable():return
 	var label:=merge_labels[item]
-	if label.visible!=(slot>=0):label.visible=slot>=0
+	if label.visible!=(slot>=0):
+		label.visible=slot>=0
+		if slot<0:button.accessibility_description=""
 	if slot<0:return
 	var pocket:=slot>=Fixture.Actor.Inventory.Slot.size()
 	var stack:=bag.drag_item(slot)
 	var text:=Style.merge_hint(stack,item,Fixture.Actor.POCKET_COST if pocket else 0)
-	if label.text!=text:
-		label.text=text
-		label.add_theme_color_override("font_color",Style.Highlight if pocket else Style.Mint)
+	label.present(text,pocket)
+	button.accessibility_description=label.tooltip_text
 
 func mark(item:Fixture.Actor.Item,fraction:float,show_cycle:bool)->void:
 	shortcut.visible=show_cycle
@@ -168,10 +195,13 @@ func _add_item(item: Fixture.Actor.Item) -> void:
 	rows.add_child(button)
 	buttons[item] = button
 	var row := item_row(caption,item.icon,item.rarity)
+	var grade:=row.get_child(-1) as Label
+	grade.hide()
+	button.mouse_entered.connect(grade.show)
+	button.mouse_exited.connect(grade.hide)
 	row.get_child(1).text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	if item.stackable():
-		var merge:=Style.label("",15,Color.WHITE)
-		merge.hide()
+		var merge:=MergeHint.new()
 		row.add_child(merge)
 		row.move_child(merge,row.get_child_count()-2)
 		merge_labels[item]=merge

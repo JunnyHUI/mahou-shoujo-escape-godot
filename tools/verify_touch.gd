@@ -57,11 +57,12 @@ func check_copy(s, hud) -> void:
 	var device = s.get_node("InputDevice")
 	check(device.interaction_hint("移到身侧", true, true) == "长按　移到身侧", "touch alternate hold")
 	var items = hud.get_node("InventoryBar")
-	check(items.shortcut.text=="切换" and items.transfer.text=="换位" and items.discard.text=="丢弃", "touch inventory")
+	check(items.shortcut.text.is_empty() and items.transfer.text.is_empty() and items.discard.text.is_empty() and
+		items.shortcut.accessibility_name=="切换道具栏" and items.transfer.accessibility_name=="换位" and items.discard.accessibility_name=="丢弃", "touch inventory icons with action names")
 	var techniques = hud.get_node("TechniqueBar")
 	check(techniques.punch.text=="近身打" and techniques.kick.text=="飞踢", "touch techniques")
 	var magic = hud.get_node("MagicHUD")
-	check(magic.readouts[s.player.BOLT].shortcut.text.is_empty() and magic.bolt.tooltip_text.contains("左上角"), "spell drag handle")
+	check(magic.readouts[s.player.BOLT].shortcut.text.is_empty() and magic.bolt.accessibility_description.contains("左上角"), "spell drag handle")
 	check(s.minimap.device.using_touch and s.overview.device.using_touch, "map input matches HUD")
 
 func check_detail(s) -> void:
@@ -113,6 +114,8 @@ func check_grip(s,hud) -> void:
 	var along := Vector2.RIGHT.rotated(door.global_rotation)
 	tap(hud.door_prompt)
 	check(door.is_gripped(),"touch prompt grips door after lift")
+	tap(hud.door_prompt)
+	check(door.is_gripped(),"second tap before prompt refresh must not release the handle")
 	finger(0,at,true)
 	drag(0,at+along*80)
 	check(door.is_gripped() and p.movement_stick().is_equal_approx(along),"tap then move keeps grip")
@@ -121,6 +124,8 @@ func check_grip(s,hud) -> void:
 	check(hud.door_prompt.text=="松开把手", "touch release label")
 	tap(hud.door_prompt)
 	check(not door.is_gripped(),"release before second grip")
+	tap(hud.door_prompt)
+	check(not door.is_gripped(),"second release tap must not grab the handle again")
 	await process_frame
 	# Same-contact dragging and a fresh stick stroke must never drive the door together.
 	var grab_at: Vector2 = hud.door_prompt.get_global_rect().get_center()
@@ -271,16 +276,32 @@ func check_area_aim() -> void:
 	var spell: Button = magic.buttons[burst]
 	var moves = s.get_node("Overlay/Location/TechniqueBar")
 	var row: Rect2 = magic.actions.get_global_rect()
-	check(moves.kick.get_global_rect().end.x <= row.position.x, "full spell row clears kick")
-	for slot_button in magic.buttons.values():
-		check(row.grow(1).encloses(slot_button.get_global_rect()) and slot_button.global_position.y == row.position.y, "single row for " + slot_button.accessibility_name)
+	var inventory = s.get_node("Overlay/Location/InventoryBar")
+	check(inventory.get_global_rect().end.x <= moves.global_position.x and moves.get_global_rect().end.x <= row.position.x, "inventory, attacks and spells keep separate hit areas")
+	var occupied: Array[Rect2] = []
+	for slot_button: Button in magic.buttons.values():
+		var bounds := slot_button.get_global_rect()
+		var label := slot_button.accessibility_name
+		check(slot_button.is_visible_in_tree() and row.grow(1).encloses(bounds) and root.get_visible_rect().encloses(bounds), "visible spell " + label)
+		check(bounds.size.x >= 50 and bounds.size.y >= 52 and slot_button.mouse_filter != Control.MOUSE_FILTER_IGNORE, "spell touch area " + label)
+		for other in occupied:
+			check(not bounds.intersects(other), "separate spell " + label)
+		occupied.append(bounds)
+		var hover := InputEventMouseMotion.new()
+		hover.device = InputEvent.DEVICE_ID_EMULATION
+		hover.position = bounds.get_center()
+		hover.relative = Vector2.RIGHT
+		root.push_input(hover, true)
+		check(root.gui_get_hovered_control() == slot_button, "unobstructed spell " + label)
 	tap(button)
 	tap(spell)
 	check(not button.button_pressed and s.aimed_spell==burst and spell.aiming,"spell takes over throw")
 	await process_frame
 	await process_frame
 	var summary: Label = magic.context
-	check(summary.is_visible_in_tree() and summary.text.contains(burst.resource_name) and summary.text.contains(burst.required_parts_text()), "targeting shows spell and method")
+	var info = magic.spell_readout(burst)
+	check(summary.is_visible_in_tree() and summary.text == burst.resource_name and summary.accessibility_description.contains(burst.required_parts_text()), "targeting shows name with accessible method")
+	check(info.mouth.required and not info.hands.required and info.parts_box.has_area() and info.cost.text == str(burst.mana_cost), "targeting shows mouth icon and cost")
 	var font := summary.get_theme_font("font")
 	check(font.get_string_size(summary.text,HORIZONTAL_ALIGNMENT_LEFT,-1,summary.get_theme_font_size("font_size")).x <= summary.size.x, "spell summary fits header")
 	tap(spell)
@@ -372,8 +393,9 @@ func run() -> void:
 	check(s.get_node("InputDevice").using_touch,"touch device")
 	check_copy(s,hud)
 	var panel = hud.console
-	var list_rect: Rect2 = panel.region_scroll.get_global_rect()
-	var selected: Rect2 = sheet.points[sheet.selected].get_global_rect()
+	var list_rect: Rect2 = panel.worn_grid.get_global_rect()
+	var selected: Rect2 = panel.quick_slots[sheet.selected].get_global_rect()
+	check(panel.quick_slots[sheet.selected].is_visible_in_tree() and not sheet.part_index.is_visible_in_tree(), "worn shortcut visible with full part list closed")
 	check(list_rect.grow(1).encloses(selected), "current part visible without scrolling")
 	check(panel.gear_surface.global_position.y >= sheet.effects.get_global_rect().end.y and sheet.effects.size.y >= 47, "status icons have a row above details")
 	var mouse := InputEventMouseButton.new()
@@ -425,7 +447,14 @@ func run() -> void:
 	await process_frame
 	at = tr.board.get_global_rect().get_center()
 	alt = Vector2(210,320)
+	var field_area := Rect2(0,panel.map_header.size.y,panel.dock.size.x,hud.size.y - panel.map_header.size.y)
 	check(root.get_visible_rect().encloses(tr.instrument_panel.get_global_rect()),"QTE fits")
+	check(tr.instrument_panel.get_global_rect().is_equal_approx(field_area), "struggle fills playfield below status bar")
+	check(tr.monitor.is_visible_in_tree() and tr.monitor.world_copy.get_index() == 0, "live monitor samples scene before HUD")
+	check(tr.readout.global_position.x >= tr.monitor.get_global_rect().end.x and tr.readout.get_global_rect().end.y <= tr.portrait.global_position.y, "gauges beside live feed and above figure")
+	check(tr.instrument_panel.dial.encloses(tr.page.get_rect()) and not tr.page.get_rect().intersects(tr.portrait.get_rect()), "interaction stays inside frame and clears figure")
+	check(tr.board.get_global_rect().end.y <= tr.voice.global_position.y and tr.voice.get_global_rect().end.y <= tr.footer.global_position.y, "speech clears board and actions")
+	check(tr.monitor.get_global_rect().end.y <= tr.portrait.global_position.y and not tr.board.get_global_rect().intersects(tr.voice.get_global_rect()), "monitor and board clear portrait and messages")
 	tap(tr.help_button)
 	await process_frame
 	check(tr.help_sheet.visible and not tr.help_sheet.controls.visible and tr.help_sheet.instructions.text.contains("双指"), "touch struggle instructions")
@@ -491,6 +520,7 @@ func run() -> void:
 	tap(hud.get_node("PauseMenu").resume)
 	check(not paused and tr.can_process(),"resume tap")
 	tr._close()
+	check(tr.monitor.world_copy == null and not tr.shade.visible, "release monitor on leaving struggle")
 	for slot in p.body._worn:
 		p.body.binding_at(slot).durability = p.body.binding_at(slot).max_durability * 0.4
 		if p.escape.can_choose_qte_method(slot,Method.SLIP):
@@ -501,6 +531,7 @@ func run() -> void:
 	await process_frame
 	var slip = tr.slip_board.trial
 	check(slip != null,"slip fixture")
+	check(tr.instrument_panel.get_global_rect().is_equal_approx(field_area) and tr.monitor.is_visible_in_tree() and tr.monitor.world_copy != null, "slip shares playfield and live monitor")
 	at = tr.slip_board.get_global_rect().get_center()
 	var lead_key: Vector2 = tr.slip_board.get_global_transform_with_canvas() * (tr.slip_board.key_origin(slip.lead) + Vector2(0,16))
 	finger(0,lead_key,true)

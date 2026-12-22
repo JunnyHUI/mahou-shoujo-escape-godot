@@ -1,0 +1,111 @@
+extends RefCounted
+
+const Skills := preload("res://player/skills.gd")
+# Stable catalog keys. The first eight correspond to the factory tool table.
+const TOOLS := [&"saw", &"scissors", &"wire", &"oil_pack", &"knife", &"oil", &"shears", &"picks"]
+const COMMON := [&"saw", &"scissors", &"wire", &"oil_pack"]
+const UNCOMMON := [&"knife", &"oil", &"capsule", &"binding_key"]
+const CARDS := [&"access_档案室", &"access_监控室"]
+const CHOICE := &"choice"
+const COMMON_CHOICE := &"common_choice"
+const CHOICE_GROUPS := {CHOICE:2, COMMON_CHOICE:0}
+const VOUCHER_KEYS := {2:"vouchers", 0:"common_vouchers"}
+const RATES := [1,3,10]
+const HISTORY := 100
+const PENDING := &"archive_loadout"
+
+static func initial() -> Dictionary:
+	return {"version":1, "revision":0, "coins":0, "stock":{}, "shards":[0,0,0], "vouchers":0, "common_vouchers":0,
+		"four":0, "five":0, "tape_due":false, "choice_due":false, "radiance":1,
+		"draws":0, "history":[]}
+
+static func supply(id: StringName) -> bool:
+	return id in TOOLS or id in CARDS or id in [&"capsule", &"binding_key", &"master_key"]
+
+static func stock_key(id: StringName, spent := 0) -> String:
+	return "%s/%d" % [id,spent]
+
+static func is_card_key(key: String) -> bool:
+	return key.get_slice("/",0) in CARDS
+
+static func pack_limit(stock: Dictionary, key: String) -> int:
+	var count: int = stock.get(key,0)
+	return mini(count,1) if is_card_key(key) else count
+
+static func valid(data: Variant) -> bool:
+	if not data is Dictionary: return false
+	var schema := initial()
+	for key in schema:
+		var field = data.get(key)
+		if typeof(field) != typeof(schema[key]) or (field is int and field < 0): return false
+	if data.version != 1 or data.five > 89 or data.radiance > 3 or data.shards.size() != 3: return false
+	for count in data.shards:
+		if not count is int or count < 0: return false
+	for key in data.stock:
+		if not key is String or not supply(key.get_slice("/",0)) or not key.get_slice("/",1).is_valid_int(): return false
+		var id := StringName(key.get_slice("/",0))
+		if id in CARDS and key != stock_key(id): return false
+		if not data.stock[key] is int or data.stock[key] <= 0: return false
+	for prize in data.history:
+		if not prize is Dictionary or prize.get("stars") not in [3,4,5]: return false
+		var id = prize.get("id")
+		if not id is StringName or not (supply(id) or Skills.NAMES.has(id) or id in CHOICE_GROUPS): return false
+		if id in CHOICE_GROUPS and prize.stars != (5 if id == CHOICE else 4): return false
+	return true
+
+static func add_tape(data: Dictionary, tapes: Dictionary, id: StringName, count: int) -> int:
+	var total: int = tapes.get(id,0) + count
+	tapes[id] = mini(total,Skills.thresholds(id).back())
+	var extra: int = total - tapes[id]
+	data.shards[Skills.group(id)] += extra
+	return extra
+
+# The first boosted pulls are 74 and 9. A five-star defers a due four-star.
+static func rarity(five: int, four: int, roll: int) -> int:
+	var gold := 60 + 600 * maxi(0,five - 72)
+	if roll < gold: return 5
+	if roll < gold + 510 + 5100 * maxi(0,four - 7): return 4
+	return 3
+
+static func _featured(data: Dictionary, rng: RandomNumberGenerator) -> bool:
+	if data.choice_due:
+		data.choice_due = false
+		return true
+	if rng.randi_range(0,1) == 0:
+		data.radiance = maxi(0,data.radiance - 1)
+		return true
+	if data.radiance == 3 or (data.radiance == 2 and rng.randi_range(0,9) == 0):
+		data.radiance = 1
+		return true
+	data.radiance += 1
+	data.choice_due = true
+	return false
+
+static func roll(data: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var stars := rarity(data.five,data.four,rng.randi_range(0,9999))
+	data.draws += 1
+	data.five = 0 if stars == 5 else data.five + 1
+	data.four = 0 if stars == 4 else data.four + 1
+	var pool := COMMON
+	if stars == 5:
+		if _featured(data,rng): return {"stars":5,"id":CHOICE}
+		pool = Skills.RARE if rng.randi_range(0,1) == 0 else CARDS
+	elif stars == 4:
+		var tape: bool = data.tape_due or rng.randi_range(0,1) == 0
+		data.tape_due = not tape
+		if tape and rng.randi_range(0,1) == 0:
+			return {"stars":4,"id":COMMON_CHOICE}
+		pool = Skills.UNCOMMON if tape else UNCOMMON
+	return {"stars":stars,"id":pool[rng.randi_range(0,pool.size()-1)]}
+
+static func grant(data: Dictionary, tapes: Dictionary, prize: Dictionary) -> void:
+	var id: StringName = prize.id
+	if id in CHOICE_GROUPS:
+		data[VOUCHER_KEYS[CHOICE_GROUPS[id]]] += 1
+	elif Skills.NAMES.has(id):
+		prize.converted = add_tape(data,tapes,id,1) > 0
+	else:
+		var key := stock_key(id)
+		data.stock[key] = data.stock.get(key,0) + 1
+	data.history.append(prize)
+	if data.history.size() > HISTORY: data.history.pop_front()

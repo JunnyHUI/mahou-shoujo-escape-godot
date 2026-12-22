@@ -48,7 +48,7 @@ func check_spring(stage) -> void:
 	hud._update_prompt(source, false)
 	var prompt = hud.door_prompt
 	var original: Rect2 = prompt.get_rect()
-	check(prompt.text == "吸收魔力" and prompt.progress > 0, "spring action and remaining charge")
+	check(prompt.text == "吸收" and prompt._icon == source.Wisp and prompt._detail == "2 / %d" % source.CAPACITIES[source.grade] and prompt.progress > 0, "spring action and remaining charge")
 	check(stage.try_interact(source, &"interact") and fx.spring == source, "spring stream starts")
 	hud._update_prompt(source, false)
 	var center: Vector2 = p.get_global_transform_with_canvas().origin
@@ -56,7 +56,7 @@ func check_spring(stage) -> void:
 	stage._physics_process(0.1)
 	check(source.remaining == 1.0 and p.mana == p.mana_limit - 3, "spring recovery")
 	hud._update_prompt(source, false)
-	check(prompt.text == "停止吸收" and original == prompt.get_rect(), "toggle stays under the pointer")
+	check(prompt.text == "停止" and prompt._detail.begins_with("1 /") and original == prompt.get_rect(), "toggle stays under the pointer")
 	check(is_equal_approx(prompt.progress, 1.0 / source.CAPACITIES[source.grade]), "charge follows remaining mana")
 	check(stage.try_interact(source, &"interact") and not fx.spring and fx.flashes.is_empty(), "cancel without depletion")
 	stage.try_interact(source, &"interact")
@@ -73,7 +73,7 @@ func check_spring(stage) -> void:
 	stage._physics_process(0.2)
 	check(not fx.spring and source.remaining == 1 and fx.flashes.is_empty(), "full reserve stops without a false depletion flash")
 	hud._update_prompt(source, false)
-	check(prompt.text == "魔力已满" and prompt._key.is_empty(), "full reserve hides interaction key")
+	check(prompt.text == "已满" and prompt._key.is_empty(), "full reserve hides interaction key")
 	hud._update_prompt(stage.cell_gate, false)
 	check(prompt.progress < 0 and prompt.tooltip_text.is_empty(), "new target clears spring feedback")
 	p.mana_stored = stored

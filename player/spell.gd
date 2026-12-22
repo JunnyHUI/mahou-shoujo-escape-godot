@@ -21,7 +21,7 @@ func part_chance(method: Method, body: Node) -> float:
 		return 0.0
 	if method == Method.HANDS and body.palm_finger_count != 0 and not body.can_cast_with_toes:
 		return 0.0
-	var gag = body.binding_at(&"mouth")
+	var gag = body.effective_gag()
 	return gag.gag_cast_chance(method == Method.HANDS) if gag else 1.0
 
 static func pleasure_penalty(pleasure_fraction: float) -> float:

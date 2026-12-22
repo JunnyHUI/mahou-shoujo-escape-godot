@@ -2,7 +2,7 @@ extends Control
 
 const Symbols := preload("res://factory/art/commands/field_symbols.svg")
 const Glyphs := [&"punch",&"kick",&"perception",&"bolt",&"unlock",&"stand",&"sit",&"lie",&"gait",&"reverse",&"muscle",&"decoy",&"invisible",&"calm",&"burst",&"blade",&"remote_unlock",
-	&"mouth",&"hands",&"eyes",&"mouth_blocked",&"hands_blocked",&"eyes_blocked",&"telekinesis",&"crouch",&"teleport"]
+	&"mouth",&"hands",&"eyes",&"mouth_blocked",&"hands_blocked",&"eyes_blocked",&"telekinesis",&"crouch",&"teleport",&"struggle",&"slip",&"untie"]
 const Spell := preload("res://player/spell.gd")
 const RemoteUnlock := preload("res://player/remote_spell.tres")
 const SpellSymbols := {
@@ -13,13 +13,63 @@ const SpellSymbols := {
 }
 static var icons: Dictionary[StringName, AtlasTexture] = {}
 const Style := preload("res://factory/interface_finish.gd")
+const CommandHeight := preload("res://factory/playfield.gd").COMMAND_HEIGHT
 const BodyFont := preload("res://factory/art/fonts/body.otf")
-const Blue := Color("#a6c4ed")
+const Night := preload("res://factory/night_ui.gd")
+const Surface := Color("#202940")
+const Hover := Color("#344463")
+const Selected := Color("#44374a")
+const Blocked := Color("#171e31")
+const Muted := Color("#ccd4eb")
+const Disabled := Color("#a0aac4")
+const Track := Color("#3d4867")
 const Paper := Style.Paper
 var button: Button
 var glyph_cell := Rect2()
-var accent := Blue
 var posture := false
+var movement := false
+
+# One underline follows each row's confirmed selection. Only its paint moves.
+class SelectionLine extends Control:
+	var _slide: Tween
+	var _shift := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func follow(target: Button) -> void:
+		var previous := get_parent() as Button
+		if previous == target: return
+		if _slide: _slide.kill()
+		_shift = 0.0
+		if previous:
+			if is_visible_in_tree() and target.is_visible_in_tree():
+				var delta := previous.position - target.position
+				_shift = signf(delta.x if delta.x != 0 else delta.y)
+			reparent(target, false)
+		else:
+			target.add_child(self)
+		set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		offset_top = -6
+		queue_redraw()
+		if not is_zero_approx(_shift):
+			_slide = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_slide.tween_method(_move, _shift, 0.0, 0.17)
+
+	func _move(shift: float) -> void:
+		_shift = shift
+		queue_redraw()
+
+	func _draw() -> void:
+		var center := roundf(size.x * (0.5 + 0.24 * _shift))
+		var reach := roundf(size.x * (0.40 - 0.22 * absf(_shift)))
+		var peak := Color("#fff2c6")
+		Style.spark(self,Vector2(center,2),5,peak)
+		var end := Color(Style.Gold, 0.24)
+		for side in [-1.0, 1.0]:
+			var x: float = center + side * reach
+			draw_polygon(PackedVector2Array([Vector2(center, 3), Vector2(x, 5), Vector2(x, 6), Vector2(center, 6)]),
+				PackedColorArray([peak, end, end, Style.Gold]))
 
 static func symbol_region(symbol: StringName) -> Rect2:
 	var index := Glyphs.find(symbol)
@@ -38,79 +88,128 @@ static func symbol_texture(symbol: StringName) -> AtlasTexture:
 static func spell_texture(spell: Spell) -> AtlasTexture:
 	return symbol_texture(&"remote_unlock" if spell == RemoteUnlock else SpellSymbols[spell.effect])
 
+static func footprints(canvas: CanvasItem, ink: Color) -> void:
+	for side in [-1,1]:
+		var offset := Vector2(side*9,-side*4)
+		canvas.draw_circle(offset+Vector2(0,-5),6,ink,true,-1,true)
+		canvas.draw_line(offset+Vector2(side,-4),offset+Vector2(0,7),ink,7.0,true)
+		canvas.draw_circle(offset+Vector2(0,7),4.5,ink,true,-1,true)
+		for i in 4:
+			canvas.draw_circle(offset+Vector2(side*(i*4-5),-14+i*i*.45),2.2-i*.22,ink,true,-1,true)
+
+static func pending_border(target: Button) -> ReferenceRect:
+	var edge := ReferenceRect.new()
+	edge.editor_only = false
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	edge.border_color = Style.Mint
+	edge.border_width = 2.0
+	edge.hide()
+	target.add_child(edge)
+	edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return edge
+
+# Shared dimensions keep a changing state from moving adjacent hit targets.
+static func skin(target: Button, padding := 5, bottom := 0, base := Surface) -> void:
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var selected: bool = state.contains("pressed")
+		var over: bool = state.begins_with("hover")
+		var fill := Selected if selected else (Hover if over else base)
+		var rim := Style.Gold if selected else (Night.Violet if over else base.lightened(.14))
+		var box := Style.box(Blocked if state == "disabled" else fill, rim, padding, 0, 6)
+		if state == "disabled": box.border_color = Color("#292e48")
+		box.content_margin_bottom = bottom
+		if selected: box.border_width_bottom = 2
+		target.add_theme_stylebox_override(state, box)
+	target.add_theme_color_override("font_color", Paper)
+	target.add_theme_color_override("font_pressed_color", Style.Gold)
+	target.add_theme_color_override("font_hover_pressed_color", Style.Gold)
+	target.add_theme_color_override("font_disabled_color", Disabled)
+	target.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+static func keycap(c: CanvasItem, area: Rect2, ink: Color) -> void:
+	var a := area.position
+	var b := area.end
+	c.draw_colored_polygon(PackedVector2Array([a,Vector2(b.x,a.y),b-Vector2(0,6),b-Vector2(6,0),Vector2(a.x,b.y)]),Color("#0b102898"))
+	c.draw_polyline(PackedVector2Array([Vector2(a.x+2,b.y),b-Vector2(6,0),b-Vector2(0,6)]),Color(ink,.44),1,true)
+
+static func mount_progress(target: Button, bar: ProgressBar) -> void:
+	target.add_child(bar)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.show_percentage = false
+	bar.max_value = 1.0
+	bar.step = 0.0
+	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bar.offset_left = 3
+	bar.offset_right = -3
+	bar.offset_top = -5
+	bar.offset_bottom = -2
+	for part in ["background", "fill"]:
+		var stripe := StyleBoxFlat.new()
+		stripe.bg_color = Style.Mint if part == "fill" else Track
+		bar.add_theme_stylebox_override(part, stripe)
+	bar.hide()
+
 func mount(target: Button, symbol: StringName, is_pose := false) -> void:
 	button = target
 	glyph_cell = symbol_region(symbol)
-	posture = is_pose
+	movement = symbol == &"gait" or symbol == &"reverse"
+	posture = is_pose and not movement
 	name = "CommandArt"
-	var blank := StyleBoxEmpty.new()
-	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-		button.add_theme_stylebox_override(state, blank)
+	skin(button, 0, 0, Surface if is_pose else Color("#252d4c"))
+	if posture:
+		for state in ["pressed", "hover_pressed"]:
+			var selected := button.get_theme_stylebox(state) as StyleBoxFlat
+			selected.border_width_bottom = 0
 	for state in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
 		button.add_theme_color_override(state, Color.TRANSPARENT)
 	button.clip_text = true
-	button.custom_minimum_size = Vector2(70 if posture else 46, 36)
+	button.custom_minimum_size = Vector2(76, 52) if is_pose else Vector2(68, CommandHeight)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(self)
 	button.move_child(self, 0)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.draw.connect(queue_redraw)
 
-func _tab(highlight: bool, selected: bool) -> void:
-	var surface := Style.Gold if selected else (Color("#31465b") if highlight else Color("#1b2a3c"))
-	draw_rect(Rect2(Vector2.ZERO,size),surface)
-	if not selected:
-		draw_rect(Rect2(Vector2.ZERO,size),Style.Gold if highlight else Style.Rim,false,1)
-	else:
-		Style.spark(self,Vector2(7,7),4,Color("#966438"))
-
-func _badge(pos: Vector2, text: String, selected: bool, disabled: bool) -> float:
-	if text.is_empty():
-		return 0.0
-	var width := maxf(16, ceilf(BodyFont.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x)+5)
-	draw_rect(Rect2(pos+Vector2(0,1),Vector2(width,17)), Color("#131726"))
-	draw_rect(Rect2(pos,Vector2(width,16)), Color("#584531") if selected else Color("#34445b"))
-	draw_line(pos+Vector2(2,0),pos+Vector2(width-2,0),Style.Gold if selected else Color("#74809f"),1)
-	var color := Color("#edebff") if selected else (Color("#b7bfd5") if disabled else Color("#dce3f7"))
-	draw_string(BodyFont,pos+Vector2(0,13),text,HORIZONTAL_ALIGNMENT_CENTER,width,13,color)
-	return width+7
-
 func _draw() -> void:
-	var mode := button.get_draw_mode()
-	var hovered := mode in [BaseButton.DRAW_HOVER, BaseButton.DRAW_HOVER_PRESSED] or button.has_focus()
-	var selected := posture and button.toggle_mode and button.button_pressed
-	var pressed := mode in [BaseButton.DRAW_PRESSED, BaseButton.DRAW_HOVER_PRESSED]
-	var disabled := button.disabled
-	var parts := button.text.split("  ",false,1)
-	if parts.is_empty():
-		return
-	var title := parts[-1]
-	var key := parts[0] if parts.size()>1 else ""
-	var center := Vector2(17, roundf(size.y*0.5))
-	var tint := Style.Midnight if selected else (Color("#96a0ba") if disabled else (Paper if posture else accent))
-	var text_color := Style.Midnight if selected else (Color("#c2cce2") if disabled else Paper)
-	if posture:
-		_tab(hovered or pressed,selected)
-		var compact := size.x < 88 and not key.is_empty()
-		var points := (15 if size.x >= 76 else 14) if compact else 17
-		var width := BodyFont.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x
-		var badge_w := 0.0 if key.is_empty() else maxf(16,BodyFont.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+5)+3
-		var icon_w := 18 if compact else 26
-		var left := roundf((size.x-icon_w-width-badge_w)*0.5)
-		center.x = left + icon_w*0.5
-		draw_string(BodyFont,Vector2(left+icon_w, center.y+5),title,HORIZONTAL_ALIGNMENT_LEFT,-1,points,text_color)
-		_badge(Vector2(left+icon_w+width+3,center.y-8),key,selected,disabled)
-	else:
-		var fill := Color("#493f42") if hovered or pressed else Color("#292938")
-		draw_rect(Rect2(Vector2.ZERO,size),fill)
-		draw_rect(Rect2(Vector2.ZERO,size),Color("#f3c590") if hovered else Style.Edge,false,1)
-		var narrow := size.x<74
-		center = Vector2(roundf(size.x/2),roundf(size.y*.45))
-		_badge(Vector2(4,4),key,false,disabled)
-		draw_string(BodyFont,Vector2(0,size.y-8),title,HORIZONTAL_ALIGNMENT_CENTER,size.x,15 if narrow else 17,text_color)
-	var extent := Vector2.ONE * ((10 if size.x < 88 and not key.is_empty() else 12) if posture else (14 if size.x < 74 else 17))
-	draw_texture_rect_region(Symbols,Rect2(center-extent,extent*2),glyph_cell,tint)
-	if button.has_focus():
-		draw_line(Vector2(5,size.y-1),Vector2(size.x-6,size.y-1),accent,2,true)
+	var parts := button.text.split("  ", false, 1)
+	if parts.is_empty(): return
+	var title := tr(parts[-1])
+	var key := parts[0] if parts.size() > 1 else ""
+	var selected := button.toggle_mode and button.button_pressed
+	var text_ink := Style.Gold if selected else (Disabled if button.disabled else Paper)
+	var key_ink := Style.Gold if selected else (Disabled if button.disabled else Muted)
+	var tint := text_ink if posture else (Disabled if button.disabled else Color.WHITE)
+	var edge := 46.0 if posture else 58.0
+	var center := (size * 0.5).round()
+	var key_pos := Vector2(7, 21)
+	if selected and posture:
+		Night.wash(self,Rect2(2,3,size.x-4,size.y-6),Color("#eaa95728"),Color("#ebad5a00"))
+		Style.spark(self,Vector2(size.x-13,12),5,Style.Gold)
+	if not posture and not movement:
+		var accent := Color(Style.Highlight,.20 if button.disabled else .56)
+		if button.is_hovered() or button.has_focus(): center.y -= 6
+		for offset in [0.0, PI]:
+			draw_arc(center,28,offset-.68,offset+.68,24,accent,1.2,true)
+
+	# Gait and reverse are switches. Their current mode stays visible even without focus.
+	if movement:
+		edge = 34 if size.x >= 120 else 0
+		var width := BodyFont.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+		var key_space := 0.0 if key.is_empty() else BodyFont.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 7
+		var left := roundf((size.x - edge - width - key_space) * 0.5)
+		key_pos = Vector2(left, center.y + 6)
+		center.x = left + key_space + edge * 0.5
+		draw_string(BodyFont, Vector2(center.x + edge * 0.5, center.y + 7), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, text_ink)
+	elif posture:
+		if button.has_focus() and not button.is_hovered():
+			draw_string(BodyFont, Vector2(0, center.y + 6), title, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 7, 18, text_ink)
+	elif button.is_hovered() or button.has_focus():
+		draw_string(BodyFont, Vector2(0, size.y - 11), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, text_ink)
+	if not key.is_empty():
+		if not movement:
+			var span := BodyFont.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
+			keycap(self, Rect2(2,2,span+10,24), key_ink)
+		draw_string(BodyFont, key_pos, key, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, key_ink)
+	if edge > 0:
+		draw_texture_rect_region(Symbols, Rect2((center - Vector2.ONE * edge * 0.5).round(), Vector2.ONE * edge), glyph_cell, tint)

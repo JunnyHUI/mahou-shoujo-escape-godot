@@ -2,7 +2,63 @@ extends "res://tools/verify_touch.gd"
 
 const Gear = State.Binding.SensitiveEquipment
 
+func _sole_motion() -> void:
+	var p = preload("res://player/player.tscn").instantiate()
+	root.add_child(p)
+	var b = p.body
+	b.primary_family = b.Binding.Family.LEATHER
+	b.equip_binding(&"sole")
+	p.land_in_place()
+	check(p.pleasure.value == 0.0, "sole: zero sensitivity ignores landing")
+	b.set_sensitivity(&"sole", 4)
+	b.binding_at(&"sole").set_fit(0.7)
+	b.equip_binding(&"thigh_root")
+	b.set_sensitivity(&"thigh_root", 4)
+	b.binding_at(&"thigh_root").set_fit(0.7)
+	var sole: Gear = b.active_gear[b.binding_at(&"sole")]
+	p.spend_stamina(1.0)
+	p.step.begin(Vector2.RIGHT, 12.0, p.HOP_DURATION, 0.5, p.HOP_COST, false)
+	p._advance_step(p.HOP_DURATION * 0.5)
+	check(p.step.active and p.pleasure.value == 0.0 and sole.spent == 1.0, "sole: no landing during flight")
+	p._advance_step(p.HOP_DURATION * 0.5)
+	check(is_equal_approx(p.pleasure.value, 1.65) and sole.spent == 1.0, "sole: one extra landing pulse, remainder intact")
+	p.pleasure.value = 0.0
+	p.spend_stamina(2.0)
+	check(is_equal_approx(p.pleasure.value, 1.1), "sole: ordinary payment unchanged")
+	p.pleasure.value = 0.0
+	p.apply_fitted_posture(p.Posture.SITTING, p.position)
+	p._start_scoot(Vector2.RIGHT, 6.0, 12.0, 1.0, 0.1)
+	check(is_equal_approx(p.pleasure.value, 3.3) and sole.spent == 0.0, "sole: two grounded pulses double only sole")
+	check(is_equal_approx(b.fall_stimulus(), 1.1), "sole: falls do not double")
+	p.pleasure.value = 0.0
+	b.set_sensitivity(&"sole", 8)
+	b.binding_at(&"sole").set_fit(1.0)
+	p.apply_fitted_posture(p.Posture.STANDING, p.position)
+	p.balance.clear()
+	p.stamina = 1.0
+	p._hop_sprinting = true
+	p.build.skills[&"stride"] = 3
+	p._settle_step(true, p._hop_cost(true))
+	check(is_equal_approx(p.pleasure.value, 0.9) and sole.spent == 1.0, "sole: landing samples current fit and sensitivity below threshold")
+	p.stamina = 80.0
+	p.pleasure.value = 0.0
+	b.equip_binding(&"footwear")
+	check(not b.is_worn(&"sole") and b.landing_stimulus() == 0.0, "sole: wearing shoes clears previous sole effect")
+	b.equip_binding(&"sole")
+	b.binding_at(&"sole").set_fit(0.7)
+	check(b.wearing_heels and b.is_worn(&"sole"), "sole: belt outside heels")
+	p.pleasure.value = 0.0
+	p.balance.clear()
+	p.land_in_place()
+	check(is_equal_approx(p.pleasure.value, 1.15), "sole: heels suppress landing bonus")
+	p.pleasure.value = 0.0
+	p.apply_fitted_posture(p.Posture.SUPINE, p.position)
+	p._settle_step(false, 3.0)
+	check(is_equal_approx(p.pleasure.value, 1.15), "sole: heels suppress movement bonus")
+	p.free()
+
 func run() -> void:
+	_sole_motion()
 	var slots = load("res://factory/save_slots.gd")
 	change_scene_to_file(slots.DEBUG_MAP)
 	await scene_changed

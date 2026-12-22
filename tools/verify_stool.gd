@@ -21,9 +21,9 @@ func bind_stage():
 	box = e.units.filter(func(unit): return unit.kind == Patrol.Kind.BOX).front()
 	p.invisible_left = 90.0
 
-func shove(gate, distance: int):
+func shove(gate, distance: int, direction := 1):
 	for tick in distance:
-		p.perform_motion(Vector2.DOWN.rotated(gate.global_rotation))
+		p.perform_motion(Vector2.DOWN.rotated(gate.global_rotation) * direction)
 
 func check_seat() -> void:
 	var home: Vector2 = stool.position
@@ -113,27 +113,31 @@ func run() -> void:
 	var grid = e.grid_for(box)
 	grid.sync()
 	var original: Vector2 = stool.position
-	stool.relocate(gate.to_global(Vector2(-3,-21)))
-	place(p,gate.to_global(Vector2(-3,-35)))
+	# Approach from the hallway. The inside sensor opens without a card.
+	var inward: int = gate.room_side
+	stool.relocate(gate.to_global(Vector2(-3,-21 * inward)))
+	place(p,gate.to_global(Vector2(-3,-35 * inward)))
 	check(stool in stage._nearby().scenery,"stool indexed at new position")
 	var revision = sight.cover_revision
-	p.marker.global_rotation = gate.global_rotation + PI
-	var action := "move_south" if is_zero_approx(gate.global_rotation) else "move_west"
+	var approach := Vector2.DOWN.rotated(gate.global_rotation) * inward
+	p.marker.global_rotation = approach.angle() + PI / 2
+	var action := "move_south" if approach.y > 0 else "move_north"
+	if absf(approach.x) > 0.5: action = "move_east" if approach.x > 0 else "move_west"
 	Input.action_press(action)
 	for tick in 25: await physics_frame
 	Input.action_release(action)
-	check(gate.is_closed() and gate.to_local(stool.position).y < -7,"cannot push through secured reader")
-	check(gate.to_local(stool.position).y > -15,"player moves stool")
+	check(gate.is_closed() and gate.to_local(stool.position).y * inward < -7,"cannot push through secured reader")
+	check(gate.to_local(stool.position).y * inward > -15,"player moves stool")
 	check(sight.cover_revision>revision and not grid.dirty.is_empty(),"sight and routes updated")
-	gate._begin_opening(-1)
+	gate._begin_opening(-inward)
 	for tick in 60: gate.advance(1.0/60,p)
-	shove(gate,9)
+	shove(gate,9,inward)
 	check(absf(gate.to_local(stool.position).y)<2,"push into doorway")
 	place(p, stool.position + Vector2.UP.rotated(gate.global_rotation) * 15)
 	p.marker.global_rotation = gate.global_rotation
 	check(p.can_sit_on(stool) and stage.interaction_slot(stool) < 0, "reader wedge blocks otherwise valid seat")
 	check(stage.interaction_target() != stool and not stage.try_interact(stool, &"move_to_pointer"), "no prompt or click through gate")
-	place(p,gate.to_global(Vector2(-3,37)))
+	place(p,gate.to_global(Vector2(-3,37 * inward)))
 	for tick in 120: gate.advance(1.0/60,p)
 	check(gate.phase==Access.Phase.CLOSING and not gate.is_closed(),"automatic leaf stays blocked")
 	var at: Vector2 = stool.position

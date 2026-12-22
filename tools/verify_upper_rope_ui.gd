@@ -102,7 +102,7 @@ func _guide_grades() -> void:
 		await process_frame
 		if graphics: await RenderingServer.frame_post_draw
 		var facts: Dictionary = guide.active.facts
-		check(guide.grades.is_empty() and guide.studio.texture.texture == FieldGuide.Models[kind] and
+		check(guide.grades.is_empty() and guide.studio.texture.texture == load(FieldGuide.ModelPaths[kind]) and
 				facts["等级"] == "2 级" and facts["初始耐久"] == "72" and facts["解除方式"] == "挣扎" and
 				not facts.has("滑脱耐久"), "guide: tape model, fixed level and struggle only")
 	await _click(guide.back)
@@ -131,7 +131,7 @@ func _fit_pair(front: int, rear: int) -> void:
 			sheet.rope_worn.text.contains(label) and sheet.rope_worn.text.contains(methods), "worn grade and methods " + methods)
 	check(not panel.upper_rope.taped and not panel.upper_rope.chest and not panel.upper_rope.crotch,
 			"optional preview details do not become equipment")
-	check(not sheet.add_lock.visible and sheet.studio.source == sheet.Models[Binding.Kind.UPPER_ROPE],
+	check(not sheet.add_lock.visible and sheet.studio.source == load(sheet.ModelPaths[Binding.Kind.UPPER_ROPE]),
 			"rope model without lock control")
 	check(sheet.sheet.get_global_rect().end.x <= sheet.rope_home.get_global_rect().position.x,
 			"actual portrait has a separate column")
@@ -149,7 +149,7 @@ func _fit_pair(front: int, rear: int) -> void:
 	check(sheet.selected_name.text == "手铐", "cuff sample for a layered wrist")
 	check(not sheet.notes.text.contains("摔倒值获得量"), "prayer: no rope effect on unrelated equipment")
 	await _click(sheet.equip)
-	check(not sheet.slip.visible and sheet.detail.text.contains("无等级") and sheet.detail.text.contains("已锁"),
+	check(not sheet.slip.visible and sheet.marks.is_visible_in_tree() and sheet.marks.level == 0 and sheet.marks.locked,
 			"locked shackle details")
 	await _click(sheet.points[Wrist])
 	check(sheet.struggle.disabled and sheet.struggle.tooltip_text.contains("手铐") and sheet.notes.text.contains("手铐"),
@@ -307,7 +307,9 @@ func _live() -> void:
 	trial._close()
 
 func _check_heading(slot: StringName, expected: String) -> void:
-	await _click(sheet.points[slot])
+	await process_frame
+	check(console.worn_grid.get_global_rect().grow(1).encloses(console.quick_slots[slot].get_global_rect()), "sidebar: site visible without scrolling " + slot)
+	await _click(console.quick_slots[slot])
 	var heading: Label = console.selected_heading
 	var item := body.binding_at(slot)
 	check(sheet.selected == slot and heading.is_visible_in_tree() and heading.text == expected, "sidebar: heading " + slot)

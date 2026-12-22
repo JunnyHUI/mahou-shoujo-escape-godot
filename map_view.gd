@@ -1,5 +1,7 @@
 extends Control
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 const ActorMarker := preload("res://player/marker.gd")
 const MapFloor := preload("res://search_floor.gd")
 const Memory := preload("res://factory/explored_map.gd")
@@ -9,13 +11,14 @@ const Gold := Color("#ffca77")
 const Mint := Color("#70e2cf")
 const Ink := Color("#121826")
 const Paper := Color("#e2ecf6")
-const MiniSize := Vector2(176, 134)
+const MiniSize := Vector2(216, 148)
 const Landmarks := preload("res://factory/map_landmarks.gd")
 var landmarks: Landmarks
 const Security := preload("res://factory/security.gd")
 var security: Security
 var _tracking_units := false
 var _spots: Dictionary[Node2D, Vector2] = {}
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const MaxZoom := 3
 const ZoomStep := 1.5
@@ -31,6 +34,7 @@ var compact := false
 var player_point := Vector2.INF
 var heading := 0.0
 var posture := 0
+var _body: ActorMarker.Actor.Body
 var _extent := Rect2()
 var _floors: Array[Rect2] = []
 var _occupied: Array[Rect2] = []
@@ -178,7 +182,8 @@ func _zoom_at(level: int, anchor: Vector2) -> void:
 func _to_plan(world: Rect2) -> Rect2:
 	return Rect2((world.position - MapFloor.OFFSET) / MapFloor.PLAN_SCALE, world.size / MapFloor.PLAN_SCALE)
 
-func follow(world: Vector2, angle: float, pose := 0) -> void:
+func follow(world: Vector2, angle: float, pose := 0, body: ActorMarker.Actor.Body = null) -> void:
+	_body = body
 	posture = pose
 	var show_units := security != null and security.active(Security.Command.TRACKING)
 	if show_units or _tracking_units: _marks.queue_redraw()
@@ -268,12 +273,12 @@ func _gui_input(event: InputEvent) -> void:
 
 func _input(event: InputEvent) -> void:
 	if compact or not visible: return
-	if event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M):
+	if event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and Keys.matches(event, &"map")):
 		get_viewport().set_input_as_handled()
 		dismissed.emit()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#111725ed") if compact else Ink)
+	Night.wash(self, Rect2(Vector2.ZERO, size),Color("#1c2040f1") if compact else Color("#191e3d"),Ink,true)
 	var step := 18 if compact else 40
 	for x in range(0, int(size.x), step):
 		draw_line(Vector2(x, 0), Vector2(x, size.y), Color("#829bc311"))
@@ -284,11 +289,12 @@ func _draw_legend() -> void:
 	var title := "工厂平面图" if reveal_all else "探索地图"
 	var y := size.y - BarHeight
 	for edge in [0.0, y]:
-		_marks.draw_rect(Rect2(0, edge, size.x, BarHeight), Style.Midnight)
+		Night.wash(_marks,Rect2(0,edge,size.x,BarHeight),Color("#242847"),Night.Ink)
 	for at in [BarHeight, y]:
 		_marks.draw_line(Vector2(0,at),Vector2(size.x,at),Style.Rim)
-	Style.spark(_marks, Vector2(36,34), 12, Mint)
-	_marks.draw_string(FontFace, Vector2(58,44), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Paper)
+	Night.orbit(_marks,Vector2(36,34),21,Night.Violet)
+	Style.spark(_marks, Vector2(36,34), 13, Night.Gold)
+	_marks.draw_string(FontFace, Vector2(73,44), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Paper)
 	var width := 0.0
 	for label in Landmarks.Titles:
 		width += 30 + label.length() * 18
@@ -298,7 +304,7 @@ func _draw_legend() -> void:
 		Landmarks.symbol(_marks, Vector2(x,34), i, 1.35)
 		_marks.draw_string(FontFace,Vector2(x+17,41),Landmarks.Titles[i],HORIZONTAL_ALIGNMENT_LEFT,-1,18,Style.Print)
 		x += 30 + Landmarks.Titles[i].length() * 18 + gap
-	var close := "点空白处收起" if device.using_touch else "收起　M / Esc"
+	var close := "点空白处收起" if device.using_touch else "收起　%s / Esc" % Keys.label(&"map")
 	_marks.draw_string(FontFace, Vector2(size.x - 270, 42), close, HORIZONTAL_ALIGNMENT_RIGHT, 240, 19, Style.Print)
 	_marks.draw_colored_polygon(PackedVector2Array([Vector2(182,y+22),Vector2(193,y+42),Vector2(182,y+38),Vector2(171,y+42)]),Gold)
 	_marks.draw_string(FontFace, Vector2(203,y+41), "朝向", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
@@ -332,7 +338,8 @@ func _room_label(label: String, point: Vector2, room_size: Vector2, player: Vect
 	var center := _geometry.transform * point
 	var at := center
 	var points := clampi(floori((room_size.x - 6) / label.length()), 16, LabelSize)
-	var width := FontFace.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	var translated := tr(label)
+	var width := FontFace.get_string_size(translated, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 	var half := Vector2(width * .5 + 5, 14)
 	# Small edge rooms need an outside label to keep the door and walls legible.
 	if room_size.x < half.x * 2 or room_size.y < half.y * 2:
@@ -361,8 +368,8 @@ func _room_label(label: String, point: Vector2, room_size: Vector2, player: Vect
 		return
 	_occupied.append(Rect2(at - half, half * 2))
 	var baseline := (at + Vector2(-width * .5, points * .36)).round()
-	_marks.draw_string_outline(FontFace, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 5, Ink)
-	_marks.draw_string(FontFace, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, points, Paper)
+	_marks.draw_string_outline(FontFace, baseline, translated, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 5, Ink)
+	_marks.draw_string(FontFace, baseline, translated, HORIZONTAL_ALIGNMENT_LEFT, -1, points, Paper)
 
 func _site_at(at: Vector2, radius: float) -> Node2D:
 	if not compact and (at.y < BarHeight or at.y >= size.y - BarHeight): return null
@@ -484,7 +491,7 @@ func _paint_units(t: Transform2D) -> void:
 			_marks.draw_rect(Rect2(at-Vector2.ONE*radius,Vector2.ONE*radius*2),Color("#df9eff"))
 	if compact:
 		_marks.draw_rect(Rect2(4,4,52,20),Ink)
-		_marks.draw_string(FontFace,Vector2(9,20),"%d 秒" % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,14,Mint)
+		_marks.draw_string(FontFace,Vector2(9,20),tr("%d 秒") % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,14,Mint)
 	else:
 		_marks.draw_rect(Rect2(12,BarHeight+6,380,34),Ink)
 		_marks.draw_circle(Vector2(30,BarHeight+23),5,Color("#ff887c"))
@@ -494,7 +501,7 @@ func _paint_units(t: Transform2D) -> void:
 		var top := Vector2(221,BarHeight+17)
 		_marks.draw_colored_polygon(PackedVector2Array([top,top+Vector2(6,11),top+Vector2(-6,11)]),Color("#ffc65a"))
 		_marks.draw_string(FontFace,Vector2(235,BarHeight+29),"炮台",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Paper)
-		_marks.draw_string(FontFace,Vector2(306,BarHeight+29),"%d 秒" % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,17,Mint)
+		_marks.draw_string(FontFace,Vector2(306,BarHeight+29),tr("%d 秒") % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,17,Mint)
 
 func _paint_marks() -> void:
 	if player_point == Vector2.INF: return
@@ -518,7 +525,7 @@ func _paint_marks() -> void:
 			var origin: Vector2 = size * 0.5 - (size * 0.5 - Vector2.ONE) * corner
 			_marks.draw_polyline(PackedVector2Array([origin + Vector2(10 * corner.x,0), origin, origin + Vector2(0,10 * corner.y)]), Mint, 2)
 		_marks.draw_rect(Rect2(size.x - 26, size.y - 24, 21, 19), Ink)
-		_marks.draw_string(FontFace, size - Vector2(26, 9), "＋" if device.using_touch else "M", HORIZONTAL_ALIGNMENT_CENTER, 21, 16, Paper)
+		_marks.draw_string(FontFace, size - Vector2(63, 9), "＋" if device.using_touch else Keys.label(&"map"), HORIZONTAL_ALIGNMENT_RIGHT, 54, 16, Paper)
 	_paint_landmarks(t,p)
 	if _tracking_units: _paint_units(t)
 	var arrow := PackedVector2Array([Vector2(0,-9), Vector2(6,6), Vector2(0,3), Vector2(-6,6)])
@@ -531,6 +538,6 @@ func _paint_marks() -> void:
 	var tip := p + Vector2.UP.rotated(heading) * 29
 	_marks.draw_colored_polygon(Transform2D(heading, tip).scaled_local(Vector2.ONE * 1.35) * arrow, Ink)
 	_marks.draw_colored_polygon(Transform2D(heading, tip) * arrow, Gold)
-	ActorMarker.draw_actor(_marks, posture, heading, p.round(), 1.0)
+	ActorMarker.draw_actor(_marks, posture, heading, p.round(), 1.0, 0, _body)
 	_marks.draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_legend()

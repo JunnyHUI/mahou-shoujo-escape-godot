@@ -42,7 +42,18 @@ func run() -> void:
 	p.apply_fitted_posture(p.Posture.STANDING,hook.global_position+hook.inward*13)
 	var facing := Vector2.DOWN.angle_to(-hook.inward)
 	p.marker.global_rotation = facing
-	check(not hook.available(p,Sleeve), "standing cannot latch zipper")
+	var original_strength: int = p.strength
+	p.strength = 10
+	check(not hook.available(p,Sleeve), "standing sleeve cannot latch medium hook")
+	hook.mount_height = hook.Height.HIGH
+	check(hook.available(p,Sleeve), "strength ten reaches standing sleeve zipper")
+	p.marker.global_rotation = facing + PI
+	check(not hook.available(p,Sleeve), "strength ten still requires rear sleeve contact")
+	p.marker.global_rotation = facing
+	p.strength = 9
+	check(not hook.available(p,Sleeve), "strength nine cannot latch standing sleeve")
+	p.strength = original_strength
+	hook.mount_height = hook.Height.MEDIUM
 	p.apply_fitted_posture(p.Posture.CROUCHING, p.position)
 	check(hook.available(p,Sleeve), "zipper rear")
 	p.marker.global_rotation = facing + deg_to_rad(45)

@@ -7,7 +7,8 @@ const CrouchSeconds := SitSeconds * 0.5
 
 func _gain(p: Actor, factor: float, label: String, stacked := false) -> void:
 	var body := p.body
-	var load_factor := Actor.FallBalance.multiplier(body.arm_grade, 0, body.impairment_sources, 0, 2.0 if stacked else 1.0, 5)
+	var raw := Actor.FallBalance.raw_load(body.arm_grade, 0, body.impairment_sources, 0, 2.0 if stacked else 1.0)
+	var load_factor := Actor.FallBalance.multiplier(raw, 5)
 	var gain := 7.2 * load_factor * factor * (2.0 if stacked else 1.0)
 	var seconds := CrouchSeconds * factor * (1.8 * 2.0 if stacked else 1.0)
 	p.stamina = p.stamina_limit

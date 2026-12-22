@@ -1,0 +1,18 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_mouth_plug.png" id="1"]
+
+[sub_resource type="AtlasTexture" id="Plug1"]
+atlas = ExtResource("1")
+region = Rect2(24, 28, 208, 104)
+margin = Rect2(234, 328, 454, 2306)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Plug2"]
+atlas = ExtResource("1")
+region = Rect2(280, 28, 208, 104)
+margin = Rect2(234, 328, 454, 2306)
+filter_clip = true
+
+[resource]
+animations = [{"name": &"plug", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Plug1")}, {"duration": 1.0, "texture": SubResource("Plug2")}]}]

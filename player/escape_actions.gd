@@ -33,6 +33,7 @@ var slip_round: Slip
 var paying_qte_stamina := false
 var slot: StringName
 var method: Binding.Method
+var suit_hand_site := &""
 var _tool: Item
 var _tool_source := -1
 var _channel_oiled := false
@@ -44,6 +45,7 @@ var progress := 0.0
 var elapsed: float:
 	get: return progress * duration
 var _base_duration := 0.0
+var bead_steps := 0
 var duration: float:
 	get:
 		var seconds: float = TOOL_SECONDS[body.impairment_at(slot)] if _tool else _base_duration
@@ -70,6 +72,10 @@ func _refresh_balance_region() -> void:
 	if balance:
 		balance.other_region_levels = body.other_restraint_levels(slot)
 
+func bead_margin() -> int:
+	var item := body.binding_at(Binding.BEADS)
+	return actor.current_strength - item.bead_strength() if item else -1
+
 func can_untie(point: StringName) -> bool:
 	var item := reachable_fastening(point)
 	return item != null and item.allows(Binding.Method.UNTIE)
@@ -86,10 +92,10 @@ func foot_in_reach(point: StringName) -> bool:
 	if actor.posture == actor.Posture.SITTING:
 		return true
 	# Talent gates use allocated points, never the bonus from reaching the target.
-	return actor.posture == actor.Posture.SUPINE and actor.dexterity >= (10 if point == &"ankle" else 5)
+	return actor.posture == actor.Posture.SUPINE and actor.build.points.y >= (10 if point == &"ankle" else 5)
 
 func hand_reaches(point: StringName) -> bool:
-	if not body.is_worn(point) or body.egg_blocked(point) or body.covered_for_tools(point):
+	if point == body.Binding.WAND or not body.is_worn(point) or body.egg_blocked(point) or body.covered_for_tools(point):
 		return false
 	if body.arm_grade <= 1:
 		return true
@@ -111,7 +117,8 @@ func toe_assists(point: StringName) -> bool:
 	return body.toe_rank >= 2 and toes_reach(point)
 
 func hand_assists(point: StringName) -> bool:
-	return (body.arm_grade > 1 and hand_reaches(point)) or toe_assists(point)
+	# Contact can still permit a tool in a shared slot, but leverage needs both sites free.
+	return (body.arm_grade > 1 and body.palm_finger_count == 0 and hand_reaches(point)) or toe_assists(point)
 
 func has_reach_hint(point: StringName) -> bool:
 	return hand_reaches(point) or toes_reach(point)
@@ -119,11 +126,11 @@ func has_reach_hint(point: StringName) -> bool:
 func tool_at(point: StringName, source: int) -> Item:
 	if actor.locked or target:
 		return null
-	var binding := body.binding_at(point)
+	var binding := body.binding_at(Binding.SUIT_FRONT if body.suit_hand(point) else point)
 	return _reachable_tool(point, source, binding) if binding else null
 
 func _reachable_tool(point: StringName, source: int, binding: Binding) -> Item:
-	if body.covered_for_tools(point):
+	if body.covered_for_tools(point) and not body.suit_hand(point):
 		return null
 	if source == BLADE_SOURCE:
 		return actor.magic_knife if actor.direct_blade() and actor.magic_knife.can_use_on(binding,point) else null
@@ -154,11 +161,15 @@ func _body_action(point: StringName, item: Binding, way: Binding.Method, allow_c
 	var busy := target != null and not (allow_current and target == item and point == slot)
 	if actor.locked or busy or not item:
 		return Action.UNAVAILABLE
+	if point == Binding.BEADS and way == Binding.Method.STRUGGLE and bead_margin()<0:
+		return Action.UNAVAILABLE
+	if point == Binding.BEADS and way == Binding.Method.STRUGGLE:
+		return Action.TIMER if body.beads_accessible() and not actor.exhausted else Action.UNAVAILABLE
 	if way == Binding.Method.UNTIE:
 		return Action.TIMER if can_untie(point) else Action.UNAVAILABLE
 	if way == Binding.Method.STRUGGLE and item.struggle_damage_limit(actor.struggle_strength_at(point)) <= 0.0:
 		return Action.UNAVAILABLE
-	if way not in [Binding.Method.STRUGGLE, Binding.Method.SLIP] or not body.allows_active(item, way, actor.dexterity_at(point)) or actor.stamina <= 0.0:
+	if way not in [Binding.Method.STRUGGLE, Binding.Method.SLIP] or not body.allows_active(item, way, actor.dexterity_at(point)) or actor.exhausted:
 		return Action.UNAVAILABLE
 	if item.state(way) >= Binding.State.LOOSE:
 		return Action.CHANNEL
@@ -192,6 +203,10 @@ func start(point: StringName, way: Binding.Method, source := -1) -> bool:
 		var tool := _tool_for(point, source, way)
 		if not tool:
 			return false
+		if body.suit_hand(point):
+			suit_hand_site = point
+			point = Binding.SUIT_FRONT
+			item = body.binding_at(point)
 		_tool = tool
 		_tool_source = source
 		action = Action.TOOL
@@ -199,9 +214,13 @@ func start(point: StringName, way: Binding.Method, source := -1) -> bool:
 		action = _body_action(point, item, way)
 		if action == Action.UNAVAILABLE:
 			return false
+	if point == Binding.BEADS and way == Binding.Method.STRUGGLE:
+		actor.voluntary_action.emit()
+		return body.pull_beads(actor.current_strength,true)
 	if way == Binding.Method.STRUGGLE and actor.muscle_uses > 0:
 		actor.muscle_active = true
 		_muscle_used = false
+	if way == Binding.Method.UNTIE and not toe_assists(point): actor.bells.release()
 	actor.voluntary_action.emit()
 	slot = point
 	method = way
@@ -222,7 +241,10 @@ func start(point: StringName, way: Binding.Method, source := -1) -> bool:
 			_channel_oiled = way == Binding.Method.SLIP and item.oiled_slips > 0
 			progress = 1.0 - item.remaining_ratio(way) / Binding.LOOSE_RATIO
 		Action.TIMER:
-			_base_duration = FINISH_SECONDS * maxi(1, body.occupied_neighbors(point, way).size())
+			if point == Binding.BEADS:
+				bead_steps = item.bead_count()
+			else:
+				_base_duration = FINISH_SECONDS * maxi(1, body.occupied_neighbors(point, way).size())
 	return true
 
 func bind_balance(game: Balance) -> void:
@@ -248,6 +270,7 @@ func cancel() -> void:
 		balance.zone_scored.disconnect(_resolve_struggle_zone)
 		balance = null
 	_tool = null
+	suit_hand_site = &""
 	_tool_source = -1
 	_channel_oiled = false
 	_channel_started = false
@@ -255,6 +278,49 @@ func cancel() -> void:
 	slot = &""
 	progress = 0.0
 	_base_duration = 0.0
+	bead_steps = 0
+	bead_effort = 0.
+	bead_chain = 0
+	bead_elapsed = 0.
+
+const BEAD_THRESHOLD := 5
+var bead_effort := 0.
+var bead_chain := 0
+var bead_elapsed := 0.
+
+func bead_risk() -> bool:
+	return bead_steps>0 and target.bead_count()>1 and bead_margin()>=BEAD_THRESHOLD
+
+func bead_interval() -> float:
+	return maxf(.078,.148-.014*(bead_chain-1))
+
+func drag_bead(delta: float, tension: float) -> bool:
+	if not bead_steps or not target or actor.locked or body.binding_at(slot)!=target or not can_untie(slot):
+		return false
+	var margin := bead_margin()
+	if delta<=0. or bead_chain>0: return false
+	if margin<0:
+		var limit := .84/(1.+.13*(-margin-1))
+		bead_effort = lerpf(minf(bead_effort,limit),limit*clampf(tension,0.,1.),1.-exp(-delta*(6. if tension>0. else 14.)))
+		if bead_effort<.001: bead_effort=0.
+		return false
+	var seconds := .19 + .71/(1.+margin*.55)
+	bead_effort = clampf(bead_effort + delta*clampf(tension,-1.,1.)/seconds,0.,1.)
+	if bead_effort<1.: return false
+	bead_effort = 0.
+	# Latch before removal changes the remaining count.
+	if bead_risk(): bead_chain = 1
+	return _pull_one_bead()
+
+func _pull_one_bead() -> bool:
+	var left := target.bead_count()-1
+	if left==0:
+		cancel()
+		var removed := body.take_off(Binding.BEADS)
+		actor.action_resolved.emit(removed)
+		return removed
+	progress = 1.-float(left)/bead_steps
+	return body.pull_beads(target.durability-left*10.)
 
 func advance(delta: float) -> void:
 	if not target or delta <= 0.0:
@@ -297,7 +363,7 @@ func advance(delta: float) -> void:
 			finish_balance()
 		return
 	if _tool:
-		if _reachable_tool(slot, _tool_source, target) != _tool or _tool.use_method != method:
+		if _reachable_tool(suit_hand_site if suit_hand_site else slot, _tool_source, target) != _tool or _tool.use_method != method:
 			cancel()
 		elif method==Binding.Method.PICK:
 			if not picking:
@@ -308,6 +374,16 @@ func advance(delta: float) -> void:
 	if method == Binding.Method.UNTIE:
 		if not can_untie(slot):
 			cancel()
+		elif bead_steps>0:
+			if bead_chain>0:
+				bead_elapsed += delta
+				while bead_chain>0 and bead_elapsed>=bead_interval():
+					bead_elapsed -= bead_interval()
+					bead_chain += 1
+					if not _pull_one_bead():
+						cancel()
+						break
+			return
 		elif _advance_bar(delta, duration):
 			var point := slot
 			cancel()
@@ -359,9 +435,9 @@ func _pick_result(result:int, original:Binding, tool:Item)->void:
 		cancel()
 		if result==PickTrial.Result.BROKEN:
 			_spend_tool(source, tool)
-			actor.action_reported.emit("开锁失败", &"blocked")
+			actor.report_action("开锁失败", &"blocked", tool)
 		else:
-			actor.action_reported.emit("取消开锁", &"info")
+			actor.report_action("取消开锁", &"info", tool)
 		actor.action_resolved.emit(false)
 
 func _spend_tool(source: int, tool: Item) -> void:
@@ -378,12 +454,15 @@ func _spend_tool(source: int, tool: Item) -> void:
 func _finish_tool() -> void:
 	var tool := _tool
 	var source := _tool_source
-	var point := slot
+	var point := suit_hand_site if suit_hand_site else slot
 	var way := method
 	var scale := 0.5 if Inventory.is_hand(source) and actor.inventory.hand_capacity == 1 else 1.0
 	var fraction := tool.effect_fraction * scale
 	cancel()
 	_spend_tool(source, tool)
+	if tool.is_needle:
+		actor.action_resolved.emit(body.pierce_suit(point))
+		return
 	if way in [Binding.Method.KEY, Binding.Method.PICK]:
 		body.unlock(point)
 	else:

@@ -1,5 +1,6 @@
 extends Control
 
+const WhiteCloth := preload("res://factory/white_cloth.gd")
 const FaceRegion := Rect2(130, 32, 438, 438)
 const BodyFont := preload("res://factory/art/fonts/body.otf")
 const Print := preload("res://factory/art/fonts/display.otf")
@@ -123,7 +124,12 @@ func _draw() -> void:
 	var face_box := Rect2(6,roundf((h-face_size)*0.5),face_size,face_size)
 	draw_rect(face_box, Color("#625878"))
 	for texture in face:
-		draw_texture_rect_region(texture, face_box, FaceRegion)
+		if texture == WhiteCloth.Fabric:
+			var ratio := face_box.size / FaceRegion.size
+			var placement := Transform2D(0, ratio, 0, face_box.position - FaceRegion.position * ratio)
+			draw_mesh(WhiteCloth.band(WhiteCloth.FRONT), texture, placement)
+		else:
+			draw_texture_rect_region(texture, face_box, FaceRegion)
 	draw_rect(face_box.grow(1),Color(accent,0.8),false,1)
 	var jewel := face_box.end - Vector2(0,2)
 	draw_circle(jewel, 7.0, Color("#171c31"),true,-1,true)

@@ -4,6 +4,7 @@ const Height := preload("res://items/item.gd").Height
 enum Move { PUNCH, KICK }
 
 signal strike(move: Move, direction: Vector2, reach: float, heights: int, damage: int)
+signal contact(move: Move)
 const PUNCH_DAMAGE := 6
 const KICK_DAMAGE := 8
 const STRENGTH_PER_DAMAGE := 4
@@ -11,6 +12,7 @@ const PUNCH_DRAIN := 8.0
 const KICK_COST := 10.0
 const PUNCH_INTERVAL := 0.4
 const KICK_INTERVAL := 1.8
+const PRESS_WINDOW := 0.14
 const AFTERGLOW_INTERVAL_FACTOR := 1.5
 const WAVE_COOLDOWN := 2.0
 const WAVE_MANA := 5.0
@@ -25,10 +27,18 @@ var actor: CharacterBody2D
 var punch_held := false:
 	set(value):
 		if value and not punch_held:
+			kick_requested = false
 			_punch_requested = true
+			_press_left = PRESS_WINDOW
 		punch_held = value
 var _punch_requested := false
-var kick_requested := false
+var _press_left := 0.0
+var kick_requested := false:
+	set(value):
+		if value:
+			_punch_requested = false
+			_press_left = PRESS_WINDOW
+		kick_requested = value
 var ranged := false
 var empowered := false
 var wave_left := 0.0
@@ -48,6 +58,7 @@ var swing := Move.PUNCH
 var swing_left := 0.0
 var swing_angle := 0.0
 var swing_reach := 0.0
+var contact_point := Vector2.INF
 var hand_side := 1.0
 
 func _init(player: CharacterBody2D) -> void:
@@ -60,16 +71,28 @@ func allowed(move: Move) -> bool:
 		return actor.posture == actor.Posture.STANDING and actor.body.arm_grade <= 1 and not actor.body.hands_bound
 	return actor.posture == actor.Posture.SITTING or (actor.body.leg_impairment <= 1 and not actor.body.feet_bound)
 
-func ready_for(move: Move) -> bool:
+func ready_for(move: Move, early_by := 0.0) -> bool:
 	if not allowed(move) or actor.locked or actor.exhausted or actor.posture_target >= 0:
 		return false
-	if actor.step.active or actor.windup_elapsed > 0.0 or actor.escape.target or actor.transfer_destination >= 0:
+	if actor.step.active and early_by <= 0.0:
+		return false
+	if actor.windup_elapsed > 0.0 or actor.escape.target or actor.transfer_destination >= 0:
 		return false
 	if actor.inventory.handle_slot >= 0 or (actor.bed and actor.bed.transferring):
 		return false
-	if move == Move.PUNCH and ((ranged_wave and wave_left > 0.0) or (strong_wave and actor.mana < WAVE_MANA)):
+	if move == Move.PUNCH and ((ranged_wave and wave_left > early_by) or (strong_wave and actor.mana < WAVE_MANA)):
 		return false
-	return actor.stamina_budget() >= PUNCH_DRAIN * punch_interval() if move == Move.PUNCH else (kick_left <= 0.0 and actor.stamina_budget() >= KICK_COST)
+	return actor.stamina_budget() >= PUNCH_DRAIN * punch_interval() if move == Move.PUNCH else (kick_left <= early_by and actor.stamina_budget() >= KICK_COST)
+
+func accepts_press(move: Move) -> bool:
+	return ready_for(move, PRESS_WINDOW)
+
+func pending(move: Move) -> bool:
+	return kick_requested if move == Move.KICK else _punch_requested
+
+func punch_recovery() -> float:
+	var remaining := maxf(punch_left, swing_left if swing == Move.KICK else 0.0)
+	return maxf(remaining, wave_left) if ranged_wave else remaining
 
 func punch_interval() -> float:
 	return PUNCH_INTERVAL * _interval_factor() * (1.5 if actor.body.arm_grade == 1 else 1.0)
@@ -88,20 +111,31 @@ func cancel_input() -> void:
 	punch_held = false
 	_punch_requested = false
 	kick_requested = false
+	_press_left = 0.0
 
 func advance(delta: float, can_act: bool) -> void:
 	wave_left = maxf(0.0, wave_left - delta)
 	punch_left = maxf(0.0, punch_left - delta)
 	spent_this_tick = punch_left > 0.000001
-	var wants_punch := punch_held or _punch_requested
-	_punch_requested = false
 	kick_left = maxf(0.0, kick_left - delta)
 	if swing_left > 0.0:
 		swing_left = maxf(0.0, swing_left - delta)
 		actor.marker.queue_redraw()
-	var wants_kick := kick_requested
-	kick_requested = false
-	if can_act and wants_kick and ready_for(Move.KICK):
+	if not can_act:
+		_punch_requested = false
+		kick_requested = false
+		return
+	# A tap can span a landing and recovery, but the two waits share a single window.
+	if kick_requested or _punch_requested:
+		var move := Move.KICK if kick_requested else Move.PUNCH
+		if _press_left <= 0.0 or not ready_for(move, _press_left) or (move == Move.PUNCH and punch_recovery() > _press_left):
+			kick_requested = false
+			_punch_requested = false
+		_press_left -= delta
+	if actor.step.active:
+		return
+	if kick_requested and kick_left <= 0.0:
+		kick_requested = false
 		var falls: bool = actor.posture == actor.Posture.SITTING and actor.body.fully_bound
 		var landing := Transform2D.IDENTITY
 		if falls:
@@ -119,8 +153,11 @@ func advance(delta: float, can_act: bool) -> void:
 				actor.marker.global_rotation = landing.get_rotation()
 				actor.apply_fitted_posture(actor.Posture.SUPINE, landing.origin)
 		return
-	if not can_act or not wants_punch or punch_left > 0.000001 or not ready_for(Move.PUNCH) or (swing == Move.KICK and swing_left > 0.0):
+	if not punch_held and not _punch_requested:
 		return
+	if punch_recovery() > 0.000001 or not ready_for(Move.PUNCH):
+		return
+	_punch_requested = false
 	actor.voluntary_action.emit()
 	punch_left = punch_interval()
 	actor.spend_stamina(PUNCH_DRAIN * punch_left)
@@ -138,6 +175,7 @@ func attack_reach(move: Move) -> float:
 
 func _strike(move: Move) -> void:
 	swing = move
+	contact_point = Vector2.INF
 	swing_ranged = move == Move.PUNCH and ranged_wave
 	swing_strong = move == Move.PUNCH and strong_wave
 	if swing_ranged: wave_left = actor.skill_cooldown(WAVE_COOLDOWN)
@@ -160,6 +198,24 @@ func _strike(move: Move) -> void:
 func swing_seconds() -> float:
 	if swing_ranged: return 0.30
 	return 0.18 if swing == Move.PUNCH else 0.26
+
+func confirm_hit(at: Vector2) -> void:
+	contact_point = at
+	contact.emit(swing)
+
+func draw_contact(marker: Node2D) -> void:
+	if swing_left <= 0.0 or not contact_point.is_finite(): return
+	var t := (swing_seconds() - swing_left) / (0.16 if swing == Move.KICK else 0.12)
+	if t >= 1.0: return
+	var radius := 9.0 if swing == Move.KICK else 6.5
+	var tint := Color("#94fff2") if swing == Move.KICK else Color("#ffce7e")
+	marker.draw_set_transform(marker.to_local(contact_point), swing_angle - marker.global_rotation)
+	for i in [-2, -1, 1, 2]:
+		var ray := Vector2.UP.rotated(i * 0.76) * radius
+		marker.draw_line(ray * (0.15 + t), ray * (0.75 + t * 0.5), Color(tint, 1.0 - t), 1.15 - 0.75 * t, true)
+	const Style := preload("res://factory/interface_finish.gd")
+	Style.spark(marker, Vector2.ZERO, radius * (1.0 - t), tint)
+	Style.spark(marker, Vector2.ZERO, radius * 0.62 * (1.0 - t), Color.WHITE)
 
 func draw_swing(marker: Node2D) -> void:
 	if swing_left <= 0.0:

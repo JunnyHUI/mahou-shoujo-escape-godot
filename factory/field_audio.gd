@@ -60,6 +60,8 @@ func bind(actor: Actor) -> void:
 	actor.spell_cast.connect(_spell)
 	actor.techniques.strike.connect(func(_move,_direction,_reach,_heights,_damage):
 		if actor.techniques.swing_ranged: _offer(Spells[Spell.Effect.BOLT]))
+	actor.techniques.contact.connect(func(move):
+		_offer(preload("res://factory/audio/field/kick_hit.wav") if move == Actor.Techniques.Move.KICK else preload("res://factory/audio/field/punch_hit.wav")))
 
 func _pickup(item: Actor.Item, _slot: int) -> void:
 	if item.document_id != &"":

@@ -2,6 +2,7 @@ extends "res://tools/verify_touch.gd"
 
 const Portrait := preload("res://factory/portrait_panel.gd")
 const Suit := &"suit"
+const Fabric := preload("res://factory/display_options.gd")
 
 func check_reflections() -> void:
 	var art := Portrait.SuitArt.get_image()
@@ -80,13 +81,22 @@ func check_rules(p, sheet) -> void:
 	sheet._select(Suit)
 	check(sheet.unlock_spell.visible, "locked front slider")
 
-func check_hook(p, hud, rear: bool, cancel := false) -> void:
+func check_hook(p, hud, rear: bool, cancel := false, standing := false) -> void:
 	var hook = p.hook_sources[0]
 	var original = hook.mount_height
-	hook.mount_height = hook.Height.MEDIUM
-	p.apply_fitted_posture(p.Posture.CROUCHING, hook.global_position + hook.inward * 13)
+	hook.mount_height = hook.Height.HIGH if standing else hook.Height.MEDIUM
+	p.apply_fitted_posture(p.Posture.STANDING if standing else p.Posture.CROUCHING, hook.global_position + hook.inward * 13)
 	p.marker.global_rotation = (Vector2.DOWN if rear else Vector2.UP).angle_to(-hook.inward)
 	var slot := Rear if rear else Suit
+	if standing:
+		p.strength = 9
+		check(p.current_strength == 9 and not hook.available(p,slot), "neck: strength nine cannot latch standing")
+		p.strength = 10
+		check(p.current_strength == 10 and p.body.add_lock(slot) and not hook.available(p,slot), "neck: strength ten cannot bypass lock")
+		check(p.body.unlock(slot), "neck: unlock high slider")
+		hook.mount_height = hook.Height.MEDIUM
+		check(not hook.available(p,slot), "neck: standing still requires high hook")
+		hook.mount_height = hook.Height.HIGH
 	check(hook.available(p,slot) and not hook.available(p,Suit if rear else Rear), "directional neck target")
 	check(current_scene.interaction_target() == hook, "map finds hook")
 	check(current_scene._finish_interaction(hook,0,&"interact"), "enter hook trial")
@@ -95,20 +105,27 @@ func check_hook(p, hud, rear: bool, cancel := false) -> void:
 	check(trial.points.size() == 1 and trial.points.has(slot) and trial.back == rear, "only exposed neck zipper shown")
 	var contact = trial.points[slot]
 	var old: float = p.pleasure.value
-	p.pleasure.value = 50
-	trial.advance(0.95,0,0)
-	var base: float = contact.aim.x - (trial.x - 265 + contact.anchor.x)
-	p.pleasure.value = 75
-	trial.advance(0,0,0)
-	var shifted: float = contact.aim.x - (trial.x - 265 + contact.anchor.x)
-	check(absf(base) > 4 and absf(shifted - base*1.5) < 0.001, "suit live hook sway")
+	if standing:
+		p.pleasure.value = 75
+		check(p.current_strength < 10 and not hook.available(p,slot), "neck: use effective strength after penalties")
+	else:
+		p.pleasure.value = 50
+		trial.advance(0.95,0,0)
+		var base: float = contact.aim.x - (trial.x - 265 + contact.anchor.x)
+		p.pleasure.value = 75
+		trial.advance(0,0,0)
+		var shifted: float = contact.aim.x - (trial.x - 265 + contact.anchor.x)
+		check(absf(base) > 4 and absf(shifted - base*1.5) < 0.001, "suit live hook sway")
 	p.pleasure.value = old
 	trial.advance(0,0,0)
 	trial.x += trial.pin.x - contact.aim.x
 	for i in 26: trial.advance(0.05,0,1)
+	if standing: check(contact.aim.y <= trial.pin.y - contact.radius, "neck: high slider clears the tip")
 	for i in 20:
 		if trial.finished: break
-		trial.advance(0.05,clampf((trial.pin.x - contact.aim.x)/12.0,-1,1),-1)
+		# Once aligned, descend without starting another sideways hop.
+		var steer := 0.0 if standing else clampf((trial.pin.x - contact.aim.x)/12.0,-1,1)
+		trial.advance(0.05,steer,-1)
 	check(p.zipper_hook == hook and p.body.is_worn(Suit), "downstroke catches without unzipping")
 	if cancel:
 		var garment = p.body.binding_at(Suit)
@@ -116,6 +133,11 @@ func check_hook(p, hud, rear: bool, cancel := false) -> void:
 		check(current_scene.try_interact(hook, &"interact") and not hud.hook_trial and not p.zipper_hook and
 				p.body.binding_at(Suit) == garment and garment.suit_locks == locks, "neck: release preserves slider locks " + slot)
 		check(not p.can_request_posture(p.Posture.STANDING) and hook.attach(p, slot), "neck: support lost until reattached " + slot)
+	if standing and p.zipper_hook:
+		hook.pull(hook.inward, 1.0)
+		check(is_equal_approx(hook.tension(), 0.5) and p.posture == p.Posture.STANDING, "neck: slow force from standing")
+		hook.pull(hook.inward, 1.1)
+		check(not p.zipper_hook and not p.body.is_worn(Suit) and p.posture != p.Posture.STANDING and p.bounce_left > 0, "neck: strength ten snaps high rear slider and falls")
 	hook.mount_height = original
 
 func rise_on_hook(p, hud) -> void:
@@ -189,7 +211,7 @@ func run() -> void:
 	sheet.region_buttons[1].pressed.emit()
 	sheet.points[Suit].pressed.emit()
 	await process_frame
-	check(sheet.equip.is_visible_in_tree() and sheet.studio.texture.texture == Portrait.SuitArt, "suit fitting preview")
+	check(sheet.equip.is_visible_in_tree() and sheet.studio.texture.texture == Fabric.fabric(Portrait.SuitArt.resource_path), "suit fitting preview")
 	sheet.equip.pressed.emit()
 	check(body.is_worn(Suit) and sheet.selected_name.text == "乳胶全身拘束衣", "equip suit")
 	check(hud.event_log.entries.back().words == "穿上了乳胶全身拘束衣", "suit: fitting names garment, not front slider")
@@ -199,6 +221,7 @@ func run() -> void:
 	sheet._close()
 	await process_frame
 	check(panel.figure.texture == Portrait.SuitArt and panel.gag.visible, "suit with face layers")
+	check(panel.figure.surface.texture == Fabric.fabric(Portrait.SuitArt.resource_path), "suit surface follows outfit")
 	check(not panel.arms.visible and panel.leg_material.get_shader_parameter("worn_slots") == 0, "no inner layers over suit")
 	var flip: Button = hud.console.portrait_flip
 	check(flip.is_visible_in_tree() and panel.figure.visible, "suit starts on front")
@@ -215,7 +238,7 @@ func run() -> void:
 	actor.apply_fitted_posture(actor.Posture.STANDING, actor.global_position)
 	panel._process(0.4)
 	check(panel.suit_back.surface.material.get_shader_parameter(&"suit_pose") != Vector4.ZERO, "standing resumes suit")
-	check(panel.suit_back.texture == Portrait.SuitBack and flip.text == "显示正面立绘", "suit back texture and action")
+	check(panel.suit_back.texture == Portrait.SuitBack and flip.text == "看正面" and flip.accessibility_name == "显示正面立绘", "suit back texture and action")
 	sheet._select(&"wrist")
 	await process_frame
 	check(panel.suit_back.visible and is_equal_approx(panel.suit_back.get_rect().end.y, panel.size.y), "selection keeps bottom alignment")
@@ -237,7 +260,11 @@ func run() -> void:
 	sheet._select(Suit)
 	check(body.is_worn(Suit) and panel.figure.texture == Portrait.SuitArt, "restored suit")
 	sheet._select(&"wrist")
+	tap(sheet.launcher)
+	await process_frame
+	check(sheet.studio.is_visible_in_tree(), "wrist model opens in equipment details")
 	check(sheet.studio.model != null and sheet.studio.texture.texture == sheet.studio.viewport.get_texture(), "model after suit")
+	tap(sheet.close_button)
 	sheet._select(Suit)
 	await process_frame
 	tap(hud.console.portrait_flip)
@@ -274,6 +301,8 @@ func run() -> void:
 			"suit: one front snap notice")
 	check(not body.is_worn(Suit) and body.binding_at(&"armbinder") == sleeve, "front release preserves sleeve")
 	body.open_zipper(&"armbinder")
+	body.equip_binding(Suit)
+	check_hook(player, hud, true, false, true)
 	for front in body.Upper.Front.values():
 		check(body.equip_upper_rope(front, body.Upper.Back.STRAIGHT, 2, 1.0, true), "straight rope")
 		var rope = body.upper_rope
@@ -290,7 +319,7 @@ func run() -> void:
 	await _guide_frame()
 	book._filter("乳胶全身拘束衣")
 	await _guide_frame()
-	check(book.heading.text == "乳胶全身拘束衣" and book.studio.texture.texture == Portrait.SuitArt, "guide search and preview")
+	check(book.heading.text == "乳胶全身拘束衣" and book.studio.texture.texture == Fabric.fabric(Portrait.SuitArt.resource_path), "guide search and preview")
 	book.queue_free()
 	await create_timer(0.4).timeout
 	print("SUIT ",checks," checks ",errors," errors")

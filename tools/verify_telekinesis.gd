@@ -101,7 +101,7 @@ func run() -> void:
 	var world_at = drop.get_global_transform_with_canvas().origin
 	var before: float = actor.mana
 	var previous: int = world_tool.uses_spent
-	await swipe(world_at, sheet.points[&"mid_thigh"].get_global_rect().get_center())
+	await swipe(world_at, hud.console.quick_slots[&"mid_thigh"].get_global_rect().get_center())
 	check(sheet.selected == &"mid_thigh" and actor.escape.target == thigh, "world tool targets another point")
 	actor.escape.advance(12.0)
 	check(world_tool.uses_spent == previous + 1 and actor.mana == before - 2, "world tool spends distance cost")
@@ -136,7 +136,7 @@ func run() -> void:
 	check(list.visible and list.item_count == 2, "two reachable items")
 	if list.visible:
 		var oil = pile[1].item
-		await swipe(list.global_position + list.get_item_rect(1).get_center(), sheet.points[&"ankle"].get_global_rect().get_center())
+		await swipe(list.global_position + list.get_item_rect(1).get_center(), hud.console.quick_slots[&"ankle"].get_global_rect().get_center())
 		check(actor.escape._tool == oil and actor.escape.slot == &"ankle", "second row drag uses that oil")
 		actor.escape.advance(15.0)
 		await refresh()

@@ -5,10 +5,33 @@ static var settings_path := "user://display.cfg":
 	set(path):
 		settings_path = path
 		_pending.clear()
+		pearl = _saved_fabric()
+		marker_style = _saved_marker()
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
 
 static var portrait_compat := _portrait_default()
+static var pearl := _saved_fabric()
+const PEARL_DIR := "res://factory/art/pearl/"
+static var _fabric_paths: Dictionary[String, String] = {}
+
+static func _saved_fabric() -> bool:
+	var cfg := ConfigFile.new()
+	return cfg.load(settings_path) != OK or cfg.get_value("portrait", "pearl", true) != false
+
+# Only paths are cached. A new menu selection applies to the next scene,
+# and inactive motion sheets can be unloaded with their mesh.
+static func fabric_path(source: String) -> String:
+	if not pearl: return source
+	if not _fabric_paths.has(source):
+		# Keep staged costumes with their originals, outside shipping exports.
+		var dir := source.get_base_dir() + "/pearl/" if source.begins_with("res://factory/art/reserve/") else PEARL_DIR
+		var alt := dir + source.get_file().get_basename() + ".png"
+		_fabric_paths[source] = alt if ResourceLoader.exists(alt) else source
+	return _fabric_paths[source]
+
+static func fabric(source: String) -> Texture2D:
+	return load(fabric_path(source))
 
 static func _portrait_default() -> bool:
 	if not OS.has_feature("android"): return false
@@ -18,18 +41,26 @@ static func _portrait_default() -> bool:
 	if cfg.load(settings_path) != OK: return fallback
 	return cfg.get_value("portrait", "compatibility", fallback)
 
+enum MarkerStyle { ORIGINAL, PR4, REDRAWN, ARROW }
+# Existing profiles store a bool. Named styles share the same key and pending writes.
+const MARKER_VALUES := [true, "pr4", "redrawn", false]
+static var marker_style := _saved_marker()
+
+static func _saved_marker() -> int:
+	var cfg := ConfigFile.new()
+	cfg.load(settings_path)
+	return maxi(0, MARKER_VALUES.find(cfg.get_value("map", "pixel_actor", true)))
+
 static func pixel_pending() -> bool:
 	return _pending.has_section_key("map", "pixel_actor")
 
 static func pixel_enabled() -> bool:
-	if pixel_pending():
-		return _pending.get_value("map", "pixel_actor")
-	var cfg := ConfigFile.new()
-	cfg.load(settings_path)
-	return cfg.get_value("map", "pixel_actor", true) != false
+	return marker_style != MarkerStyle.ARROW
 
 static func store_option(section: String, key: String, value: Variant) -> bool:
 	# Keep session changes across scenes and retry them together on the next write.
+	if section == "map" and key == "pixel_actor":
+		marker_style = maxi(0, MARKER_VALUES.find(value))
 	_pending.set_value(section, key, value)
 	var cfg := ConfigFile.new()
 	var result := cfg.load(settings_path)
@@ -71,7 +102,7 @@ func _ready() -> void:
 	set_item_metadata(1, BORDERLESS)
 	var win := get_window()
 	for dims: Vector2i in Sizes:
-		add_item("分辨率　%d × %d" % [dims.x, dims.y])
+		add_item(_caption(dims))
 		set_item_metadata(item_count - 1, dims)
 	if not loaded:
 		loaded = true
@@ -83,6 +114,16 @@ func _ready() -> void:
 	item_selected.connect(_choose)
 	win.size_changed.connect(_sync)
 	visibility_changed.connect(_sync)
+	_sync()
+
+func _caption(dims: Vector2i) -> String:
+	return tr("分辨率　%d × %d") % [dims.x, dims.y]
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_TRANSLATION_CHANGED or not is_node_ready(): return
+	for i in range(2, item_count):
+		var dims: Vector2i = get_item_metadata(i)
+		set_item_text(i, _caption(dims))
 	_sync()
 
 func _sync() -> void:
@@ -98,7 +139,7 @@ func _sync() -> void:
 		set_item_disabled(i, dims.x > limit.x or dims.y > limit.y)
 		if current == dims: select(i)
 	if selected < 0:
-		text = "分辨率　%d × %d" % [current.x, current.y]
+		text = _caption(current)
 
 func _choose(index: int) -> void:
 	if is_item_disabled(index): return

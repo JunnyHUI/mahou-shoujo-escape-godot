@@ -19,6 +19,56 @@ func refresh() -> void:
 	await process_frame
 	await process_frame
 
+func spring_overlap(stage, actor, hud, drop) -> void:
+	var spring = stage.mana_springs.front()
+	var start: Vector2 = spring.global_position
+	var mana: float = actor.mana
+	actor.mana = actor.mana_limit - 10
+	spring.global_position = actor.global_position
+	drop.global_position += Vector2.RIGHT * 6
+	stage._item_area = Rect2()
+	await refresh()
+	check(stage.interaction_target() == drop and hud.prompt_target == drop, "last reachable item under spring keeps its action")
+	check(stage.interaction_target(spring.global_position, true) == drop, "drop hit area takes priority inside spring")
+	var rim: Vector2 = spring.global_position + Vector2.LEFT * 9
+	check(stage.interaction_target(rim, true) == spring, "spring outside drop stays selectable")
+	drop.global_position += Vector2.RIGHT * 40
+	await refresh()
+	check(hud.prompt_target == spring, "moving item away restores spring")
+	tap(hud.door_prompt)
+	tap(hud.door_prompt)
+	check(stage.channel == spring, "same-frame taps on absorb do not immediately stop it")
+	await refresh()
+	tap(hud.door_prompt)
+	check(not stage.channel, "updated stop button responds immediately")
+	tap(hud.door_prompt)
+	check(not stage.channel, "same-frame taps on stop do not restart absorption")
+	stage._stop_absorption()
+	actor.mana = mana
+	drop.global_position = actor.global_position
+	spring.global_position = start
+	stage._item_area = Rect2()
+	await refresh()
+
+func landing_order(stage, actor) -> void:
+	var area: Rect2 = stage._item_area
+	var incoming = stage.GroundPickup.new()
+	stage.get_node("GroundItems").add_child(incoming)
+	incoming.drop_from(actor, stage.Loot.tool(1), false)
+	incoming.global_position = area.end + Vector2.ONE * 40
+	stage._register_ground(incoming)
+	var local = place(stage, stage.Loot.tool(4))
+	incoming.global_position = actor.global_position
+	stage.interaction_target()
+	check(stage._item_area == area and local in stage.pickup_choices and incoming not in stage.pickup_choices, "drop in flight stays out of the list")
+	incoming._settle()
+	stage.interaction_target()
+	check(stage.pickup_choices.slice(-2) == [incoming, local], "boundary landing restores registration order")
+	incoming.queue_free()
+	local.queue_free()
+	await refresh()
+	check(stage.pickup_choices.size() == 1, "removed drops leave no stale rows")
+
 func run() -> void:
 	var slots = load("res://factory/save_slots.gd")
 	var stage = load(slots.DEBUG_MAP).instantiate()
@@ -33,7 +83,11 @@ func run() -> void:
 	actor.apply_fitted_posture(actor.Posture.SUPINE, actor.global_position)
 	actor.inventory.select(mouth)
 	var card = place(stage, actor.inventory.remove_at(mouth))
+	await spring_overlap(stage, actor, hud, card)
+	await landing_order(stage, actor)
+	var area: Rect2 = stage._item_area
 	var scissors = place(stage, stage.Loot.tool(1))
+	check(area.has_area() and stage._item_area == area and scissors in stage._near_pickups, "local drop updates nearby items without a full map scan")
 	var oil = place(stage, stage.Loot.tool(3))
 	await refresh()
 	check(list.visible and list.item_count == 3, "all reachable drops listed")
@@ -67,6 +121,9 @@ func run() -> void:
 		press(KEY_E)
 		press(KEY_E, false)
 		await refresh()
+		var notice = hud.event_log.entries.back()
+		check(notice.compact() and notice.icon == selected.icon and selected.display_name in notice.words, "selected pickup icon and full history")
+		check(actor.action_subject == null and actor.action_brief.is_empty(), "pickup context cleared before next report")
 		check(actor.inventory.remove_at(mouth) == selected and list.item_count == 2, "take selected item only")
 		check(stage.interaction_target() == oil and list.is_selected(1), "taking a middle row selects its successor")
 		var moved = oil.item
@@ -195,13 +252,13 @@ func run() -> void:
 		check(list.visible and hud.door_prompt._detail.is_empty(), "no pocket charge without mana")
 		actor.mana = actor.POCKET_COST
 		await refresh()
-		check(hud.door_prompt._detail == "魔力 −%d" % actor.POCKET_COST, "selected drop shows pocket cost when funded")
+		check(hud.door_prompt._pocket and hud.door_prompt._detail == "−%d" % actor.POCKET_COST and "魔力" in hud.door_prompt.accessibility_description, "selected drop shows pocket cost when funded")
 		var limit: Rect2 = hud._prompt_bounds(true)
 		hud._place_pickup_list(Vector2(limit.end.x - hud.PickupMinWidth - 66, center.y))
 		check(limit.encloses(hud.door_prompt.get_rect()), "pocket cost and inspect lens fit beside the right edge")
 		stage.select_pickup(tool)
 		await refresh()
-		check(hud.door_prompt._detail.is_empty(), "other items clear the pocket preview")
+		check(not hud.door_prompt._pocket and hud.door_prompt._detail.is_empty(), "other items clear the pocket preview")
 		stage.select_pickup(spare)
 		await refresh()
 		tap(hud.door_prompt)

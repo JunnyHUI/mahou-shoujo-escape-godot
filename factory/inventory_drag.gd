@@ -57,10 +57,23 @@ func make_preview() -> Control:
 
 func _slot_at(point: Vector2) -> int:
 	var slot := INVALID
+	var left := INVALID
+	var right := INVALID
+	var gap := 6.0 if touch else 3.0
 	for i in slots.size():
-		if slots[i].is_visible_in_tree() and slots[i].get_global_rect().has_point(point):
+		if not slots[i].is_visible_in_tree(): continue
+		var rect := slots[i].get_global_rect()
+		if rect.has_point(point):
 			slot = i
 			break
+		# Split horizontal gutters between the neighboring slots. Do not reach
+		# vertically into the discard button or the other row.
+		if point.y >= rect.position.y and point.y < rect.end.y:
+			if point.x >= rect.end.x and point.x - rect.end.x <= gap * 2.0: left = i
+			if point.x < rect.position.x and rect.position.x - point.x <= gap * 2.0: right = i
+	if slot == INVALID and left >= 0 and right >= 0:
+		var midpoint := (slots[left].get_global_rect().end.x + slots[right].get_global_rect().position.x) * 0.5
+		slot = left if point.x < midpoint else right
 	# A raised touch preview can overlap the pockets while the finger is on
 	# the row below. Direct hits win except for thighs, which reject telekinesis.
 	if not touch or not source is int or source >= SLOTS.size(): return slot
@@ -85,8 +98,9 @@ func _align_preview(point: Vector2, slot: int) -> void:
 func _on_ground(point: Vector2) -> bool:
 	# This full-screen drag layer receives drops over the HUD as well as the map.
 	var hud = get_parent()
-	if panel.get_global_rect().has_point(point) or not hud._prompt_bounds().has_point(point): return false
-	for control: Control in [hud.door_prompt, hud.nudge_prompt, hud.pickup_list, hud.info_panel,
+	if not hud._prompt_bounds().has_point(point): return false
+	if panel.get_global_rect().has_point(point) and hud.console.bag.item_row.get_global_rect().grow(6).has_point(point): return false
+	for control: Control in [hud.console.poses, hud.door_prompt, hud.nudge_prompt, hud.pickup_list, hud.info_panel,
 			hud.get_node("MagicHUD").panel, hud.event_log.list, hud.factory.get("minimap"), hud.factory.get("mission"),
 			hud.factory.get("contents_panel")]:
 		if control and control.is_visible_in_tree() and control.get_global_rect().has_point(point):
@@ -143,12 +157,12 @@ func _magic_destination(at: Vector2) -> Variant:
 	if slot >= 0:
 		hover_rect = slots[slot].get_global_rect()
 		return slot
-	if hud.console.gear_surface.get_global_rect().has_point(screen):
+	if hud.console.gear_surface.is_visible_in_tree() and hud.console.gear_surface.get_global_rect().has_point(screen):
 		hover_rect = hud.console.gear_surface.get_global_rect()
 		return sheet.selected
-	if hud.console.anatomy.get_global_rect().has_point(screen):
-		for point: StringName in sheet.points:
-			var button: Button = sheet.points[point]
+	if hud.console.worn_grid.is_visible_in_tree() and hud.console.worn_grid.get_global_rect().has_point(screen):
+		for point: StringName in hud.console.worn_slots:
+			var button: Button = hud.console.quick_slots[point]
 			if button.is_visible_in_tree() and button.get_global_rect().has_point(screen):
 				hover_rect = button.get_global_rect()
 				return point
@@ -227,7 +241,7 @@ func _input(event: InputEvent) -> void:
 	# Godot may query the desktop cursor for drops even when a finger owns the drag.
 	if touch and event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		touch_at = get_global_transform().affine_inverse() * event.position
-	if visible and event.is_action_pressed("ui_cancel"):
+	if visible and (event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT)):
 		get_viewport().set_input_as_handled()
 		_cancel()
 

@@ -9,14 +9,15 @@ var arc_height: float
 var progress := 0.0
 var landed := false
 
-func launch(texture: Texture2D, start: Vector2, destination: Vector2, on_land: Callable) -> void:
+func launch(texture: Texture2D, start: Vector2, destination: Vector2, on_land: Callable, elapsed := 0.0) -> void:
 	z_index = 6
 	icon = texture
 	global_position = destination
 	travel = destination - start
 	arc_height = minf(14.0, travel.length() * 0.28)
 	var flight := create_tween()
-	flight.tween_method(_advance, 0.0, 1.0, FLIGHT)
+	_advance(elapsed)
+	flight.tween_method(_advance, elapsed, 1.0, FLIGHT * (1.0 - elapsed))
 	flight.tween_callback(on_land)
 	flight.tween_callback(_impact)
 	flight.tween_method(_advance, 0.0, 1.0, 0.41)

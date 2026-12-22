@@ -2,16 +2,18 @@ extends Button
 
 const Options := preload("res://factory/display_options.gd")
 const Style := preload("res://factory/interface_finish.gd")
-const ActorArt := preload("res://pixel_top/field_actor.png")
+const Marker := preload("res://player/marker.gd")
 signal changed(enabled: bool)
-var pixels := Options.pixel_enabled()
+const Labels := ["初版小人", "海绵布丁版", "重绘小人", "原版箭头"]
+
+func _next() -> int:
+	return (Options.marker_style + 1) % Labels.size()
 
 func _ready() -> void:
 	name = "MapMarker"
 	custom_minimum_size = Vector2(136,38)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	add_theme_font_size_override("font_size",18)
 	add_theme_stylebox_override("normal",Style.box(Color("#161d34"),Color("#444966"),5,4,5))
 	add_theme_stylebox_override("hover",Style.box(Style.Plate,Style.Highlight,5,4,5))
 	add_theme_stylebox_override("pressed",Style.box(Style.Inset,Style.Gold,5,4,5))
@@ -20,8 +22,9 @@ func _ready() -> void:
 	pressed.connect(_change)
 
 func _sync() -> void:
-	text = "像素人物" if pixels else "原版箭头"
-	tooltip_text = "切换为原版箭头" if pixels else "切换为像素人物"
+	text = Labels[Options.marker_style]
+	add_theme_font_size_override("font_size",16 if Options.marker_style == Options.MarkerStyle.PR4 else 18)
+	tooltip_text = "切换为" + Labels[_next()]
 	accessibility_name = "地图标记　" + text
 	queue_redraw()
 
@@ -29,15 +32,15 @@ func _get_tooltip(_at: Vector2) -> String:
 	return tooltip_text + "\n设置尚未保存" if Options.pixel_pending() else tooltip_text
 
 func _change() -> void:
-	pixels = not pixels
-	Options.store_option("map", "pixel_actor", pixels)
+	Options.store_option("map", "pixel_actor", Options.MARKER_VALUES[_next()])
 	_sync()
-	changed.emit(pixels)
+	changed.emit(Options.pixel_enabled())
 
 func _draw() -> void:
 	var center := Vector2(17,size.y * .5)
-	if pixels:
-		draw_texture_rect_region(ActorArt,Rect2(center - Vector2(16,20),Vector2(32,40)),Rect2(0,0,40,52))
+	if Options.pixel_enabled():
+		var icon_sheet := Marker.base_sheet(Options.marker_style, Marker.Actor.Posture.STANDING)
+		draw_texture_rect_region(icon_sheet,Rect2(center - Vector2(16,20),Vector2(32,40)),Rect2(Vector2.ZERO,Marker.CELL))
 	else:
 		draw_circle(center,8,Style.Paper,false,1.5,true)
 		draw_circle(center,3,Style.Paper,true,-1,true)

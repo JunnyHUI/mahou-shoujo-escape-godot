@@ -7,7 +7,7 @@ enum ExpressionStage { COOL, COMPOSED, SOFT, BREATHLESS, CLIMAX }
 const MAXIMUM := 100.0
 const DECAY_DELAY := 5.0
 const BASE_DECAY_PER_SECOND := 2.0
-const SLOWDOWN_PER_RESTRAINT := 0.25
+const SLOWDOWN_PER_RESTRAINT := 0.20
 var decay_paused := false
 var _decay_wait := 0.0
 var maximum := MAXIMUM

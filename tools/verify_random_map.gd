@@ -66,6 +66,19 @@ func check_geometry(plan: Dictionary) -> void:
 	check(visited.size()==2 and visited.has_all(["监控室","档案室"]),"only priority rooms on regular circuits")
 	digest.update(var_to_bytes([plan.floors,plan.walls,plan.doors,plan.cover,plan.circuits,plan.crevices]))
 
+func check_plates(floor_node):
+	var placed: Array[Rect2] = []
+	for door in floor_node.active_plan.doors:
+		var plate: Rect2 = floor_node.plate_bounds(door)
+		var title: String = floor_node.plate_title(door)
+		check(title == ("出口" if door[3]=="基地大门" else door[3]), "door name "+door[3])
+		var length := plate.size.y if door[2] else plate.size.x
+		check(length >= 6.0+4.5*title.length(), "readable plate "+title)
+		check(not placed.any(func(other):return plate.intersects(other)), "overlapping plate "+title)
+		placed.append(plate)
+		for corner in [plate.position,plate.end,Vector2(plate.end.x,plate.position.y),Vector2(plate.position.x,plate.end.y)]:
+			check(floor_node.walls.any(func(w):return w.has_point(corner)), "plate outside wall "+title)
+
 func check_corner_spring() -> void:
 	# A low cabinet and a parts tray seal the north-east corner of the assembly room.
 	current = 63
@@ -122,6 +135,7 @@ func run() -> void:
 		await physics_frame
 		var floor_node = stage.get_node("Floor")
 		var plan: Dictionary = floor_node.active_plan
+		check_plates(floor_node)
 		check(floor_node.location_at(stage.player.position)=="旧工具间","start")
 		check(stage.ducts.size()==8 and plan.ducts.size()==4,"pair count")
 		var seen := {}

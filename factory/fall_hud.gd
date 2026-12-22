@@ -1,5 +1,7 @@
 extends Control
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 const Playfield := preload("res://factory/playfield.gd")
 const WindowSkin := preload("res://factory/folded_page.gd")
 var window_skin := WindowSkin.new()
@@ -32,7 +34,6 @@ func _ready() -> void:
 	add_child(intro)
 	add_child(stick)
 	stick.changed.connect(_answer_touch)
-	intro.set_clip(preload("res://factory/art/qte/fall_motion.res"), preload("res://factory/art/qte/fall_atlas.webp"))
 	actor.balance.threshold_reached.connect(_start_intro)
 	actor.physical_reaction.connect(_on_reaction)
 	resized.connect(_fit_intro)
@@ -50,6 +51,9 @@ func _on_reaction(cue: Actor.PhysicalCue) -> void:
 		stick.clear()
 
 func _start_intro() -> void:
+	if not intro.mesh:
+		intro.set_clip(preload("res://factory/art/qte/fall_motion.res"), preload("res://factory/display_options.gd").fabric("res://factory/art/qte/fall_atlas.webp"))
+		_fit_intro()
 	result_left = 0.0
 	stick.clear()
 	elapsed = 0.0
@@ -110,7 +114,7 @@ func _input(event: InputEvent) -> void:
 		return
 	var key := 0
 	if event is InputEventKey and event.pressed and not event.echo:
-		key = event.physical_keycode if event.physical_keycode else event.keycode
+		key = Keys.fall_code(event)
 	elif event is InputEventJoypadButton and event.pressed:
 		key = DIRECTIONS.get(event.button_index, 0)
 	actor.answer_balance(key)
@@ -135,7 +139,7 @@ func _draw_risk() -> void:
 	var base := clampf(baseline / maximum, 0.0, 1.0)
 	var total := clampf((baseline + actor.balance.added) / maximum, 0.0, 1.0)
 	var tint := ALERT if total >= 0.9 else GOLD if total >= 0.75 else HIGHLIGHT
-	var dimensions := Vector2(210 if actor.dexterity >= 10 else 136, 22)
+	var dimensions := Vector2(210 if actor.build.points.y >= 10 else 136, 22)
 	var bounds := Playfield.rect(size).grow(-5)
 	var box := Rect2(transform.origin + Vector2(-dimensions.x * 0.5, gap), dimensions)
 	box.position.x = clampf(box.position.x, bounds.position.x, bounds.end.x - dimensions.x)
@@ -158,7 +162,7 @@ func _draw_risk() -> void:
 	for mark in [0.25, 0.5, 0.75]:
 		draw_rect(Rect2(track.position + Vector2(roundf(90 * mark), 0), Vector2(2, 8)), INK)
 	draw_rect(Rect2(at + Vector2(129, 4), Vector2(2, 14)), ALERT if total >= 0.9 else PAPER)
-	if actor.dexterity >= 10:
+	if actor.build.points.y >= 10:
 		var text := "%d / %d" % [roundi(total * maximum), roundi(maximum)]
 		draw_string(hud.ui_font, at + Vector2(136, 16), text, HORIZONTAL_ALIGNMENT_RIGHT, 68, 14, PAPER)
 
@@ -241,7 +245,9 @@ func _draw_direction(center: Vector2, code: int, tint: Color) -> void:
 		draw_line(center - dir * 11, center + dir * 10, tint, 3.5, true)
 		draw_polyline(PackedVector2Array([center + side, center + dir * 10, center - side]), tint, 3.5, true)
 	else:
-		draw_string(hud.ui_font, center + Vector2(-23, 9), OS.get_keycode_string(code), HORIZONTAL_ALIGNMENT_CENTER, 46, 25, tint)
+		var caption := Keys.fall_label(code)
+		var points := 25 if caption.length() < 3 else maxi(10, 60 / caption.length())
+		draw_string(hud.ui_font, center + Vector2(-23, points * .36), caption, HORIZONTAL_ALIGNMENT_CENTER, 46, points, tint)
 
 func _draw_check(center: Vector2, tint: Color) -> void:
 	draw_polyline(PackedVector2Array([center + Vector2(-10, 0), center + Vector2(-3, 7), center + Vector2(10, -7)]), tint, 3.5, true)

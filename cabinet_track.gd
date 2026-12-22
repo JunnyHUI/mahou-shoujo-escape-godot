@@ -101,6 +101,16 @@ func close_for_enemy(_actor:Actor)->bool:
 	return true
 
 func _draw()->void:
+	if passcode:
+		var rail := Rect2(-size.x*.44,size.y*.5-.65,size.x*.88,2.3)
+		draw_rect(rail,Color("#101d28"))
+		if not opened:
+			draw_rect(rail.grow(-.38),Color("#738e9e"))
+			draw_line(rail.position+Vector2(.4,.5),rail.position+Vector2(rail.size.x-.4,.5),Color("#bed3d6"),.3)
+		var latch := to_local(interaction_point())
+		draw_rect(Rect2(latch-Vector2(2.5,1.0),Vector2(5,2)),Color("#203344"))
+		draw_rect(Rect2(latch-Vector2(1.85,.55),Vector2(3.7,1.1)),Color("#76f6cb") if opened else Color("#ffc273"))
+		return
 	if visual_panel:
 		_draw_top_panel()
 		return

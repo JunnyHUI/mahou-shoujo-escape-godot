@@ -1,5 +1,7 @@
 extends Control
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 const Feet := preload("res://factory/raised_feet.gd")
 const Portrait := preload("res://factory/portrait_panel.gd")
 const BuildMode := preload("res://factory/build_mode.gd")
@@ -55,8 +57,10 @@ var reference_item
 var reference_slot := &"armbinder"
 var back: bool
 var points: Dictionary[StringName, Contact] = {}
-var world_copy := BackBufferCopy.new()
-var monitor := ColorRect.new()
+const Monitor := preload("res://factory/trial_monitor.gd")
+var monitor := Monitor.new()
+var world_copy: BackBufferCopy:
+	get: return monitor.world_copy
 var _area: Rect2
 var _reveal: Rect2
 var _exit: Rect2
@@ -112,10 +116,7 @@ func begin(player, source) -> bool:
 	hud.hook_trial = self
 	hud.set_restraint_controls(true)
 	hud.door_prompt.hide()
-	# Copy the world once, before any HUD drawing. The inset uses the same camera and sight mask.
-	world_copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
-	hud.get_parent().add_child(world_copy)
-	hud.get_parent().move_child(world_copy, 0)
+	monitor.watch(hud)
 	hud.add_child(self)
 	hud.move_child(self, hud.event_log.get_index())
 	_feed_index = hud.action_feed.get_index()
@@ -228,14 +229,6 @@ func _ready() -> void:
 	_sync_conditions()
 	for pos in [142, 264, 610, 732]:
 		_controls.append(Rect2(pos, 542, 110, 62))
-	monitor.mouse_filter = MOUSE_FILTER_IGNORE
-	monitor.material = ShaderMaterial.new()
-	monitor.material.shader = preload("res://factory/hook_monitor.gdshader")
-	var rim := Control.new()
-	rim.mouse_filter = MOUSE_FILTER_IGNORE
-	add_child(rim)
-	rim.draw.connect(_draw_rim.bind(rim))
-	monitor.item_rect_changed.connect(rim.queue_redraw)
 	add_child(monitor)
 	hud.resized.connect(_layout)
 	hud.console.map_header.resized.connect(_layout)
@@ -265,48 +258,16 @@ func _layout() -> void:
 			contact.aim.y += pin.y - old_y
 	_exit = Rect2(_area.end.x - 74, _area.position.y, 74, 68)
 	_reveal = Rect2(_exit.position + Vector2(-250, 10), Vector2(150,48))
-	var world_rect := Rect2(position, Vector2(size.x, dock.position.y - position.y))
-	var source: Vector2 = world_rect.position / hud.size
-	var span: Vector2 = world_rect.size / hud.size
-	monitor.material.set_shader_parameter(&"region", Vector4(source.x, source.y, span.x, span.y))
 	monitor.position = (Vector2(16, 85) * zoom).round()
-	monitor.size = (world_rect.size * minf(192.0 * zoom / world_rect.size.x, 142.0 * zoom / world_rect.size.y)).round()
+	monitor.fit(hud, Vector2(192,142) * zoom)
 	field.queue_redraw()
 	marks.queue_redraw()
-
-func _draw_rim(rim: Control) -> void:
-	var frame := monitor.get_rect()
-	rim.draw_rect(frame.grow(4), INK)
-	rim.draw_rect(frame.grow(2), EDGE, false, 1)
-	for corner in [frame.position-Vector2(3,3), frame.end+Vector2(3,3)]:
-		var d := 1 if corner.x < frame.position.x else -1
-		rim.draw_line(corner, corner+Vector2(14*d,0), MINT, 2)
-		rim.draw_line(corner, corner+Vector2(0,14*d), MINT, 2)
 
 func _label(canvas: Control, at: Vector2, text: String, width: float, px: int, color: Color = PAPER, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	canvas.draw_string(FontFace, at, text, align, width, px, color)
 
 func _draw_field() -> void:
-	var top := _area.position.y + 68.0
-	var left := _area.position.x
-	var width := _area.size.x
-	field.draw_rect(_area, INK)
-	var count := maxi(5, roundi(width / 212.0))
-	var panel_w := width / count
-	for i in count:
-		var panel := Rect2(left + i * panel_w + 1, top, panel_w - 2, 525 - top)
-		field.draw_rect(panel, Color("#25334a") if i % 2 == 0 else Color("#223046"))
-		field.draw_rect(panel.grow(-6), Color("#34445c"), false, 1)
-		for y in [top+14,511]:
-			for edge in [panel.position.x+13, panel.end.x-13]:
-				field.draw_circle(Vector2(edge,y), 3, INK)
-				field.draw_line(Vector2(edge-2,y), Vector2(edge+2,y), EDGE)
-	field.draw_rect(Rect2(left, 399, width, 16), Color("#38606b"))
-	field.draw_rect(Rect2(left, 419, width, 2), Color("#38606b"))
-	for i in ceili(width / 40.0):
-		var tick := 14 if i % 5 == 0 else 6
-		var at := Vector2(left+i*40, top)
-		field.draw_line(at, at+Vector2.DOWN*tick, EDGE, 2)
+	Monitor.draw_bay(field, _area, _area.position.y + 68.0, 525.0)
 
 static func hook_in_front(back: bool) -> bool:
 	return not back or (BuildMode.allows_tools() and reveal_hook)
@@ -332,16 +293,13 @@ func _draw_hook() -> void:
 
 func _draw_marks() -> void:
 	var origin := _area.position
-	marks.draw_rect(Rect2(origin, Vector2(_area.size.x,68)), Color("#182538"))
-	marks.draw_rect(Rect2(origin.x,525,_area.size.x,95), Color("#141e2f"))
-	marks.draw_line(Vector2(origin.x,525), Vector2(_area.end.x,525), EDGE)
 	marks.draw_rect(Rect2(origin+Vector2(16,22),Vector2(3,24)), GOLD)
 	_label(marks, origin+Vector2(31,43), ("后颈拉链" if back else "前颈拉链") if reference_slot in Hook.Binding.SUIT_ZIPS else "使用挂钩", 218, 24, GOLD)
 	var touch: bool = hud.input_device.using_touch
 	if BuildMode.allows_tools() and back:
 		marks.draw_rect(_reveal, Color("#20494b") if reveal_hook else Color("#242e4a"))
 		marks.draw_rect(_reveal, MINT if reveal_hook else EDGE, false, 1)
-		var caption := ("✓  " if reveal_hook else "") + "显示挂钩" + ("" if touch else "  V")
+		var caption := ("✓  " if reveal_hook else "") + "显示挂钩" + ("" if touch else "  " + Keys.label(&"reveal"))
 		_label(marks, _reveal.position+Vector2(0,31), caption, _reveal.size.x, 18, MINT if reveal_hook else PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 	_label(marks, _exit.position+Vector2(-78,41), "足部" if feet else ("背面" if back else "正面"), 74, 18, Color("#b6bfdc"))
 	var center := _exit.get_center()
@@ -363,9 +321,9 @@ func _draw_marks() -> void:
 			for i in 4:
 				var angle := i * PI / 2.0
 				marks.draw_arc(at, r, angle, angle + PI/3.0, 8, Color("#bbc3d4"), 1.3, true)
-	var labels := ["A  ←","D  →","W  ↑","S  ↓"]
-	if touch:
-		labels = ["←","→","↑","↓"]
+	var labels := ["←","→","↑","↓"]
+	if not touch:
+		for i in labels.size(): labels[i] = Keys.label(Keys.Movement[i]) + "  " + labels[i]
 	for i in _controls.size():
 		var r := _controls[i]
 		var held := _down(i)
@@ -394,7 +352,7 @@ func _stick_direction() -> Vector2:
 	return Input.get_vector("move_west","move_east","move_north","move_south")
 
 func _raw_down(i: int) -> bool:
-	return _held.values().has(i) or Input.is_physical_key_pressed([KEY_A,KEY_D,KEY_W,KEY_S][i]) or Input.is_physical_key_pressed([KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN][i])
+	return _held.values().has(i) or Input.is_action_pressed(Keys.Movement[i])
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -446,9 +404,9 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and not event.pressed:
 		_refresh_releases()
 	elif event is InputEventKey and event.pressed:
-		if not event.echo and event.keycode == KEY_V: _toggle_reveal()
-		if event.keycode == KEY_F1: lift = 0.0
-		if event.keycode == KEY_F4: lift = -1.0
+		if not event.echo and Keys.matches(event, &"reveal"): _toggle_reveal()
+		if Keys.matches(event, &"posture_stand"): lift = 0.0
+		if Keys.matches(event, &"posture_crouch"): lift = -1.0
 
 func _process(delta: float) -> void:
 	if finished: return
@@ -508,7 +466,7 @@ func advance(dt: float, direction: float, vertical: float) -> void:
 	actor.restraint_moving = hop > 0.0 or start != Vector2(x,lift)
 	if not _hopping and x != start.x and (scooting or lift < 0.0):
 		var drain: float = movement.drain if scooting else actor.POSTURE_MOVEMENT[actor.Posture.CROUCHING].drain * -lift
-		actor.spend_stamina(drain * absf(x - start.x) / pace)
+		actor.spend_stamina(drain * absf(x - start.x) / pace, true)
 		if finished: return
 	_pose(dt)
 	for slot: StringName in points:
@@ -545,6 +503,9 @@ func _pose(dt: float) -> void:
 	elif not reference.zipper:
 		# Allow both shoulders to cross the pin within the same vertical travel.
 		rest_y = pin.y - (0.0 if hook.mount_height == Hook.Height.HIGH else 36.0)
+	elif hook.mount_height == Hook.Height.HIGH and reference.enabled:
+		# Extend only the upward stroke so shoulders stay aligned at rest.
+		rest_y -= maxf(lift, 0.0) * LIFT_RANGE
 	elif reference_item.is_sleeve and hook.mount_height == Hook.Height.LOW and not reference.enabled:
 		rest_y += LIFT_RANGE
 	var center := Feet.center * feet.scale if feet else Vector2(265.0, reference.anchor.y)
@@ -571,8 +532,7 @@ func _close() -> void:
 	_held.clear()
 	hide()
 	set_process_input(false)
-	world_copy.hide()
-	world_copy.queue_free()
+	monitor.stop()
 	hud.event_log.play_inset = 0.0
 	hud.action_feed.play_corner = Vector2.ZERO
 	hud.move_child(hud.action_feed, _feed_index)

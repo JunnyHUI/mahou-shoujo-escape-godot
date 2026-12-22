@@ -1,6 +1,7 @@
 extends Control
 
 const Pleasure := preload("res://player/pleasure.gd")
+const Vital := preload("res://factory/vital_meter.gd")
 var state: Pleasure
 var font_size: int
 
@@ -17,8 +18,9 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size), Color("#172237f5"))
 	var baseline := (size.y + font_size*0.62) * 0.5
 	var font := get_theme_default_font()
-	draw_string(font,Vector2(9,baseline),"快感",HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,ink)
-	var bar := Rect2(18+2*font_size, size.y*0.5-4, size.x-34-4.6*font_size, 8)
+	var width := font_size * 1.5
+	Vital.symbol(self,2,Vector2(9+width*.5,size.y*.5),width,Color("#ffacc1"))
+	var bar := Rect2(18+width, size.y*0.5-4, size.x-34-width-2.6*font_size, 8)
 	draw_rect(bar,Color("#424055"))
 	var ratio := state.value / state.maximum
 	draw_rect(Rect2(bar.position,Vector2(bar.size.x*ratio,8)),Color("#ff9ba9") if ratio>0.5 else Color("#d69cbf"))

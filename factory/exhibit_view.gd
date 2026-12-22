@@ -1,5 +1,6 @@
 extends Control
 
+const Options := preload("res://factory/display_options.gd")
 const Backdrop := preload("res://factory/studio_backdrop.gdshader")
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
@@ -141,6 +142,10 @@ func show_model(asset: PackedScene, front := false, pixel := false, equipment :=
 	if thumbnail:
 		yaw = -0.4
 		pitch = 0.46
+	elif asset == Armbinder:
+		# Keep the chest link centered over the sleeve until the player rotates it.
+		yaw = -0.08
+		pitch = 0.10
 	elif pixel and model and model.has_meta(&"inspection_angles"):
 		var angles: Vector2 = model.get_meta(&"inspection_angles")
 		yaw = angles.x
@@ -173,7 +178,15 @@ func _show_gag_core(extended: bool) -> void:
 	_render()
 
 func show_equipment(asset: Resource, kind: Binding.Kind, level: int, dildo_gag := false) -> void:
+	if asset is SpriteFrames and kind in [Binding.Kind.MOUTH_PLUG, Binding.Kind.PLUG_CORE]:
+		var frame: AtlasTexture = asset.get_frame_texture(&"plug", int(kind == Binding.Kind.MOUTH_PLUG and not dildo_gag))
+		var preview := AtlasTexture.new()
+		preview.atlas = frame.atlas
+		preview.region = frame.region
+		asset = preview
 	if asset is Texture2D:
+		if kind == Binding.Kind.LATEX_SUIT:
+			asset = Options.fabric(asset.resource_path)
 		if texture.texture != asset:
 			show_model(null)
 			_set_preview(asset)

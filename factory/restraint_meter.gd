@@ -1,4 +1,4 @@
-extends VBoxContainer
+extends BoxContainer
 
 const Binding := preload("res://player/restraint.gd")
 const StageColors := [Color("#d48e83"), Color("#e5b576"), Color("#83bdca"), Color("#a4cf9b")]
@@ -18,15 +18,24 @@ var oil_count := 0
 func _init(way: Binding.Method, in_qte := false) -> void:
 	method = way
 	show_in_qte = in_qte
+	vertical = in_qte
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_theme_constant_override("separation", 3)
 	var heading := HBoxContainer.new()
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(heading)
-	caption.text = "拘束具耐久" if way == Binding.Method.STRUGGLE else "挣脱进度"
+	caption.text = "耐久" if way == Binding.Method.STRUGGLE else "滑脱进度"
 	caption.add_theme_font_size_override("font_size", 20 if in_qte else 14)
 	heading.add_child(caption)
+	caption.visible = in_qte
+	if not in_qte:
+		var symbol := Control.new()
+		symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		symbol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		symbol.custom_minimum_size = Vector2(23,20)
+		symbol.draw.connect(_symbol.bind(symbol))
+		heading.add_child(symbol)
 	drops.custom_minimum_size = Vector2(30, 14)
 	drops.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	drops.draw.connect(_draw_drops)
@@ -36,10 +45,16 @@ func _init(way: Binding.Method, in_qte := false) -> void:
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details.clip_text = true
-	heading.add_child(details)
-	rail.custom_minimum_size.y = 14
+	rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rail.custom_minimum_size.y = 14 if in_qte else 33
 	rail.draw.connect(_draw_rail)
 	add_child(rail)
+	if in_qte:
+		heading.add_child(details)
+	else:
+		rail.add_child(details)
+		details.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		details.visibility_changed.connect(rail.queue_redraw)
 	for control: Control in [caption, details, drops, rail]:
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	details.hide()
@@ -48,6 +63,17 @@ func _init(way: Binding.Method, in_qte := false) -> void:
 	focus_entered.connect(_update_details)
 	focus_exited.connect(_update_details)
 	visibility_changed.connect(_update_details)
+
+func _symbol(icon: Control) -> void:
+	var ink := Color("#c8d2e7")
+	if method == Binding.Method.STRUGGLE:
+		var outline := PackedVector2Array([Vector2(3,4),Vector2(11,1),Vector2(19,4),Vector2(18,12),Vector2(15,16),Vector2(11,19),Vector2(7,16),Vector2(4,12),Vector2(3,4)])
+		icon.draw_polyline(outline,ink,1.8,true)
+		icon.draw_line(Vector2(11,5),Vector2(11,14),ink,2,true)
+	else:
+		icon.draw_polyline(PackedVector2Array([Vector2(12,3),Vector2(3,3),Vector2(3,17),Vector2(12,17)]),ink,1.8,true)
+		icon.draw_line(Vector2(7,10),Vector2(21,10),ink,1.8,true)
+		icon.draw_polyline(PackedVector2Array([Vector2(16,5),Vector2(21,10),Vector2(16,15)]),ink,1.8,true)
 
 func display(binding: Binding, removed := false) -> void:
 	var initial := binding.initial_for(method)
@@ -77,7 +103,7 @@ func display(binding: Binding, removed := false) -> void:
 			details.text += "　上限 %s" % format_amount(capacity)
 		elif capacity > initial:
 			details.text = "%s　%s/%s　初始 %s" % [Binding.STATE_NAMES[stage], format_amount(remaining), format_amount(capacity), format_amount(initial)]
-		tooltip_text = details.text
+		tooltip_text = caption.text + "　" + details.text
 	if method == Binding.Method.SLIP and binding.slip_floor_ratio() > 0.0:
 		tooltip_text += "　单手套滑脱耐久 %s%% · 受加固带限制，最低 %s%%" % [format_amount(binding.state_ratio(method) * 100), format_amount(binding.slip_floor_ratio() * 100)]
 	accessibility_name = caption.text
@@ -97,7 +123,7 @@ func _draw_rail() -> void:
 	var width := roundi(rail.size.x)
 	if width <= 0:
 		return
-	var top := 2.0
+	var top := 2.0 if show_in_qte else (20.0 if details.visible else 12.0)
 	var height := 9.0
 	var bottom := top + height
 	var cap := clampi(roundi(width * capacity_fraction), 0, width)

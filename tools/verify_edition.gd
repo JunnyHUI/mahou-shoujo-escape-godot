@@ -201,6 +201,17 @@ func _check_rope_tools(whitebox: bool, menu) -> void:
 	var point := &"shoulder_left"
 	check(body.equip_upper_rope(0, 0, 3), "upper rope fixture")
 	var options = body.sample_kinds(&"vagina_outer", true)
+	var sample = body.Binding.Kind.CHASTITY_BELT
+	check((sample in options) == whitebox and (sample in body.sample_kinds(&"anus")) == whitebox,
+			"chastity: sample access follows edition")
+	body.set_sample_worn(&"vagina_outer", true, sample)
+	check(body.is_worn(&"anus") == whitebox, "chastity: manual fitting follows edition")
+	if whitebox: body.take_off(&"anus")
+	body.primary_family = body.Binding.Family.LEATHER
+	body.equip_binding(&"vagina_outer", sample)
+	check(not body.is_worn(&"vagina_outer") and not body.allows_kind(sample) and
+			body.default_kind(&"vagina_outer") == body.Binding.Kind.CROTCH_BELT, "chastity: never automatic gear")
+	body.primary_family = body.Binding.Family.ROPE
 	check(body.Binding.Kind.CROTCH_ROPE in options and (body.Binding.Kind.CROTCH_BELT in options) == whitebox,
 			"rope runs offer the rope in both editions and cross-material samples only in whitebox")
 	check((body.Binding.Kind.ROPE in body.sample_kinds(&"wrist", true)) == whitebox, "full sample list follows edition")
@@ -231,6 +242,13 @@ func verify() -> void:
 	check(OS.get_user_data_dir().ends_with(" · " + expected), "save directory")
 	check(ResourceLoader.exists(slots.DEBUG_MAP) == whitebox, "debug scene inclusion")
 	check(ResourceLoader.exists("res://pixel_top/debug_post.gd") == whitebox, "practice post script inclusion")
+	var language = load("res://factory/game_language.gd")
+	language.apply("en")
+	check(tr("开始白给") == "Start" and tr("读档") == "Load" and tr("魔力") == "Mana", "packaged English tables")
+	language.apply("ja")
+	check(tr("读档") == "ロード" and tr("魔力") == "マナ", "packaged Japanese tables")
+	language.apply("zh_CN")
+	check(tr("读档") == "读档", "packaged Chinese fallback")
 	var title = load("res://factory/title_screen.tscn").instantiate()
 	root.add_child(title)
 	current_scene = title
@@ -274,11 +292,18 @@ func verify() -> void:
 		stage.player.body.set_sample_fit(&"wrist", 27)
 		if old_fit >= 0: check(stage.player.body.binding_at(&"wrist").durability == old_fit, "release rejects fit edits")
 	check((menu.open_console != null) == whitebox and (menu.console != null) == whitebox, "pause tools")
+	check(ResourceLoader.exists("res://factory/mouth_plug_preview.gd") == whitebox, "mouth plug preview follows edition")
+	for asset in ["factory/art/portrait_mouth_plug.tres", "factory/art/portrait_mouth_plug.png"]:
+		check(ResourceLoader.exists("res://" + asset), "mouth plug runtime art: " + asset)
 	_check_rope_tools(whitebox, menu)
+	for suffix in ["png", "tres"]:
+		check(ResourceLoader.exists("res://factory/art/portrait_chastity_belt." + suffix) == whitebox,
+				"chastity: sample art follows edition")
 	check(menu.egg_buttons.size() == (5 if whitebox else 0) and (menu.egg_count != null) == whitebox, "egg console controls follow edition")
 	if whitebox:
 		menu.open_console.pressed.emit()
 		check(menu.console.is_visible_in_tree() and menu.practice.is_visible_in_tree(), "equipment console")
+		check(menu.console.find_child("MouthPlugZoom", true, false) != null, "whitebox mouth plug comparison")
 		menu.back.pressed.emit()
 	menu.resume.pressed.emit()
 	sheet._open()

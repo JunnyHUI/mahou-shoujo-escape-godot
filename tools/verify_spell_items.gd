@@ -85,7 +85,8 @@ func sense():
 	var paid = p.mana
 	check(p.cast_spell(p.PERCEPTION) == p.Spell.Result.INTERRUPTED and p.mana == paid, "scan cooldown keeps mana")
 	q.magic_hud._process(0)
-	check(q.magic_hud.buttons[p.PERCEPTION].disabled and "冷却" in q.magic_hud.readouts[p.PERCEPTION].clock.text, "cooldown HUD")
+	var timer = q.magic_hud.readouts[p.PERCEPTION]
+	check(q.magic_hud.buttons[p.PERCEPTION].disabled and timer.last_clock.y == timer.Phase.COOLDOWN and timer.clock.visible and timer.clock.text == "%ds" % ceili(p.cooldown_left(p.PERCEPTION)), "cooldown HUD")
 	check(guard.sensed_cargo == 1 and "万能钥匙" in stage.describe_fixture(guard,false)[1],"perception reveals carried master")
 	check(q.show_detail(q.indices.get(guard,-1)),"select guard")
 	var marks = q.magic_hud.fixture_marks

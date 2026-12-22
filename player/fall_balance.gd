@@ -6,6 +6,7 @@ signal threshold_reached
 const WINDOW := 3.5
 const REST_DELAY := 5.0
 const BASE_GAIN := 7.2
+const LEG_GAIN_FACTORS := [1.0, 0.9, 0.9, 1.0]
 const ARM_FACTORS := [0.8, 1.15, 1.45, 1.8]
 const LOAD_KNEE := 2.1
 const LOAD_HEADROOM := 1.2
@@ -34,21 +35,25 @@ static func limit(pleasure_limit: float, dex: int, independent := false) -> floa
 		return 200.0
 	return pleasure_limit * 2.0 * (1.0 + 0.10 * (dex - 5))
 
-static func multiplier(arm: int, leg: int, sources: int, forefoot: int, blindfold: float, dex: int) -> float:
-	var load_factor: float = ARM_FACTORS[arm] * (1.0 + 0.16 * leg + 0.12 * sources) * (1.0 + 0.35 * forefoot) * blindfold
+static func raw_load(arm: int, leg: int, sources: int, forefoot: int, blindfold: float) -> float:
+	return ARM_FACTORS[arm] * (1.0 + 0.16 * leg + 0.12 * sources) * (1.0 + 0.35 * forefoot) * blindfold
+
+static func multiplier(load_factor: float, dex: int) -> float:
 	# Keep the starting load intact. Only stacked equipment has diminishing returns.
 	var excess := load_factor - LOAD_KNEE
 	if excess > 0.0:
 		load_factor = LOAD_KNEE + excess / (1.0 + excess / LOAD_HEADROOM)
 	return load_factor * pow(0.87, dex - 5)
 
-func accumulate(pleasure: float, maximum: float, factor: float, base_gain: float) -> bool:
+func accumulate(pleasure: float, maximum: float, raw: float, base_gain: float, leg := 0, dex := 5) -> bool:
 	idle = 0.0
-	added += base_gain * factor
+	# Apply the leg adjustment before saturation so adding a restraint never reduces the gain.
+	added += base_gain * multiplier(raw * LEG_GAIN_FACTORS[leg], dex)
 	if pleasure + added < maximum:
 		return false
 	cursor = 0
-	var base_keys := maxi(MIN_KEYS, ceili(1.7 * factor))
+	# The balance sequence still uses the unadjusted load.
+	var base_keys := maxi(MIN_KEYS, ceili(1.7 * multiplier(raw, dex)))
 	sequence.resize(base_keys + extra_letters)
 	for i in sequence.size():
 		sequence[i] = KEYS[rng.randi_range(0, KEYS.size() - 1)]

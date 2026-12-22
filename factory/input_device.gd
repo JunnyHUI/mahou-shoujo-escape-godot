@@ -1,8 +1,12 @@
 extends Node
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 signal changed
 var using_gamepad := false
 var using_touch := OS.has_feature("mobile")
+var show_action_names: bool:
+	get: return OS.has_feature("mobile") or using_touch
 
 # Keep menu confirmation local to the focused control; A also moves items in the field.
 static func bind_menu_accept(button: BaseButton) -> void:
@@ -25,9 +29,13 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		navigate_back(get_viewport())
 
+func _ready() -> void:
+	get_node("/root/KeyboardBindings").changed.connect(changed.emit)
+
 func interaction_key(alternate := false) -> String:
 	if using_touch: return ""
-	return ("B" if using_gamepad else "F") if alternate else ("X" if using_gamepad else "E")
+	if using_gamepad: return "B" if alternate else "X"
+	return Keys.label(&"mouth_nudge" if alternate else &"interact")
 
 func interaction_hint(action: String, hold := false, alternate := false) -> String:
 	var key := interaction_key(alternate)
@@ -47,6 +55,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed or event is InputEventMouseButton and event.pressed:
 		pad = false
 	elif event is InputEventMouseMotion and not event.relative.is_zero_approx():
+		touch = false
 		pad = false
 	if pad or (event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION) or event is InputEventKey:
 		touch = false

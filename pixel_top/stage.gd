@@ -18,20 +18,21 @@ func _ready()->void:
 	for prop in get_children():
 		if prop is Fixture:
 			prop.overhead=true
+			prop.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 			if prop.searchable:
-				prop.picture=load("res://pixel_top/storage/"+prop.kind+".png")
 				prop.frame=prop.footprint
+				if prop.passcode:continue
+				prop.picture=load("res://pixel_top/storage/"+prop.kind+".png")
 				var leaf=prop.door
 				if leaf is HingedDoor:
 					leaf.visual_panel=preload("res://pixel_top/storage/vault-leaf.png") if prop.kind=="safe" else preload("res://pixel_top/storage/tall-leaf.png")
 					leaf.visual_handle=preload("res://pixel_top/storage/wheel.png") if prop.kind=="safe" else preload("res://pixel_top/storage/bar.png")
 				else:
-					leaf.visual_panel=load("res://pixel_top/storage/"+{"locker-low":"slider","crate":"shutter","safe":"shutter","toolbox":"drawer"}[prop.kind]+".png")
+					leaf.visual_panel=load("res://pixel_top/storage/"+{"locker-low":"slider","crate":"shutter","toolbox":"drawer"}[prop.kind]+".png")
 					leaf.visual_handle=preload("res://pixel_top/storage/bar.png")
 				leaf.queue_redraw()
 			else:
 				prop.picture=load("res://pixel_top/"+prop.kind+".png")
-			prop.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	preload("res://pixel_top/door_art.gd").apply($Doors)
 	# Covers are drawn by the floor. Their inspection targets are flush and walkable.
 	for site in $Floor.service_sites():
@@ -87,7 +88,7 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	if subject is Node and subject.get_parent() is Fixture:subject=subject.get_parent()
 	var kind:String
 	if subject is Fixture:
-		kind=subject.kind
+		kind="electronic-safe" if subject.passcode else subject.kind
 		if subject.searchable and subject.door.opened:kind+="-open"
 	elif subject is SceneFurnishing:kind=subject.kind
 	elif subject is Patrol:
@@ -106,7 +107,7 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	if pixel_info.size()==3:pixel_info.append("")
 	if subject is WallCrevice:
 		pixel_info[2] = preload("res://pixel_top/crevice.svg")
-	var extension := ".tscn" if kind in ["crevice","mop-cart","monitor-console"] else ".glb"
+	var extension := ".tscn" if kind in ["crevice","mop-cart","monitor-console","electronic-safe","electronic-safe-open"] else ".glb"
 	pixel_info.append("res://pixel_top/models/"+kind+extension)
 	if info.back() is Dictionary:pixel_info.append(info.back())
 	return pixel_info

@@ -1,12 +1,14 @@
 extends ColorRect
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 signal closed
 const Style := preload("res://factory/interface_finish.gd")
 const Struggle := preload("res://player/balance_struggle.gd")
 var heading := Style.label("", 29, Style.Paper, true)
 var instructions := Style.label("", 20, Style.Paper)
 var details := Style.label("", 16, Style.Quiet)
-var controls := Style.label("键盘 A / D　·　鼠标左 / 右键　·　手柄 LT / RT", 16, Style.Highlight)
+var controls := Style.label("", 16, Style.Highlight)
 var back := Button.new()
 
 func _ready() -> void:
@@ -51,6 +53,7 @@ func present(slip: bool, touch := false, full_round_only := false) -> void:
 		instructions.text = "按住亮起的一侧，把滑块拉进绿区，等短条填满。最后一段同时按住两侧。"
 		var damage := "绳索紧勒时，完成整轮才扣耐久。" if full_round_only else "每完成一段，拘束具扣一次耐久。"
 		details.text = damage + "紧勒缩窄绿区，灵巧加宽边缘。拉到底后继续按住，绿区会靠近滑块。同组拘束具合计满 %d 级后，绿区固定。" % Struggle.ZONE_STOP_LEVEL
+	controls.text = "键盘 %s / %s　·　鼠标左 / 右键　·　手柄 LT / RT" % [Keys.label(&"move_west"),Keys.label(&"move_east")]
 	controls.visible = not touch
 	if touch:
 		instructions.text = "按住亮起的一侧，或向亮起的方向滑动。" + ("让指针停在绿区，等圆环填满。" if slip else "把滑块拉进绿区，等短条填满。最后一段用双指按住两侧。")

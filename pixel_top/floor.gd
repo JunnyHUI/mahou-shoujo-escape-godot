@@ -10,6 +10,7 @@ var wall_connections: Dictionary[Vector2i,int] = {}
 
 const SERVICE_SIZE := Vector2(27,16)
 const Service:=preload("res://pixel_top/service.png")
+const PlateFont := preload("res://factory/art/fonts/body.otf")
 const Stencil:=preload("res://pixel_top/stencil.png")
 
 func _ready()->void:
@@ -153,6 +154,52 @@ func _draw_details(canvas:Node2D)->void:
 		canvas.draw_line(tick,tick+Vector2(3,0),Color("#a7a081"),.65)
 	var at:=local_world("旧工具间",132,361)
 	canvas.draw_texture_rect(Stencil,Rect2(at,Vector2(42,14)),false,Color(1,1,1,.82))
+
+	for door in active_plan.doors:
+		_draw_room_plate(canvas,door)
+
+func plate_title(door:Array)->String:
+	return "出口" if door[3] in ["基地大门","东侧大门"] else door[3]
+
+# The wall can turn immediately outside one jamb. Choose the longer straight run.
+func plate_bounds(door:Array)->Rect2:
+	var center := world(door[0],door[1])
+	var axis := Vector2.DOWN if door[2] else Vector2.RIGHT
+	var along := 1 if door[2] else 0
+	var run := 0.0
+	var inset := (CELL-WALL)*.5 + 2.5
+	for wall in walls:
+		for side in [1,-1]:
+			if wall.has_point(center + axis * ((CELL*.5 + WALL) * side)):
+				var edge := wall.end if side > 0 else wall.position
+				var span := edge[along] - center[along]
+				if absf(span) > absf(run):run = span
+	var length := minf(7.0 + 5.75 * plate_title(door).length(),absf(run)-inset-1.0)
+	var size := Vector2(9.5,length) if door[2] else Vector2(length,9.5)
+	return Rect2(center + axis * signf(run) * (inset + length*.5) - size*.5,size)
+
+func _draw_room_plate(canvas:Node2D,door:Array)->void:
+	var plate := plate_bounds(door)
+	var title := plate_title(door)
+	var axis := Vector2.DOWN if door[2] else Vector2.RIGHT
+	var step := (plate.size.dot(axis) - 6.0) * 4.0 / title.length()
+	var font_size := mini(20,floori(step))
+	var frame := Rect2(-plate.size*2,plate.size*4)
+	canvas.draw_set_transform(plate.get_center(),0,Vector2.ONE*.25)
+	canvas.draw_rect(Rect2(frame.position+Vector2(1,2),frame.size),Color("#384d51"))
+	canvas.draw_rect(frame,Color("#152835"))
+	canvas.draw_rect(frame.grow(-1),Color("#aac1bd"))
+	canvas.draw_rect(frame.grow(-3),Color("#243946"))
+	canvas.draw_rect(frame.grow(-5),Color("#192c38"))
+	for side in [-1,1]:
+		var stud:Vector2 = axis * (side * (frame.size.dot(axis)*.5-7))
+		canvas.draw_rect(Rect2(stud-Vector2(2,2),Vector2(4,5)),Color("#0b1722"))
+		canvas.draw_rect(Rect2(stud-Vector2(1,1),Vector2(3,3)),Color("#f1c67c"))
+	var baseline := (PlateFont.get_ascent(font_size)-PlateFont.get_descent(font_size))*.5
+	for i in title.length():
+		var center := axis * ((i-(title.length()-1)*.5)*step)
+		canvas.draw_string(PlateFont,(center+Vector2(-font_size*.5,baseline)).round(),title[i],HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,Color("#ebfaff"))
+	canvas.draw_set_transform(Vector2.ZERO)
 
 func _draw_wall_connections(canvas:Node2D)->void:
 	for point:Vector2i in wall_connections:

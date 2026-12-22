@@ -144,7 +144,7 @@ func _enemy_pool() -> void:
 			for i in 48:
 				if not rules.add_random(body,rng,drone,not drone): break
 			check(body.egg_slots().size() == row[4],"enemy egg cap %d / %s" % [rules.value,drone])
-			check(body.nipple_rings == (rules.value >= 20) and (body.motor != null) == (rules.value >= 40),
+			check(body.nipple_rings == (rules.value >= 20) and (body.motor != null or body.bell_ring() != null) == (rules.value >= 40),
 					"enemy ring threshold %d / %s" % [rules.value,drone])
 			if body.nipple_rings: check(body.binding_at(&"nipples").level == row[2],"enemy ring level")
 			for slot in body.egg_slots():
@@ -188,17 +188,26 @@ func _enemy_actions() -> void:
 	rules.value = 40
 	for i in 48:
 		if not rules.add_random(body,encounter.rng,false,true): break
+	check((body.motor != null or body.bell_ring() != null) and body.binding_at(&"nipples_outer") == wrap,"random upgrade keeps outer layer")
+	# The remaining checks require a battery even if the random draw selected bells.
+	if body.bell_ring():
+		body._remove_binding(&"nipples")
+		rules._equip_ring(body)
 	check(body.motor != null and body.binding_at(&"nipples_outer") == wrap,"upgrade keeps outer layer")
 	if not body.motor: return
 	var motor := body.motor
 	motor.charge = 12.0
 	body._remove_binding(Eggs[1])
+	var remaining_egg := body.binding_at(Eggs[0]).motor
+	remaining_egg.charge = 0.0
 	encounter._remember_loadout()
 	body._remove_binding(&"above_knee")
 	encounter._inspection_result()
 	check(rules.value == 43 and body.is_worn(&"above_knee") and body.egg_slots().size() == 2,
 			"inspection restores missing gear then adds an egg")
-	check(body.motor == motor and motor.charge == 12.0,"inspection keeps existing battery")
+	check(body.motor == motor and motor.charge == motor.capacity,"penalty inspection recharges existing ring")
+	check(body.binding_at(Eggs[0]).motor == remaining_egg and remaining_egg.charge == remaining_egg.capacity,"penalty inspection recharges depleted egg")
+	motor.charge = 12.0
 	rules.apply_uniform(body,encounter.rng)
 	check(body.motor == motor and motor.charge == 12.0 and body.egg_slots().size() == 2,"recapture preserves existing devices")
 
@@ -235,8 +244,9 @@ func run() -> void:
 	b.set_sensitivity(B,10)
 	b.set_sensitivity(&"nipples",0)
 	check(is_equal_approx(b.vibration_gain(1,A),1.25) and is_equal_approx(b.vibration_gain(1,B),1.5),"sensitivity multipliers")
-	for i in p.MOTOR_SLOTS.size():
-		var slot = p.MOTOR_SLOTS[i]
+	var fitted := [&"nipples"] + Eggs
+	for i in fitted.size():
+		var slot = fitted[i]
 		var m = b.binding_at(slot).motor
 		var tier: int = [0,0,1,2][i]
 		m.switch_mode(tier)
@@ -247,7 +257,7 @@ func run() -> void:
 	check(is_equal_approx(p.pleasure.value,0.4+0.15*1.25+0.3*1.25+0.45*1.5),"combined pulses")
 	var streams := {}
 	var playbacks := {}
-	for slot in p.MOTOR_SLOTS:
+	for slot in fitted:
 		var channel = p.motor_channels[slot]
 		check(channel.playing and channel.stream == Binding.Motor.Library.CLIPS[b.binding_at(slot).motor.clip][0],"sounding " + slot)
 		streams[channel] = true

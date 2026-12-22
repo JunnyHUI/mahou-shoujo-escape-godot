@@ -142,15 +142,27 @@ func _sync_collision() -> void:
 	collision_mask = Item.Height.HIGH if overhead else 1
 	z_index = 2 if overhead else 0
 
+static var _portraits: Dictionary[int, AtlasTexture] = {}
+
+static func portrait(unit_kind: Kind) -> Texture2D:
+	if unit_kind == Kind.TURRET: return preload("res://factory/art/restraint_turret.svg")
+	if not _portraits.has(unit_kind):
+		var image := AtlasTexture.new()
+		image.atlas = DroneArt if unit_kind == Kind.DRONE else BoxArt
+		image.region = Rect2(0, 0, image.atlas.get_height(), image.atlas.get_height())
+		image.filter_clip = true
+		_portraits[unit_kind] = image
+	return _portraits[unit_kind]
+
 func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS) -> void:
 	if health <= 0 or damage < 0 or (damage == 0 and not knock_down):
 		return
 	if damage > 0:
 		var loss := mini(health, damage)
 		health = maxi(0, health - damage)
-		if actor:
+		if actor and (health > 0 or not encounter):
 			var outcome := "已停机" if health == 0 else "生命 −%d" % loss
-			actor.action_reported.emit("%s · %s" % [title, outcome], &"info")
+			actor.report_action("%s · %s" % [title, outcome], &"info", portrait(kind))
 		_flash_left = SHUTDOWN_FLASH if health == 0 else HIT_FLASH
 	if health == 0:
 		down_left = 0.0
@@ -162,7 +174,7 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS) -> void:
 	var provoked := health > 0 and encounter != null and kind != Kind.TURRET
 	if provoked:
 		encounter.interrupt_custody(self)
-	if provoked and encounter.can_engage(true):
+	if provoked and encounter.can_engage():
 		pursuing_decoy = false
 		provoked_chase = actor.invisible_left <= 0.0
 		begin_chase()
@@ -336,7 +348,7 @@ func collect_drop(ground: Node2D) -> void:
 		cargo.append(ground.item)
 	ground.finish_remote_pickup()
 
-func begin_chase() -> void:
+func begin_chase(announce := true) -> void:
 	if not pursuing_decoy and actor.invisible_left > 0.0:
 		return
 	last_seen = encounter.decoy.global_position if pursuing_decoy and encounter.decoy else actor.global_position
@@ -348,7 +360,8 @@ func begin_chase() -> void:
 	attack_wait = 0.0
 	if kind == Kind.DRONE:
 		flight_height = Item.Height.MEDIUM
-	actor.action_reported.emit(("%s发现了替身" if pursuing_decoy else "%s发现了你") % title, &"enemy")
+	if announce:
+		actor.report_action(("%s发现了替身" if pursuing_decoy else "%s发现了你") % title, &"enemy", portrait(kind))
 	status_changed.emit()
 
 func lose_actor() -> void:
@@ -392,12 +405,13 @@ func _update_behavior(delta: float) -> void:
 	pursuing_decoy = lure_seen or (pursuing_decoy and lure != null and not sees_actor())
 	var target: Vector2 = lure.global_position if pursuing_decoy else actor.global_position
 	var offset := target - global_position
-	var available: bool = encounter != null and encounter.can_engage(mode == Mode.CHASE)
+	var available: bool = encounter != null and encounter.can_engage()
 	var seen := available and (lure_seen if pursuing_decoy else sees_actor())
 	if mode != Mode.CHASE:
 		spotted_for = minf(SPOT_SECONDS, spotted_for + delta) if seen else 0.0
 		if spotted_for >= SPOT_SECONDS - 0.00001:
-			begin_chase()
+			# A scored sighting reports the alert and detection in one row below.
+			begin_chase(pursuing_decoy or sight_cooldown > 0.0 or reported_sighting)
 		elif seen:
 			# Watch the sighting before route steering can turn the cone away.
 			rotation = offset.angle()
@@ -409,7 +423,8 @@ func _update_behavior(delta: float) -> void:
 		reported_sighting = true
 		if sight_cooldown <= 0.0:
 			sight_cooldown = 30.0
-			encounter.change_alert(2)
+			var change: String = encounter.change_alert(2)
+			actor.report_action(title + "发现了你 · " + change, &"enemy", portrait(kind), "被发现 · " + change)
 	if mode == Mode.CHASE:
 		if seen:
 			last_seen = target

@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="192" viewBox="0 0 288 192" fill="none" stroke="#d2daff" stroke-linejoin="round" stroke-linecap="round" stroke-width="3">
+  <!-- Buckle / rope / handcuffs / collar / gag / blindfold -->
+  <g transform="rotate(-12 24 24)">
+    <rect x="5" y="17" width="38" height="14" rx="3" fill="#455680" stroke="#9baee2"/>
+    <rect x="12" y="14" width="18" height="20" rx="3" fill="#293759" stroke="#f2dcaf"/>
+    <path d="M24 24h7m6 0h.1" stroke="#f2dcaf"/>
+  </g>
+  <g transform="translate(48)" stroke="#e6c390">
+    <path d="M7 34C4 11 31 7 34 17S17 38 13 26 38 1 41 16C44 33 14 46 8 30M9 32l-4 7m20-3 6 6"/>
+    <path d="M13 12l5 8m-1-11 6 8" stroke="#ffedce" stroke-width="4"/>
+  </g>
+  <g transform="translate(96)">
+    <path d="M16 20l4-7 8 1 4 6" stroke="#96bfe3" stroke-width="4"/>
+    <circle cx="14" cy="30" r="9" stroke-width="5"/><circle cx="35" cy="27" r="8" stroke-width="5"/>
+    <path d="M11 20l6-2m11 2 5-3" stroke="#f3d39a" stroke-width="5"/>
+  </g>
+  <g transform="translate(144)">
+    <path d="M5 17a19 8 0 1 1 38 0v10a19 8 0 0 1-38 0z" fill="#344164"/>
+    <path d="M5 17q19 14 38 0"/><circle cx="24" cy="33" r="6" fill="#222d42" stroke="#f3d39a"/>
+    <path d="M12 27h.2M36 27h.2"/>
+  </g>
+  <g transform="translate(192)">
+    <path d="M4 19v9l16 3 24-3v-9l-24 2z" fill="#49577a"/>
+    <circle cx="24" cy="25" r="10" fill="#a14967" stroke="#ffb0c3"/>
+    <path d="M19 22l3-2" stroke="#fff2ee"/>
+  </g>
+  <g transform="translate(240)">
+    <path d="M5 16q19-6 38 0l-2 12q-5 12-15 2l-2-3-3 3q-10 10-14-2z" fill="#424869"/>
+    <path d="M11 21l7-2m12 0 7 2" stroke="#999aca"/>
+  </g>
+  <!-- Zipper / sleeve / boot / tape / ring / capsule -->
+  <g transform="translate(0 48)">
+    <path d="M8 6l10 14v22M40 6L30 20v22M19 27h10m-10 6h10m-10 6h10"/>
+    <path d="M20 17l-2-10h12l-2 10z" fill="#80674d" stroke="#f3d39a"/>
+  </g>
+  <g transform="translate(48 48)">
+    <path d="M10 6q14 5 28 0l-7 30q-6 12-14 0z" fill="#455680"/>
+    <path d="M14 13l20 10m-19 3 20-13m-18 17h14" stroke="#ccbaf8"/>
+  </g>
+  <g transform="translate(96 48)">
+    <path d="M10 7h18l-3 15 7 7 10 3v5H30L17 27l-2 12h-3l-3-16z" fill="#49577a"/>
+    <path d="M12 15h14m-6 8 5-2" stroke="#f3d39a"/>
+  </g>
+  <g transform="translate(144 48)">
+    <path d="M14 11l10-4q17 0 17 14l-2 13 4 6-14-1-8-4" fill="#465782"/>
+    <ellipse cx="18" cy="24" rx="13" ry="14" fill="#6e81aa"/>
+    <circle cx="18" cy="24" r="6" fill="#202a43"/>
+  </g>
+  <g transform="translate(192 48)" stroke="#f6c7dc">
+    <circle cx="24" cy="26" r="14" stroke-width="4"/>
+    <path d="M17 10l7-6 7 6-7 8z" fill="#b1678b"/>
+  </g>
+  <g transform="translate(240 48) rotate(26 24 24)" stroke="#efb5d1">
+    <rect x="13" y="6" width="22" height="36" rx="11" fill="#855278"/>
+    <path d="M13 23h22m-16-6q0-4 4-5"/>
+  </g>
+  <!-- Harness / fine strap / shoulder loop / cloth / turn / body -->
+  <g transform="translate(0 96)">
+    <path d="M6 11l18 6 18-6v9L24 40 6 20z" fill="#475073"/>
+    <path d="M6 19l18 6 18-6M24 25v13"/><circle cx="24" cy="24" r="5" fill="#44496e" stroke="#f3d39a"/>
+  </g>
+  <g transform="translate(48 96) rotate(-22 24 24)">
+    <path d="M5 20h38v8H5z" fill="#455680" stroke="#9baee2"/>
+    <rect x="14" y="17" width="14" height="14" rx="2" fill="#293759" stroke="#f2dcaf"/>
+    <path d="M24 24h6" stroke="#f2dcaf"/>
+  </g>
+  <g transform="translate(96 96)">
+    <path d="M7 37q0-31 17-31t17 31h-9q0-23-8-23t-8 23z" fill="#4b5881"/>
+    <path d="M5 29h13m12 0h13" stroke="#f3d39a"/>
+  </g>
+  <g transform="translate(144 96)">
+    <path d="M5 14l29 4 9-8-2 14 2 13-9-7-29 4z" fill="#8d9dc2"/>
+    <path d="M6 21l21 3-21 4m26-8v9"/>
+  </g>
+  <g transform="translate(192 96)">
+    <path d="M11 34C-1 24 8 13 28 13h8l-7-7m7 7-7 7M37 16c12 10 3 21-17 21h-8l7 7m-7-7 7-7" stroke-width="3.6"/>
+  </g>
+  <g transform="translate(240 96)">
+    <circle cx="24" cy="9" r="5" fill="#9faad3"/>
+    <path d="M9 19h30m-15 0v11m-8 12 8-12 8 12" stroke-width="5"/>
+  </g>
+  <!-- Region marks remain readable when the column is only 24 px wide. -->
+  <g transform="translate(0 144)" stroke="white" stroke-width="3.6">
+    <path d="M13 42l2-10Q6 20 12 11 21 1 34 10L37 19l4 6h-5v6q0 4-9 3v8M22 21q-5-3-4 3l3 4M31 19h1"/>
+  </g>
+  <g transform="translate(48 144)" stroke="white" stroke-width="3.6">
+    <path d="M5 16q6-5 13-7 6 15 12 0 8 2 13 7l-5 11-6-3 1 16H15l1-16-6 3z"/>
+    <path d="M16 33h16"/>
+  </g>
+  <g transform="translate(96 144)" stroke="white" stroke-width="3.6">
+    <path d="M12 6h24l3 35H29l-5-22-5 22H9zM13 13h22"/>
+  </g>
+  <g transform="translate(144 144)" stroke="white" stroke-width="3.6">
+    <path d="M24 40L8 23C-1 10 16 3 24 15c8-12 25-5 16 8Z"/>
+    <path d="M24 19l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="white" stroke="none"/>
+  </g>
+</svg>

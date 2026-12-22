@@ -46,7 +46,7 @@ func install_door()->void:
 		leaf.size=size
 		leaf.height=contact_height()
 		leaf.drawer=kind=="toolbox"
-		leaf.slatted=kind=="crate" or not passcode.is_empty()
+		leaf.slatted=kind=="crate"
 		leaf.fill=Color("#84989a") if kind=="locker-low" else (Color("#a28761") if kind=="crate" else Color("#996959"))
 		door=leaf
 	if kind=="safe":
@@ -102,7 +102,7 @@ func title()->String:
 func prepare(id:String,can_search:bool,fit:=Vector2.ONE,table_size:=Vector2.ZERO)->void:
 	kind=id
 	searchable=can_search
-	picture=load("res://prop-art/"+id+".png")
+	picture=preload("res://pixel_top/storage/electronic-safe.svg") if passcode else load("res://prop-art/"+id+".png")
 	var visual:Vector2=FRAMES[id]*40.0*fit
 	var size:Vector2=SOLIDS[id]*40.0*fit
 	footprint=Rect2(-size*.5,size)
@@ -195,13 +195,16 @@ func _draw()->void:
 				var p:=outline.size*.5*Vector2(x,y)
 				draw_polyline(PackedVector2Array([p-Vector2(x*4,0),p,p-Vector2(0,y*3)]),Color("#c8bd94a8"),.65,true)
 	if not overhead and not table:Shadow.paint(self,footprint.grow(-.8),HEIGHT[kind])
-	draw_texture_rect(picture,frame,false)
 	if passcode:
-		draw_rect(Rect2(-9,-10,18,20),Color("#101b30"))
-		draw_rect(Rect2(-9,-10,18,20),Color("#8bd9ff"),false,1.0)
-		draw_rect(Rect2(-6,-7,12,3),Color("#82ffcd") if door.opened else Color("#ffc079"))
-		for i in 9:
-			draw_rect(Rect2(-6+5*(i%3),-2+4*floori(i/3.0),3,2),Color("#b6e7fa"))
+		# Keep the display upright while the access rail follows the actual front.
+		draw_set_transform(Vector2.ZERO,-global_rotation,footprint.size/picture.get_size())
+		draw_texture(picture,Vector2(-48,-48))
+		var led := Color("#77ffcd") if door.opened else Color("#ffbe63")
+		for i in 4:
+			draw_rect(Rect2(-15+i*8,-21,6,4),led)
+		draw_set_transform(Vector2.ZERO)
+	else:
+		draw_texture_rect(picture,frame,false)
 	if not overhead and door and door.opened:
 		var depth:=footprint.size.y*.30 if door is HingedCabinet else 4.0
 		var lip:=Rect2(footprint.position.x+2,footprint.end.y-depth-1,footprint.size.x-4,depth)

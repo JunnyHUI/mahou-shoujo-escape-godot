@@ -1,7 +1,7 @@
 extends Node3D
 
 # Inspection props use +Z as the wall normal and +Y as up.
-enum Kind { GRILLE, DUCT, CRACK, HOOK, CART, CONSOLE }
+enum Kind { GRILLE, DUCT, CRACK, HOOK, CART, CONSOLE, ELECTRONIC_SAFE, ELECTRONIC_SAFE_OPEN }
 @export var kind: Kind
 const DARK := "#233344"
 const STEEL := "#728993"
@@ -17,6 +17,7 @@ func _ready() -> void:
 		Kind.HOOK: _hook()
 		Kind.CART: _cart()
 		Kind.CONSOLE: _console()
+		Kind.ELECTRONIC_SAFE, Kind.ELECTRONIC_SAFE_OPEN: _electronic_safe(kind == Kind.ELECTRONIC_SAFE_OPEN)
 
 func _part(mesh: Mesh, at: Vector3, tint: String) -> MeshInstance3D:
 	if not finishes.has(tint):
@@ -207,3 +208,48 @@ func _console() -> void:
 		_box(Vector3(side,.25,.26),Vector3(.46,.04,.36),DARK)
 		for i in 3:
 			_rod(Vector3(side-.14+i*.14,.27,.26),Vector3(side-.14+i*.14,.34,.26),.049,BRASS if i==1 else STEEL,8)
+
+func _electronic_safe(opened: bool) -> void:
+	var shell := "#4f6878"
+	var light := "#6fffc3" if opened else "#ffb84d"
+	# A fixed terminal sits above a retracting steel front.
+	_box(Vector3(0,0,-.74),Vector3(2.02,2.28,.12),DARK)
+	_frame(2.02,2.28,.14,1.51,.075,shell)
+	_frame(2.05,2.31,.09,.08,.79,STEEL)
+	_frame(1.87,2.13,.055,.075,.82,DARK)
+	_box(Vector3(0,.38,.68),Vector3(1.76,1.26,.32),PAINT)
+	_box(Vector3(0,.38,.855),Vector3(1.69,1.19,.055),shell)
+	for side in [-1,1]:
+		for y in [-.12,.87]:
+			_screw(Vector3(.73*side,y,.882))
+		for row in 3:
+			_box(Vector3(side*.65,.51-.14*row,.888),Vector3(.21,.055,.022),DARK)
+		for z in [-.65,.63]:
+			_box(Vector3(.83*side,-1.17,z),Vector3(.27,.105,.23),DARK)
+			_box(Vector3(1.012*side,0,z),Vector3(.05,2.23,.085),STEEL)
+		_box(Vector3(side*.89,1.15,0),Vector3(.09,.045,1.43),DARK)
+		for vent in 4:
+			_box(Vector3(side*1.011,.72-vent*.115,.08),Vector3(.023,.055,.65),DARK)
+	_box(Vector3(0,1.144,0),Vector3(1.43,.022,1.23),PAINT)
+	_box(Vector3(0,1.16,0),Vector3(1.35,.025,1.15),shell)
+	for i in 3:
+		_box(Vector3(-.45+i*.14,1.178,.39),Vector3(.078,.013,.2),BRASS).rotation.y = -.38
+	_box(Vector3(0,.375,.908),Vector3(.88,1.11,.092),DARK)
+	_box(Vector3(0,.375,.96),Vector3(.81,1.04,.03),STEEL)
+	_box(Vector3(0,.375,.982),Vector3(.75,.97,.032),"#101e2b")
+	for column in 4:
+		_box(Vector3(-.244+column*.163,.727,1.005),Vector3(.107,.066,.02),light)
+	for row in 4:
+		for column in 3:
+			var tint := EDGE
+			if row == 3 and column != 1: tint = "#dc7a51" if column == 0 else "#5bd7b7"
+			_box(Vector3((column-1)*.223,.517-row*.17,1.019),Vector3(.177,.12,.062),tint)
+	_box(Vector3(0,-.268,.27),Vector3(1.75,.075,1.13),STEEL)
+	_box(Vector3(0,-.98,.05),Vector3(1.75,.044,1.43),DARK)
+	if not opened:
+		_box(Vector3(0,-.60,.725),Vector3(1.73,.66,.055),DARK)
+		for i in 4:
+			_box(Vector3(0,-.38-i*.15,.76),Vector3(1.71,.116,.045),STEEL)
+	var y := -.34 if opened else -.91
+	_box(Vector3(0,y,.815),Vector3(1.74,.14,.115),DARK)
+	_box(Vector3(0,y,.88),Vector3(.55,.065,.035),light)

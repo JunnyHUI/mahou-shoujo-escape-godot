@@ -12,7 +12,7 @@ func _capture(label: String) -> void:
 
 func _check_thigh_edges(atlas: Image) -> void:
 	# Registered silhouette above, on and below the outer turns of the first wrap.
-	var base := preload("res://factory/art/hero_base.png").get_image()
+	var base := Portrait.StandingLayer.Options.fabric(Portrait.BaseArt.resource_path).get_image()
 	for grade in 3:
 		var origin := grade * 662
 		for seam in [Rect2i(175, 1178, 312, 7), Rect2i(175, 1328, 312, 6)]:
@@ -216,7 +216,7 @@ func run() -> void:
 	for point in [&"thigh_root", &"sole"]:
 		sheet._select(point)
 		var item = body.binding_at(point)
-		check(sheet.studio.source == sheet.Models[item.kind] and not sheet.add_lock.visible, "rope exhibit " + point)
+		check(sheet.studio.source == load(sheet.ModelPaths[item.kind]) and not sheet.add_lock.visible, "rope exhibit " + point)
 		await _capture("model_" + point)
 	sheet._dismiss_sheet()
 	body.take_off(&"mid_calf")

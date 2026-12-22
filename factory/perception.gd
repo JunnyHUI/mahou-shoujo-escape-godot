@@ -629,9 +629,10 @@ func scene_at(world: Vector2) -> int:
 				continue
 			if (key.points_at_handle(world) and sight.can_see(key.handle_toward(world))) or Geometry2D.is_point_in_polygon(world, key.sight_leaf()):
 				return i
-		elif fixture < 0 and entry.bounds.has_point(world):
+		elif entry.bounds.has_point(world):
 			if key is Spring and key.remaining <= 0: continue
-			fixture = i
+			if fixture < 0 or (key is SearchFixture and key.searchable and findings[fixture].key is Spring):
+				fixture = i
 	if direct >= 0:
 		return direct
 	return fixture if fixture >= 0 else _surface_at(world)

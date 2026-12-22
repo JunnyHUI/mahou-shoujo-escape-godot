@@ -65,7 +65,11 @@ func capture(stage) -> Dictionary:
 		var item := pool[i]
 		data.records.append([item.uses_spent,item.quantity,item.height,list(item.stack_members),item.key_for,
 			item.tier,item.display_name,item is ShockCapsule,item.document_id,item.recording_id])
-		if item.is_garter:
+		if item.is_needle:
+			data.records.back().append({"needle":true})
+		elif item.supply_id in Loot.Supplies.TOOLS:
+			data.records.back().append({"tool":item.supply_id})
+		elif item.is_garter:
 			data.records.back().append({"garter":true})
 		elif item is Loot.Remote:
 			data.records.back().append({"remote":item.ready_at,"rarity":item.rarity})
@@ -73,7 +77,13 @@ func capture(stage) -> Dictionary:
 	return data
 
 func _extra(record: Array, vault_seed: int) -> Item:
-	if record.size() > 10 and record[10].get("garter",false): return Loot.garter()
+	if record.size() > 10 and record[10].get("needle",false): return Loot.Needle.duplicate()
+	if record.size() > 10 and record[10].has("tool"):
+		return Loot.supply(record[10].tool)
+	if record.size() > 10 and record[10].get("garter",false):
+		var ring := Loot.garter()
+		ring.tier = clampi(record[5],2,4)
+		return ring
 	if record.size() > 10 and record[10].has("remote"):
 		return Loot.Remote.new(record[10].rarity == Item.Rarity.RARE)
 	if record.size() >= 10:
@@ -158,7 +168,7 @@ func restore(stage, data: Dictionary) -> void:
 		node.global_position = row[1]
 		node.item = pool[row[0]]
 		node.patrol_delay = data.get("delays",{}).get(row[0],0.0)
-		node._support_height = stage.player.support_height_at
+		node._support_height = stage.needle_height_at if node.item.is_needle else stage.player.support_height_at
 		if row.size() == 2:
 			node._settle()
 		else:

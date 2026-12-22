@@ -54,12 +54,16 @@ const DOOR_SPEED_FACTOR := 0.50
 const DIFFICULT_GRIP_SPEED := 0.25
 const HOLD_BASE := 3.0
 const HOLD_PER_BINDING := 1.0
+const INTERACT_WINDOW := 0.14
+var _approach_left := 0.0
 var aimed_spell: Actor.Spell:
 	set(next):
 		if aimed_spell == next: return
 		var previous := aimed_spell
 		aimed_spell = next
-		if next: throw_button.button_pressed = false
+		if next:
+			player.clear_bolt_press()
+			throw_button.button_pressed = false
 		_reset_preview()
 		spell_aim_changed.emit(previous, next)
 var channel: ManaSpring:
@@ -68,7 +72,10 @@ var channel: ManaSpring:
 		spell_fx.set_spring(next)
 var run_seconds := 0.0
 @onready var mana_springs := $ManaSprings.get_children()
-var hold_target: Node2D
+var hold_target: Node2D:
+	set(next):
+		hold_target = next
+		player.steady_interaction(next != null)
 # A list click starts a timed interaction without a physical button to hold.
 var _hold_source: StringName = &""
 var _hold_slot := -1
@@ -96,6 +103,8 @@ func _ready() -> void:
 	throw_button.toggled.connect(_on_throw_toggled)
 	$InputDevice.changed.connect(_sync_throw_button)
 	player.inventory.changed.connect(_sync_throw_button)
+	# Inventory shortcuts can consume the key before field input sees it.
+	player.inventory.changed.connect(func(): _approach_left = 0.0)
 	_sync_throw_button()
 	walk_stick.changed.connect(func(axis: Vector2): player.set_touch_axis(axis, walk_stick.sprinting))
 	player.actions_interrupted.connect(_interrupt_actions)
@@ -231,6 +240,7 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 		# Keep the movement heading and posture footprint independent from the attack.
 		player.techniques.swing_angle = Vector2.UP.angle_to(aim)
 		nearest.take_hit(damage, move == Actor.Techniques.Move.KICK)
+		moves.confirm_hit(origin + aim * best)
 		if nearest is Patrol and move == Actor.Techniques.Move.PUNCH and moves.wave_rank >= 2:
 			nearest.push_back(aim * moves.PUSH_DISTANCE * (2.0 if moves.swing_strong else 1.0))
 	elif move == Actor.Techniques.Move.KICK and not ducts.is_empty():
@@ -241,6 +251,7 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 			return
 		for vent in ducts:
 			if vent.kick(hit.position, direction):
+				moves.confirm_hit(hit.position)
 				if vent.opened:
 					player.noise_made.emit(Actor.NoiseCue.VENT, vent.global_position)
 				perception.survey_changed.emit()
@@ -336,14 +347,17 @@ func _throw_capsule(at: Vector2) -> bool:
 	var item := _held_capsule()
 	if not item or not _throw_allowed(at):
 		var far: bool = player.global_position.distance_to(at) > ShockCapsule.THROW_REACH[player.body.arm_grade]
-		player.action_reported.emit("超出投掷范围" if far else "无法向这里投掷", &"blocked")
+		player.report_action("超出投掷范围" if far else "无法向这里投掷", &"blocked", item)
 		return false
 	player.inventory.remove_at(player.inventory.selected)
 	player.voluntary_action.emit()
+	_launch_capsule(player.global_position, at)
+	return true
+
+func _launch_capsule(start: Vector2, at: Vector2, progress := 0.0) -> void:
 	var flight := preload("res://factory/capsule_flight.gd").new()
 	add_child(flight)
-	flight.launch(item.icon, player.global_position, at, _resolve_capsule.bind(at))
-	return true
+	flight.launch(preload("res://items/shock_capsule.tres").icon, start, at, _resolve_capsule.bind(at), progress)
 
 func _resolve_capsule(at: Vector2) -> void:
 	var count := 0
@@ -351,7 +365,8 @@ func _resolve_capsule(at: Vector2) -> void:
 		if unit.global_position.distance_to(at) <= ShockCapsule.RADIUS and $RoomSight.clear_between(at,unit.global_position):
 			if unit.health > 0: count += 1
 			unit.take_hit(0,true,ShockCapsule.SECONDS)
-	player.action_reported.emit("震荡弹 · 击晕了 %d 个目标" % count if count else "震荡弹未命中", &"info")
+	var result := "击晕 %d 个目标" % count if count else "未命中"
+	player.report_action("震荡弹 · " + result, &"info", preload("res://items/shock_capsule.tres"), result)
 
 func spell_lock_in_reach(target: Node2D) -> bool:
 	return lock_in_reach(target) and target.allows_magic
@@ -431,7 +446,8 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
 	var gripped := _gripped_fixture()
 	if gripped:
 		return gripped
-	if channel and (pointer_world == Vector2.INF or channel.contains_pointer(pointer_world)):
+	# The action key stops absorption. A direct hit can switch to another action.
+	if channel and pointer_world == Vector2.INF:
 		return channel
 	var nearest := _nearest_interaction(pointer_world, precise)
 	if pointer_world == Vector2.INF:
@@ -441,48 +457,73 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
 			return _chosen_pickup
 	return nearest
 
-# Stage-specific candidates share input, visibility and active interaction priority.
-func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
-	var nearest: Node2D = null
+func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> Pickup:
+	var nearest: Pickup
 	var distance := INF
-	_sync_nearby_items()
-	for pickup in _near_pickups:
-		if pickup is WallCrevice and pointer_world != Vector2.INF:
+	var pointing := pointer_world != Vector2.INF
+	var origin := pointer_world if pointing else player.global_position
+	for pickup: Pickup in (pickups if remote else _near_pickups):
+		if pickup is WallCrevice and pointing and not remote:
 			continue
-		if pointer_world != Vector2.INF and not pickup.contains_pointer(pointer_world):
+		if pointing and not pickup.contains_pointer(pointer_world):
 			continue
 		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9,9), Vector2(18,18)).has_point(pointer_world):
 			continue
-		var reach := player.global_position.distance_squared_to(pickup.global_position)
-		if pickup is GroundPickup:
-			if reach > GroundPickup.REACH ** 2 or not pickup.is_visible_in_tree() or pickup.is_queued_for_deletion():
+		var d := origin.distance_squared_to(pickup.global_position)
+		if remote:
+			if not pickup.item or pickup.concealed() or (pickup is GroundPickup and not pickup.settled):
 				continue
-		elif not pickup.item and reach >= distance:
-			continue
-		if not pickup.reachable(player) or not $RoomSight.sees(pickup.interaction_point()):
-			continue
-		if pickup.item:
-			if pointer_world == Vector2.INF:
-				pickup_choices.append(pickup)
-			elif pickup == _chosen_pickup:
-				return pickup
-		if reach < distance:
+			if pickup.is_queued_for_deletion() or not $Sight.can_see(pickup.interaction_point(), false, true):
+				continue
+		else:
+			if pickup is GroundPickup:
+				var reach := player.global_position.distance_squared_to(pickup.global_position) if pointing else d
+				if reach > GroundPickup.REACH ** 2 or not pickup.is_visible_in_tree() or pickup.is_queued_for_deletion():
+					continue
+			elif not pickup.item and d >= distance:
+				continue
+			if not pickup.reachable(player) or not $RoomSight.sees(pickup.interaction_point()):
+				continue
+		if pickup.item and not pointing:
+			pickup_choices.append(pickup)
+		# At the same pixel, respect the row selected in the pile.
+		if d < distance or (pointing and d == distance and pickup == _chosen_pickup):
 			nearest = pickup
-			distance = reach
+			distance = d
+	return nearest
+
+# Stage-specific candidates share input, visibility and active interaction priority.
+func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
+	_sync_nearby_items()
+	var nearest: Node2D = nearest_pickup(pointer_world, precise)
+	var origin := player.global_position if pointer_world == Vector2.INF else pointer_world
+	var distance := origin.distance_squared_to(nearest.global_position) if nearest else INF
 	# Keep a reachable pile selectable next to an empty socket or a mana spring.
 	if pointer_world == Vector2.INF and pickup_choices.size() > 1:
 		if nearest not in pickup_choices:
 			return pickup_choices[0]
 		return nearest
+	# Resolve the smaller hit area first. Keep the exposed rim of the spring usable.
+	if pointer_world != Vector2.INF and nearest is GroundPickup:
+		return nearest
 	for spring in _near_springs:
+		var reach := origin.distance_squared_to(spring.global_position)
+		if reach >= distance:
+			continue
 		if pointer_world != Vector2.INF and not spring.contains_pointer(pointer_world):
 			continue
-		var reach := player.global_position.distance_squared_to(spring.global_position)
-		if reach < distance and _spring_in_reach(spring):
+		if nearest is GroundPickup and spring.contains_pointer(nearest.global_position):
+			continue
+		if _spring_in_reach(spring):
 			nearest = spring
 			distance = reach
 	if nearest:
 		return nearest
+	return _nearest_openable(pointer_world, precise)
+
+func _nearest_openable(pointer_world: Vector2, precise: bool) -> Openable:
+	var nearest: Openable
+	var distance := INF
 	for fixture in _local_openables():
 		if pointer_world != Vector2.INF and not fixture.contains_pointer(pointer_world):
 			continue
@@ -495,8 +536,10 @@ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
 			reach = player.global_position.distance_to(fixture.handle_toward(player.global_position))
 		else:
 			reach = fixture.reach_distance(player)
-			if reach >= distance or not $RoomSight.sees(fixture.handle_toward(player.global_position)):
+			if not is_finite(reach) or (pointer_world == Vector2.INF and reach >= distance) or not $RoomSight.sees(fixture.handle_toward(player.global_position)):
 				continue
+		if pointer_world != Vector2.INF:
+			reach = pointer_world.distance_to(fixture.handle_toward(pointer_world))
 		if reach < distance:
 			nearest = fixture
 			distance = reach
@@ -700,7 +743,7 @@ func hold_progress() -> float:
 func _stop_absorption(message := "停止吸收魔力") -> void:
 	if channel:
 		channel = null
-		player.action_reported.emit(message, &"info")
+		player.report_action(message, &"info", ManaSpring.Wisp)
 
 func _blocked(reason: String) -> bool:
 	player.action_reported.emit(reason, &"blocked")
@@ -714,6 +757,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 		# A click on bare ground steers the player.
 		if source == &"move_to_pointer": return false
 		return _blocked("附近没有可操作的目标")
+	player.clear_bolt_press()
 	if nudge and not target is Pickup:
 		if player.inventory.handle_slot >= 0: return _blocked("先松开把手")
 		if not spell_lock_in_reach(target): return _blocked("没有可开的锁")
@@ -736,7 +780,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 			player.voluntary_action.emit()
 			channel = target
 			mana_absorption_started.emit()
-			player.action_reported.emit("开始吸收魔力", &"info")
+			player.report_action("开始吸收魔力", &"info", ManaSpring.Wisp)
 		else:
 			return _blocked("魔力已满")
 		player.action_resolved.emit(true)
@@ -770,6 +814,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 	return true
 
 func _cancel_hold(completed := false) -> void:
+	_approach_left = 0.0
 	_stop_absorption()
 	if _hold_slot >= 0:
 		hold_notice_changed.emit("")
@@ -879,8 +924,9 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
 	# Taking an item or unlocking a fixture changes the target used for the sentence.
 	var cue := _interaction_cue(target, slot, nudge)
 	var message := _interaction_line(target, slot, cue, true)
+	var item: Actor.Item
 	if target is Pickup:
-		var item: Actor.Item = target.transfer_item(player, slot)
+		item = target.transfer_item(player, slot)
 		# Holding and crouching suspend the normal proximity query.
 		var advance := cue == &"take" and target == _chosen_pickup
 		if advance and pickup_choices.is_empty():
@@ -908,7 +954,7 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
 		if source == &"move_to_pointer":
 			player.begin_handle_drag(target.pointer_destination, displacement, target.mouse_swivel)
 	var voice_cue := &"take_foot" if cue == &"take" and slot == Actor.Inventory.Slot.FEET else cue
-	player.action_reported.emit(message, voice_cue)
+	player.report_action(message, voice_cue, item)
 	player.action_resolved.emit(true)
 	return true
 
@@ -930,7 +976,7 @@ func begin_door_pick(target: Openable, slot: int, saved := {}) -> void:
 			return
 		if result==PickTrial.Result.OPEN and not _unlock_fixture(target):return
 		player.inventory.use_held(slot)
-		player.action_reported.emit(message if result==PickTrial.Result.OPEN else "开锁失败", &"unlock" if result==PickTrial.Result.OPEN else &"blocked")
+		player.report_action(message if result==PickTrial.Result.OPEN else "开锁失败", &"unlock" if result==PickTrial.Result.OPEN else &"blocked", tool)
 		player.action_resolved.emit(result==PickTrial.Result.OPEN), part, saved)
 	trial.door_index = openables.find(target)
 	trial.tool_slot = slot
@@ -944,13 +990,16 @@ func _drop_item(item: Actor.Item, at_side: bool, wall_point := Vector2.INF, inwa
 func _register_ground(ground: GroundPickup) -> void:
 	pickups.append(ground)
 	ground.tree_exiting.connect(_remove_ground.bind(ground), CONNECT_ONE_SHOT)
+	# Append in registration order. Airborne drops already fail the live reach check.
+	if _item_area.has_area() and _item_area.grow(GroundPickup.REACH).has_point(ground.global_position):
+		_near_pickups.append(ground)
 	if not ground.settled:
-		ground.landed.connect(_ground_placed.bind(ground), CONNECT_ONE_SHOT)
-	_ground_placed(ground)
+		ground.landed.connect(_ground_landed.bind(ground), CONNECT_ONE_SHOT)
+	perception.item_placed(ground)
 
-func _ground_placed(ground: GroundPickup) -> void:
-	# A throw can cross the search boundary. It becomes selectable only on landing.
-	if ground.settled and _item_area.grow(GroundPickup.REACH).has_point(ground.global_position):
+func _ground_landed(ground: GroundPickup) -> void:
+	# A throw from outside can enter the cached area ahead of a newer drop.
+	if _item_area.grow(GroundPickup.REACH).has_point(ground.global_position) and ground not in _near_pickups:
 		_item_area = Rect2()
 	perception.item_placed(ground)
 
@@ -985,6 +1034,7 @@ func set_field_input_enabled(enabled: bool) -> void:
 	set_process_input(enabled)
 	set_process_unhandled_input(enabled)
 	if not enabled:
+		player.clear_bolt_press()
 		walk_stick.clear()
 		_cancel_aim()
 		_tap_detail = -1
@@ -992,12 +1042,24 @@ func set_field_input_enabled(enabled: bool) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_approach_left = 0.0
 		_tap_detail = -1
 		if is_node_ready(): _cancel_aim()
 		if not (player and player.menu_paused):
 			_cancel_hold()
 
 func _input(event: InputEvent) -> void:
+	if _approach_left > 0.0:
+		if event.is_action_released("interact"):
+			_approach_left = 0.0
+		elif event.is_pressed() and not event.is_echo() and not event is InputEventJoypadMotion:
+			if not event.is_action("sprint") and not Actor.MOVE_KEYS.any(event.is_action):
+				_approach_left = 0.0
+	if _tap_detail >= 0 and event is InputEventKey and event.pressed and not event.echo:
+		for action in Actor.MOVE_KEYS:
+			if event.is_action(action):
+				_tap_detail = -1
+				break
 	if _aim_screen.is_finite() and event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		if event is InputEventMouseMotion:
 			_aim_screen = event.position
@@ -1020,7 +1082,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if _tap_detail >= 0 and event is InputEventMouse:
 		var distance: float = event.position.distance_to(_tap_screen)
-		var dragged := distance > TouchSticks.RELEASE if event.device == InputEvent.DEVICE_ID_EMULATION else distance >= POINTER_DRAG_PIXELS
+		var dragged := distance >= TouchSticks.MOVE_ENGAGE if event.device == InputEvent.DEVICE_ID_EMULATION else distance >= POINTER_DRAG_PIXELS
 		if event is InputEventMouseButton and event.is_action_released("move_to_pointer"):
 			var released_at: Vector2 = get_canvas_transform().affine_inverse() * event.position
 			var moving_target: bool = perception.findings[_tap_detail].key is Patrol
@@ -1037,7 +1099,8 @@ func _input(event: InputEvent) -> void:
 		_mouse_drag += inverse * event.relative - inverse.origin
 
 func _unhandled_input(event: InputEvent) -> void:
-	if aimed_spell and event.is_action_pressed("ui_cancel"):
+	var right_click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed
+	if aimed_spell and (event.is_action_pressed("ui_cancel") or right_click):
 		player.action_reported.emit("取消施放%s" % aimed_spell.resource_name, &"info")
 		aimed_spell = null
 		get_viewport().set_input_as_handled()
@@ -1064,9 +1127,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and cycle_pickup_wheel(event):
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cast_bolt"):
-		player.cast_spell(Actor.BOLT, &"", null, &"cast_bolt")
+		player.press_bolt(&"cast_bolt")
 		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+	elif right_click:
 		if _held_capsule():
 			_throw_capsule(get_canvas_transform().affine_inverse() * event.position)
 			get_viewport().set_input_as_handled()
@@ -1075,7 +1138,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if player.body.blindfold_level == 0:
 			var world: Vector2 = get_canvas_transform().affine_inverse() * event.position
 			target = perception.enemy_at(perception.scene_at(world))
-		player.cast_spell(Actor.BOLT, &"", target, &"bolt_pointer")
+		player.press_bolt(&"bolt_pointer", target)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cast_perception"):
 		player.cast_spell(Actor.PERCEPTION)
@@ -1086,7 +1149,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			player.action_resolved.emit(false)
 	elif event.is_action_pressed("interact"):
-		if try_interact(interaction_target(), &"interact"):
+		var target := interaction_target()
+		if not target and _can_approach() and _moving_to_interact():
+			player.clear_bolt_press()
+			_approach_left = INTERACT_WINDOW + player.approach_delay()
+			get_viewport().set_input_as_handled()
+		elif try_interact(target, &"interact"):
 			get_viewport().set_input_as_handled()
 		else:
 			player.action_resolved.emit(false)
@@ -1132,6 +1200,8 @@ func _physics_process(delta: float) -> void:
 	run_seconds += delta
 	_update_area_preview()
 	exit_gate.advance(delta, player)
+	if _approach_left > 0.0:
+		_advance_approach(delta)
 	if channel:
 		if player.locked or player.restraint_controls or not _spring_in_reach(channel):
 			_stop_absorption()
@@ -1150,3 +1220,30 @@ func _physics_process(delta: float) -> void:
 		return
 	_camera_follow_started = true
 	create_tween().set_trans(Tween.TRANS_SINE).tween_property(camera, "offset", Vector2.ZERO, 0.45)
+
+func _moving_to_interact() -> bool:
+	# Intent arrives before velocity on the first tick, and while turning in place.
+	return player.step.active or not player.velocity.is_zero_approx() or player.pointer_steering \
+			or not player.movement_keys().is_zero_approx() or not player.movement_stick(true).is_zero_approx()
+
+func _can_approach() -> bool:
+	return not (player.locked or player.restraint_controls or player.posture_target >= 0 or bed.transferring
+			or hold_target or aimed_spell or player.transfer_destination >= 0)
+
+func _advance_approach(delta: float) -> void:
+	# Only the initial empty reach can wait. Never retry a failed interaction.
+	if not Input.is_action_pressed("interact") or not _can_approach():
+		_approach_left = 0.0
+		return
+	if _approach_left > INTERACT_WINDOW:
+		if not _moving_to_interact() or player.exhausted:
+			_approach_left = 0.0
+			return
+		if player.step.active:
+			_approach_left = INTERACT_WINDOW
+	_approach_left -= delta
+	var target := interaction_target()
+	if not target and _approach_left > 0.0: return
+	_approach_left = 0.0
+	if not try_interact(target, &"interact"):
+		player.action_resolved.emit(false)

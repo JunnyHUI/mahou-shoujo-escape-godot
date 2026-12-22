@@ -1,5 +1,6 @@
 extends "res://factory/patrol.gd"
 
+const Playfield := preload("res://factory/playfield.gd")
 const Art := preload("res://factory/art/restraint_turret.svg")
 const HEALTH := 18
 const RANGE := [120.0, 140.0, 160.0, 180.0]
@@ -95,6 +96,10 @@ func _physics_process(delta: float) -> void:
 		encounter.queue_redraw()
 	super(delta)
 
+func _in_player_view() -> bool:
+	# CanvasItem.visible is updated after targeting. Exclude the opaque HUD above the map.
+	return get_global_transform_with_canvas().origin.y >= Playfield.HEADER and sight.can_see(global_position, false, true)
+
 func _update_behavior(delta: float) -> void:
 	attack_wait = maxf(0.0, attack_wait - delta)
 	if reload_left > 0.0: return
@@ -103,7 +108,7 @@ func _update_behavior(delta: float) -> void:
 		return
 	var lure: Node2D = encounter.decoy
 	var use_lure := lure != null and _sees(lure.global_position)
-	if not use_lure and not sees_actor():
+	if (not use_lure and not sees_actor()) or (encounter.alert.tier < 3 and not _in_player_view()):
 		if spotted_for > 0.0: disengage()
 		return
 	if pursuing_decoy != use_lure: disengage()

@@ -162,7 +162,73 @@ func check_low_drawer() -> void:
 	check(not door.points_at_handle(door.get_parent().global_position),"open toolbox body leaves contents selectable")
 	unload_current_scene()
 
+func _field_pose_rows() -> void:
+	const Marker := preload("res://player/marker.gd")
+	var body := Actor.Body.new()
+	root.add_child(body)
+	const Style := Marker.Outfit.MarkerStyle
+	check(Marker.Field.Standing.get_size() == Marker.CELL * Vector2(9, 1), "field: straight hair for all standing strides")
+	check(Marker.base_sheet(Style.ORIGINAL, Pose.STANDING) == Marker.Field.Standing, "field: original standing art")
+	check(Marker.base_sheet(Style.ORIGINAL, Pose.SITTING) == Marker.Field.Original and Marker.base_sheet(Style.ORIGINAL, Pose.SUPINE) == Marker.Field.Original, "field: original seated and lying art unchanged")
+	check(Marker.base_sheet(Style.PR4, Pose.STANDING) == Marker.Field.Original, "field: PR4 keeps its own hair")
+	check(Marker.Field.Original.get_size() == Marker.CELL * Vector2(13, 1), "field: original atlas")
+	check(Marker.Field.Poses.get_size() == Marker.CELL * Vector2(6, 5), "field: PR4 pose atlas")
+	check(Marker.Atlas.get_size() == Marker.CELL * Vector2(25, 10) and Marker.CELL == Vector2(40, 52), "field: native pose and equipment grid")
+	for view in 3:
+		check(Marker._pose_frame(Pose.SUPINE, view, 0) == 12, "field: supine view %d" % view)
+		check(Marker._pose_frame(Pose.STANDING, view, 3, true) == 22 + view, "field: jump overrides stride")
+		for stride in Marker.WALK:
+			check(Marker._pose_frame(Pose.STANDING, view, stride) == stride + view, "field: walking")
+			check(Marker._pose_frame(Pose.CROUCHING, view, stride) == 13 + stride + view, "field: low gait")
+			check(Marker._pose_frame(Pose.SITTING, view, stride) == 9 + view, "field: seated")
+	check(Marker._pose_row(body) == 0, "field: free")
+	body.equip_binding(&"mouth", Actor.Body.Binding.Kind.CLOTH_GAG)
+	check(Marker._pose_row(body) == 0, "field: face overlay leaves pose unchanged")
+	body.equip_binding(&"wrist")
+	check(Marker._pose_row(body) == 1, "field: arms only")
+	body.equip_binding(&"ankle")
+	check(Marker._pose_row(body) == 3 and Marker._pose_row(body, true) == 3, "field: arms and legs")
+	body.take_off(&"wrist")
+	check(Marker._pose_row(body) == 2, "field: legs only")
+	body.take_off(&"ankle")
+	check(Marker._pose_row(body) == 0, "field: release")
+	body.equip_binding(&"toes")
+	check(Marker._pose_row(body) == 2 and Marker._pose_row(body, true) == 0, "field: PR4 has no toe-only leg wrap")
+	body.take_off(&"toes")
+	body.equip_binding(&"suit")
+	check(Marker._pose_row(body) == 3, "field: suit")
+	body.free()
+
+func _leg_fall_gain(p: Actor, free_gain: float) -> void:
+	var stamina := p.stamina
+	var stacked := Actor.FallBalance.new()
+	var prior := 0.0
+	for grade in 4:
+		var raw := Actor.FallBalance.raw_load(3, grade, 2 + mini(grade, 1), 0, 2.0)
+		stacked.clear()
+		stacked.accumulate(199.0, 200.0, raw, 7.2, grade, 5)
+		check(stacked.added > prior, "fall: heavier legs still add risk above the soft cap %d" % grade)
+		check(stacked.sequence.size() == ceili(1.7 * Actor.FallBalance.multiplier(raw, 5)), "fall: original sequence length %d" % grade)
+		prior = stacked.added
+	# Add one site at a time. All four loads stay below the diminishing-returns threshold.
+	for grade in 4:
+		if grade > 0:
+			p.body.equip_binding([&"mid_thigh", &"mid_calf", &"sole"][grade - 1])
+		check(p.body.leg_grade() == grade, "fall: leg fixture %d" % grade)
+		var expected: float = free_gain * [1.0, 1.28 * 0.9, 1.56 * 0.9, 1.72 * 1.35][grade]
+		p.balance.clear()
+		p.stamina = p.stamina_limit
+		p.land_in_place()
+		check(is_equal_approx(p.balance.added, expected), "fall: landing gain at leg grade %d" % grade)
+		duration(p, Pose.CROUCHING)
+		duration(p, Pose.STANDING)
+		check(is_equal_approx(p.balance.added, expected * 2), "fall: rise gain at leg grade %d" % grade)
+	for point in [&"sole", &"mid_calf", &"mid_thigh"]: p.body.take_off(point)
+	p.stamina = stamina
+	p.balance.clear()
+
 func run() -> void:
+	_field_pose_rows()
 	change_scene_to_file(Save.DEBUG_MAP)
 	await scene_changed
 	await physics_frame
@@ -197,7 +263,7 @@ func run() -> void:
 	check(is_equal_approx(duration(p, Pose.STANDING) * 2, standing), "rise is half sit to stand")
 	var gain := p.balance.added - 3
 	check(gain > 0, "unbraced rise adds fall")
-	p.balance.clear()
+	_leg_fall_gain(p, gain)
 	p.body.equip_binding(&"footwear")
 	check(p.body.wearing_heels,"heels fixture")
 	check(is_equal_approx(duration(p,Pose.CROUCHING),sitting),"heels double crouch time")

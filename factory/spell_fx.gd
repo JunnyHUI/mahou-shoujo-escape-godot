@@ -48,10 +48,14 @@ func _on_visibility(active: bool) -> void:
 	else:
 		flash(Cue.REVEALED, actor.global_position)
 
+func sync_cast() -> void:
+	fixture = actor.casting_fixture() as Openable
+	set_process(true)
+	queue_redraw()
+
 func _on_cast(spell: Spell, result: Spell.Result, _method: Spell.Method) -> void:
 	if result == Spell.Result.STARTED:
-		fixture = actor.casting_fixture() as Openable
-		set_process(true)
+		sync_cast()
 		return
 	if result == Spell.Result.FAILED:
 		flash(Cue.FIZZLE, actor.global_position)

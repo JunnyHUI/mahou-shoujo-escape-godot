@@ -13,6 +13,16 @@ func check(ok: bool, reason: String):
 		errors += 1
 		push_error(reason)
 
+func turning(p):
+	var start: Vector2 = p.global_position
+	p.marker.global_rotation = 0.0
+	p.posture_just_changed = false
+	Input.action_press("move_east")
+	p._update_motion(.05)
+	check(is_equal_approx(rad_to_deg(p.marker.global_rotation),16.5), "standing turn at 330 degrees per second")
+	Input.action_release("move_east")
+	p.global_position = start
+
 func walking(p):
 	var b = p.body
 	b.primary_family = b.Binding.Family.LEATHER
@@ -123,6 +133,7 @@ func run():
 	await scene_changed
 	await physics_frame
 	var p = current_scene.player
+	turning(p)
 	walking(p)
 	spells(p)
 	teleport(p)

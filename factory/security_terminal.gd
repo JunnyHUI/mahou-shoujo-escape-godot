@@ -57,7 +57,7 @@ func _ready() -> void:
 		row.add_child(text)
 		text.add_child(Style.label(Security.ACTIONS[i],20,tint))
 		text.add_child(Style.label(details[i],15,Style.Quiet))
-		var value := "−%d" % security.reduction() if i == Security.Command.RECORDS else "%d 秒" % Security.DURATIONS[i]
+		var value := "−%d" % security.reduction() if i == Security.Command.RECORDS else tr("%d 秒") % Security.DURATIONS[i]
 		row.add_child(Style.label("—" if button.disabled else value,20,tint))
 		button.draw.connect(_symbol.bind(button,i,tint))
 		if not first: first = button

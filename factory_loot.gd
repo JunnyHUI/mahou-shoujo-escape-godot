@@ -11,6 +11,7 @@ const Key = preload("res://items/cell_door_key.tres")
 const BindingKey = preload("res://items/restraint_key.tres")
 const Papers := [preload("res://items/file_silver.svg"), preload("res://items/file_azure.svg"), preload("res://items/file_gold.svg")]
 const Tapes := [preload("res://items/tape_silver.svg"), preload("res://items/tape_azure.svg"), preload("res://items/tape_gold.svg")]
+const Needle := preload("res://items/needle.tres")
 const Capsule = preload("res://items/shock_capsule.tres")
 const Remote := preload("res://items/remote.gd")
 const RARITY_REVISION := 8
@@ -46,6 +47,7 @@ const TOOL_ICONS := {
 	6:preload("res://items/tailor_shears.svg"), 7:preload("res://items/pick_set.svg")}
 
 # Template, name, uses, effect, time, eligible rooms.
+const Supplies := preload("res://player/star_pool.gd")
 const TOOLS = [
 	[Saw,"生锈的锯条",3,.05,1.,["旧工具间","旧件间","退件库"]],
 	[Knife,"剪刀",5,.05,1.,["包装杂物间","发货间","员工休息室"]],
@@ -119,6 +121,7 @@ static func tool(index:int)->Item:
 		item.inspection_note=""
 		item.inspect_model=VARIANT_MODELS[index]
 		item.pixel_inspection=true
+	item.supply_id=Supplies.TOOLS[index]
 	item.stock_rooms=tool_rooms(index)
 	item.display_name=spec[1]
 	item.tier=1 if index<4 else (2 if index<6 else 3)
@@ -170,10 +173,12 @@ static func place(bins:Array, item:Item, eligible:Array, excluded:Array=[])->Fix
 static func restraint_key()->Item:
 	var key:Item=BindingKey.duplicate()
 	key.tier=2
+	key.supply_id=&"binding_key"
 	return key
 
 static func master_key()->Item:
 	var key:=restraint_key()
+	key.supply_id=&"master_key"
 	key.display_name="万能钥匙"
 	key.icon=preload("res://items/master_key.svg")
 	key.key_for=&""
@@ -181,6 +186,25 @@ static func master_key()->Item:
 	key.rarity=Item.Rarity.RARE
 	key.inspection_note="万能钥匙能开一把普通门锁、保险柜锁或拘束具锁。刷卡门仍需钥匙卡。"
 	return key
+
+static func supply(id:StringName)->Item:
+	match id:
+		&"capsule": return Capsule.duplicate()
+		&"binding_key": return restraint_key()
+		&"master_key": return master_key()
+	if id in Supplies.CARDS:
+		var card:=access_card(String(id).trim_prefix("access_"),id)
+		card.rarity=Item.Rarity.RARE
+		card.icon=preload("res://items/star_archive.svg") if id==&"access_档案室" else preload("res://items/star_monitor.svg")
+		return card
+	var index:=Supplies.TOOLS.find(id)
+	return tool(index) if index>=0 else null
+
+static func stocked(key:String)->Item:
+	var item:=supply(key.get_slice("/",0))
+	if not item:return null
+	item.uses_spent=key.get_slice("/",1).to_int()
+	return item if item.uses_spent>=0 and item.remaining_uses>0 else null
 
 static func enemy_key(rng:RandomNumberGenerator)->Item:
 	return master_key() if rng.randf()<0.2 else restraint_key()

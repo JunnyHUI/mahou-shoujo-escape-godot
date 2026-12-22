@@ -3,6 +3,8 @@ extends Control
 const Build := preload("res://player/talent_build.gd")
 const Skills := Build.Skills
 const Strip := preload("res://factory/status_strip.gd")
+const GuideFont := preload("res://factory/art/fonts/body.otf")
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Art := preload("res://factory/talent_art.gd")
 const Categories := ["普通", "罕见", "稀有"]
@@ -88,10 +90,10 @@ func _make_group(group: Array, category: int) -> void:
 		if not rank: glyph.modulate.a = 0.55
 		menu._label(row, Rect2(78, 0, 208, 64), Skills.NAMES[id], 22, Style.Paper if rank else Style.Quiet)
 		if rank:
-			menu._label(row, Rect2(286, 0, 85, 64), "%d 级" % rank, 19, Style.Mint)
+			menu._label(row, Rect2(286, 0, 85, 64), tr("%d 级") % rank, 19, Style.Mint)
 		else:
 			menu._icon(row, Vector2(294, 21), Style.LockIcon, 22)
-		menu._label(row, Rect2(388, 0, 110, 64), "占 %d 位" % Skills.COST[id], 18, Style.Quiet)
+		row.draw.connect(_draw_cost.bind(row,id,rank))
 		var button: Button = menu._button(self, Rect2(548, y + 8, 120, 48), "", _toggle.bind(i))
 		button.focus_neighbor_left = button.get_path_to(row)
 		button.focus_entered.connect(_select.bind(i))
@@ -114,6 +116,20 @@ func _make_group(group: Array, category: int) -> void:
 		tab.add_theme_color_override("font_" + state + "_color", Style.Gold)
 	tabs.append(tab)
 
+func _draw_cost(row: Button, id: StringName, rank: int) -> void:
+	var ink := Style.Mint if build.skills.has(id) else (Night.Gold if rank else Style.Quiet)
+	for j in Skills.COST[id]:
+		var at := Vector2(399+20*j,32)
+		Art.diamond(row,at,7,ink,false)
+		Art.diamond(row,at,3,ink)
+	if not rank:
+		var need: int = Skills.thresholds(id)[0]
+		var have: int = build.progress.tapes.get(id,0)
+		var tape_icon: Texture2D = preload("res://factory_loot.gd").Tapes[Skills.group(id)]
+		row.draw_texture_rect(tape_icon,Rect2(532,10,28,28),false)
+		_meter(Rect2(532, 41, 108, 5), have, need, Style.Gold,row)
+		row.draw_string(GuideFont,Vector2(569,31),"%d / %d" % [have,need],HORIZONTAL_ALIGNMENT_CENTER,68,17,Style.Quiet)
+
 func _make_detail() -> void:
 	icon = menu._icon(self, Vector2(751, 135), null, 66)
 	title = menu._label(self, Rect2(838, 123, 370, 52), "", 30, Style.Paper, HORIZONTAL_ALIGNMENT_LEFT, true)
@@ -123,7 +139,7 @@ func _make_detail() -> void:
 	goal = menu._label(self, Rect2(1125, 626, 130, 40), "", 20, Style.Print, HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
 		var y := RankTop + i * RankStep
-		rank_labels.append(menu._label(self, Rect2(784, y, 72, 108), "%d 级" % (i + 1), 20))
+		rank_labels.append(menu._label(self, Rect2(784, y, 72, 108), tr("%d 级") % (i + 1), 20))
 		var text: Label = menu._label(self, Rect2(857, y, 379, 108), "", 20)
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		descriptions.append(text)
@@ -165,6 +181,7 @@ func _refresh_loadout() -> void:
 		var id: StringName = ids[i]
 		var level := levels[i]
 		var on := build.skills.has(id)
+		rows[i].queue_redraw()
 		var missing: int = used + Skills.COST[id] - build.capacity()
 		var button := switches[i]
 		button.disabled = not on and (not level or missing > 0)
@@ -174,7 +191,7 @@ func _refresh_loadout() -> void:
 		button.text = "卸下" if on else ("差 %d 位" % missing if missing > 0 else "装上")
 		button.add_theme_color_override("font_color", Style.Mint if on else Style.Paper)
 		button.accessibility_name = button.text + " " + Skills.NAMES[id]
-		var state := "已装备" if on else ("%d 级" % level if level else "未学会")
+		var state := "已装备" if on else (tr("%d 级") % level if level else "未学会")
 		rows[i].accessibility_name = "%s，%s，占 %d 位" % [Skills.NAMES[id], state, Skills.COST[id]]
 		var jump := shortcuts[i]
 		jump.visible = on
@@ -227,11 +244,11 @@ func _select(index: int) -> void:
 	if id == &"blade": note.text = "需携带「魔力刃」"
 	queue_redraw()
 
-func _meter(rect: Rect2, amount: int, total: int, ink: Color) -> void:
+func _meter(rect: Rect2, amount: int, total: int, ink: Color, canvas: CanvasItem = self) -> void:
 	var gap := 3.0
 	var step := (rect.size.x + gap) / total
 	for i in total:
-		draw_rect(Rect2(rect.position + Vector2.RIGHT * step * i, Vector2(step - gap, rect.size.y)), ink if i < amount else Style.Edge)
+		canvas.draw_rect(Rect2(rect.position + Vector2.RIGHT * step * i, Vector2(step - gap, rect.size.y)), ink if i < amount else Style.Edge)
 
 func _paint() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#131a30"))
@@ -241,9 +258,11 @@ func _paint() -> void:
 	for y in [100, 728]:
 		draw_line(Vector2(0, y), Vector2(size.x, y), Art.Rule)
 	draw_line(Vector2(DetailX, 100), Vector2(DetailX, 728), Art.Rule)
-	draw_rect(Rect2(Vector2.ZERO, size), Style.Edge, false, 1)
+	Art.frame(self)
+	Night.orbit(self,Vector2(784,168),39,Night.Violet)
+	Night.line(self,Vector2(758,606),Vector2(1255,606),Night.Violet)
 	var center := Vector2(61, 50)
-	draw_arc(center, 23, 0, TAU, 48, Style.Gold, 1.4, true)
+	Night.orbit(self,center,28,Night.Gold)
 	Style.spark(self, center, 19, Style.Gold)
 	Style.spark(self, center + Vector2(18, -16), 7, Style.Paper)
 	_meter(Rect2(464, 65, 292, 9), used, build.capacity(), Style.Mint)

@@ -1,5 +1,7 @@
 extends "res://factory/factory.gd"
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 const SceneFurnishing:=preload("res://pixel_top/furnishing.gd")
 const Stool := preload("res://pixel_top/stool.gd")
 var stools: Array[Stool] = []
@@ -46,6 +48,7 @@ var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
 var layout_revision := Vaults.REVISION
+var needle_home:Vector2
 var _pickup_scan := 0.0
 var prior_duct: Array
 var resume_data := {}
@@ -81,6 +84,8 @@ var _nearby_cells:Dictionary[Vector2i,Nearby]={}
 var _empty_cell:=Nearby.new()
 var _chosen_loot:Actor.Item
 @onready var contents_panel:=preload("res://container_contents.gd").new()
+var _box_options:=-1
+var _box_pocket_available:=false
 var readers:Array[AccessDoor]=[]
 var total:=0
 var escaped:=false
@@ -104,6 +109,8 @@ func _enter_tree()->void:
 	elif layout_revision >= MapFloor.RANDOM_REVISION:
 		floor_plan.generate(run_seed)
 	for furnishing in floor_plan.active_plan.furnishings:
+		if furnishing[0]=="sewing-bench" and furnishing[3]=="束具加工间":
+			needle_home=MapFloor.world(furnishing[1],furnishing[2])+Vector2(8,4)*MapFloor.PLAN_SCALE
 		if furnishing[0]=="cot":
 			var cot:Actor.Bed=$Equipment/CellOneBed
 			cot.position=MapFloor.world(furnishing[1],furnishing[2])
@@ -283,6 +290,8 @@ func _ready()->void:
 	contents_panel.take_requested.connect(_take_listed_item)
 	contents_panel.inspect_requested.connect(_inspect_listed_item)
 	contents_panel.gui_input.connect(_contents_input)
+	hud.prompt_resolved.connect(_sync_box_prompt)
+	player.inventory.changed.connect(func():_box_options=-1)
 	hud.add_child(contents_panel)
 	hud.move_child(contents_panel,0)
 	hud.event_log.attach(hud.console.map_header,contents_panel)
@@ -296,8 +305,38 @@ func _ready()->void:
 	player.inventory.received.connect(hud.mission_pickup.bind(card_rooms.get("监控室",&"")))
 	if not resume_data.is_empty():
 		ready.connect(RunState.restore.bind(self),CONNECT_ONE_SHOT)
+	if resume_data.is_empty() or not resume_data.items.records.any(func(row):return row.size()>10 and row[10].get("needle",false)):
+		_place_needle()
+	if get_tree().has_meta(Progress.Pool.PENDING):
+		var keys:Array=get_tree().get_meta(Progress.Pool.PENDING)
+		get_tree().remove_meta(Progress.Pool.PENDING)
+		if not debug_factory and resume_data.is_empty() and not _load_supplies(keys):
+			hud.event_log.record("背包未装入，物品仍在仓库。",&"blocked")
 	minimap.expand_requested.connect(open_map)
 	minimap.follow(player.position,player.marker.global_rotation)
+
+func _load_supplies(keys:Array)->bool:
+	var bag:=player.inventory
+	if player.magic_proficiency<5 or keys.size()>bag.pockets.size():return false
+	var items:=keys.map(Loot.stocked)
+	if items.has(null) or bag.pockets.any(func(item):return item!=null):return false
+	# Move the seeded cards only after payment. Their original save IDs stay intact.
+	var sources:={}
+	for i in items.size():
+		var code:StringName=items[i].key_for
+		if code not in Progress.Pool.CARDS:continue
+		for box in containers:
+			var slot:=box.loot.find_custom(func(item):return item.key_for==code)
+			if slot<0:continue
+			items[i]=box.loot[slot]
+			sources[items[i]]=box
+			break
+		if not sources.has(items[i]):return false
+	if not player.build.progress.withdraw(keys):return false
+	for card in sources:sources[card].loot.erase(card)
+	for i in items.size():bag.pockets[i]=items[i]
+	bag.changed.emit()
+	return true
 
 func _teleport_randomly() -> bool:
 	# The floor grid excludes fixed furniture, thresholds and the exit landing.
@@ -364,11 +403,25 @@ func _roll_tool_duct() -> Array[WallVent]:
 	tree.set_meta(&"last_tool_duct", [entry, exit])
 	return _mount_duct(entry, exit)
 
+func needle_height_at(point:Vector2)->int:
+	return Actor.Item.Height.MEDIUM if point.is_equal_approx(needle_home) else player.support_height_at(point)
+
+func _place_needle()->void:
+	var ground:=GroundPickup.new()
+	$GroundItems.add_child(ground)
+	ground.global_position=needle_home
+	ground.stock(Loot.Needle,needle_height_at)
+	_register_ground(ground)
+
 func _drop_enemy_loot(unit:Patrol)->void:
 	if not unit.bonus_claimed:
 		unit.cargo.append(Loot.enemy_key(drop_rng))
 		unit.bonus_claimed=true
+	_drop_cargo(unit)
+
+func _drop_cargo(unit:Patrol)->void:
 	if unit.cargo.is_empty():return
+	var first:Actor.Item=unit.cargo[0]
 	var names:=PackedStringArray()
 	var landings:=PackedVector2Array()
 	for item in unit.cargo:
@@ -379,7 +432,9 @@ func _drop_enemy_loot(unit:Patrol)->void:
 		names.append(item.inventory_label())
 	unit.cargo.clear()
 	unit.sensed_cargo=0
-	player.action_reported.emit(unit.title+"掉落了"+"、".join(names),&"machine")
+	var brief := "掉落 " + names[0]
+	if names.size()>1: brief += " 等%d件" % names.size()
+	player.report_action(unit.title+"掉落了"+"、".join(names), &"machine", first, brief)
 
 func _scan_drops(delta:float)->void:
 	if $GroundItems.get_child_count()==0:return
@@ -391,6 +446,7 @@ func _scan_drops(delta:float)->void:
 		if ground.patrol_delay>0:
 			ground.patrol_delay=maxf(0,ground.patrol_delay-_pickup_scan)
 			continue
+		if ground.item.is_needle and ground.global_position.is_equal_approx(needle_home):continue
 		$PatrolEncounter.collect_in_passage(ground)
 
 func _seize(entire_map:bool,keep:Array[int]=[])->Array[Actor.Item]:
@@ -457,6 +513,9 @@ func reset_after_custody()->void:
 	var keep:=player.inventory.custody_protection(player.build.skill(&"pyramid"),drop_rng)
 	var loose:Array[Actor.Item]=[]
 	for item in _seize(true,keep):
+		if item.is_needle:
+			_place_needle()
+			continue
 		if player.dispel_magic_knife(item):continue
 		if item.is_room_key():_drop_item(item,true)
 		else:loose.append(item)
@@ -659,6 +718,7 @@ func make_ui(plan:Dictionary)->void:
 	$PatrolEncounter.alert_changed.connect(_refresh_counter)
 	$PatrolEncounter.visit_changed.connect(_refresh_counter)
 	$PatrolEncounter.enemy_disabled.connect(_drop_enemy_loot)
+	$PatrolEncounter.cargo_released.connect(_drop_cargo)
 	$PatrolEncounter.start_shift(player.position,initial_alert,debug_factory,not resume_data.is_empty())
 	_refresh_counter()
 	minimap.security=$PatrolEncounter.security
@@ -907,13 +967,18 @@ func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 		if interaction_slot(prop)==ThinHook.RELEASE_SLOT:return prop
 	var native:=super(pointer_world,precise)
 	if player.restraint_controls:return native
+	# A spring covers a wider area than a handle or a search contact.
+	var spring:=native as ManaSpring
+	if spring:
+		native=_nearest_openable(pointer_world,precise)
+		if native and not native.get_parent() is Fixture:native=null
 	var preferred:=native.get_parent() if native else null
 	if native and not preferred is Fixture:
 		# Only a deliberate list selection can take priority over a nearby drop.
 		if pointer_world!=Vector2.INF or not _chosen_loot or native not in pickup_choices:return native
 		preferred=contents_panel.source
 		if not preferred or _chosen_loot not in preferred.loot:return native
-	if not native:
+	if not native and not spring:
 		for prop in _nearby().scenery:
 			if not prop is ThinHook and not prop is Stool and not (prop is SceneFurnishing and prop.kind=="monitor-console"):continue
 			if pointer_world!=Vector2.INF and not prop.survey_bounds().grow(2).has_point(pointer_world):continue
@@ -925,21 +990,25 @@ func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 	if native and pointer_world!=Vector2.INF and native.points_at_handle(pointer_world):return native
 	var distance:=INF
 	for prop in _nearby().containers:
+		# A click on the box body opens its details, even outside the handle.
+		if spring and precise and prop.survey_bounds().has_point(pointer_world):spring=null
 		if native and pointer_world==Vector2.INF and preferred!=prop:continue
 		if not prop.door.opened or prop.global_position.distance_squared_to(origin)>SEARCH_RANGE**2:continue
 		var item:=_search_candidate(prop)
 		if not item:continue
 		for i in Fixture.CONTACTS[prop.kind].size():
 			var at:=prop.to_global(Fixture.CONTACTS[prop.kind][i])
-			var d:=origin.distance_squared_to(at)
-			if d>=distance or (pointer_world!=Vector2.INF and prop.display_contact(at).distance_squared_to(pointer_world)>7.0**2):continue
+			var d:=origin.distance_squared_to(at) if pointer_world==Vector2.INF else prop.display_contact(at).distance_squared_to(pointer_world)
+			if d>=distance or (pointer_world!=Vector2.INF and d>7.0**2):continue
 			if accessible_slot(prop,at,item)<0:continue
 			best=prop
 			best_item=item
 			best.selected_contact=i
 			distance=d
 	if best and best_item!=_box_item(best):_chosen_loot=best_item
-	return best if best else native
+	if best:return best
+	if spring and pointer_world==Vector2.INF and native and native.opened:return spring
+	return native if native else spring
 
 func _box_item(box:Fixture)->Actor.Item:
 	if box.loot.is_empty():return null
@@ -1033,7 +1102,7 @@ func _finish_interaction(target:Node2D,slot:int,source:StringName,displacement:=
 		var keypad:=preload("res://factory/vault_keypad.gd").new()
 		keypad.stage=self
 		keypad.door=target
-		keypad.wrong_code.connect($PatrolEncounter.trigger_alarm.bind(target.interaction_point()))
+		keypad.wrong_code.connect($PatrolEncounter.trigger_alarm.bind(target.interaction_point(),10,"密码错误"))
 		ui.add_child(keypad)
 		return true
 	if target is SceneFurnishing:
@@ -1050,6 +1119,11 @@ func _finish_interaction(target:Node2D,slot:int,source:StringName,displacement:=
 		if slot==ThinHook.RELEASE_SLOT:
 			target.release()
 			player.action_reported.emit("已脱钩",&"release")
+			player.action_resolved.emit(true)
+			return true
+		if target.first_available(player)==ThinHook.Binding.BEADS:
+			if not target.attach(player,ThinHook.Binding.BEADS):return false
+			player.action_reported.emit("已挂上拉珠，往外拉",&"release")
 			player.action_resolved.emit(true)
 			return true
 		var trial:=preload("res://factory/hook_trial.gd").new()
@@ -1092,6 +1166,21 @@ func _present_box_items(box:Fixture)->int:
 		contents_panel.show_slot(item,reachable[stack],bag,stack)
 	contents_panel.full_hint.visible=full and count==0
 	return count
+
+func _sync_box_prompt(target:Node2D)->void:
+	var box:=contents_panel.source
+	if not box:return
+	# Share one selection with the HUD. Reach changes on physics ticks, inventory
+	# and pocket affordability can change between two ticks.
+	var pocket:=player.can_access_pocket()
+	if _box_options<0 or pocket!=_box_pocket_available:
+		_box_options=_present_box_items(box)
+		_box_pocket_available=pocket
+	var searching:=hold_target==box
+	var active:=searching or target==box
+	var keyboard:bool=not $InputDevice.using_touch and not $InputDevice.using_gamepad
+	var can_cycle:=_box_options>0 and (not pickup_choices.is_empty() or (active and _box_options>1))
+	contents_panel.mark(_box_item(box) if active else null,hold_progress() if searching else -1.0,keyboard and can_cycle and not searching)
 
 func _can_select_listed_item(box:Fixture,item:Actor.Item)->bool:
 	if get_tree().paused or not is_processing_unhandled_input() or player.locked or player.restraint_controls or player.escape.target or aimed_spell:return false
@@ -1165,7 +1254,9 @@ func finish_box_pickup(target:Fixture,item:Actor.Item,consumed:=false)->void:
 	perception.observe(item)
 	perception.contents_changed(target)
 	if consumed:return
-	player.action_reported.emit("找到%s · %s" % [item.display_name,"已搜空" if target.searched else "箱内还有物品"],&"take")
+	var status := "已搜空" if target.searched else "箱内还有物品"
+	var brief := item.display_name + (" · 已搜空" if target.searched else "")
+	player.report_action("%s · 找到%s · %s" % [target.title(),item.display_name,status], &"take", item, brief)
 	player.action_resolved.emit(true)
 
 func _refresh_counter()->void:
@@ -1180,14 +1271,14 @@ func open_map()->void:
 func _show_overview()->void:
 	$Sight.sync_exploration()
 	$RoomSight.memory.upload()
-	overview.follow(player.position,player.marker.global_rotation,player.posture)
+	overview.follow(player.position,player.marker.global_rotation,player.posture,player.body)
 	overview.show()
 	overview.queue_redraw()
 	get_tree().paused=true
 
 func _input(event:InputEvent)->void:
 	if get_tree().paused:return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_M:
+	if event is InputEventKey and event.pressed and not event.echo and Keys.matches(event, &"map"):
 		if player.restraint_controls:return
 		open_map()
 		get_viewport().set_input_as_handled()
@@ -1200,7 +1291,7 @@ func _advance_duct() -> void:
 	var motion := _duct_motion
 	_duct_motion = Vector2.ZERO
 	if _duct_arrival or _blocked_duct:
-		var keys := Input.get_vector("move_west","move_east","move_north","move_south")
+		var keys := player.movement_keys()
 		var stick := player.movement_stick()
 		if keys.is_zero_approx() and stick.is_zero_approx() and not player.pointer_steering:
 			_duct_arrival = null
@@ -1290,20 +1381,14 @@ func _physics_process(delta:float)->void:
 	var previous:Fixture=contents_panel.source
 	contents_panel.display(box if _can_view_contents(box) else null,hud.console.map_header.get_rect())
 	if previous!=contents_panel.source and (not contents_panel.source or _chosen_loot not in box.loot):_chosen_loot=null
-	if contents_panel.source:
-		var searching:=hold_target==box
-		var active:bool=searching or hud.prompt_target==box
-		var keyboard:bool=not hud.input_device.using_touch and not hud.input_device.using_gamepad
-		var options:=_present_box_items(box)
-		var can_cycle:bool=options>0 and (not pickup_choices.is_empty() or (active and options>1))
-		contents_panel.mark(_box_item(box) if active else null,hold_progress() if searching else -1.0,keyboard and can_cycle and not searching)
+	_box_options=-1
 	if previous!=contents_panel.source and perception.selected>=0:
 		var inspected:Variant=perception.findings[perception.selected].key
 		if inspected is Fixture and (inspected==previous or inspected==contents_panel.source):
 			perception.survey_changed.emit()
 	if not debug_factory and _shown_inspection!=$PatrolEncounter.inspection_seconds:_refresh_counter()
 	minimap.visible=not player.restraint_controls and is_processing_unhandled_input() and not hud.event_log.expanded
-	minimap.position=Vector2(12,hud.console.dock.position.y-minimap.size.y-10)
+	minimap.position=Vector2(12,hud.console.poses.position.y-minimap.size.y-16)
 	minimap.follow(player.position,player.marker.global_rotation)
 	mission.visible=minimap.visible
 	mission.position=minimap.position-Vector2(0,mission.size.y+4)

@@ -1,0 +1,10 @@
+[gd_resource type="AtlasTexture" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_opener.png" id="1_vsrhq"]
+
+[resource]
+resource_name = "开口器"
+atlas = ExtResource("1_vsrhq")
+region = Rect2(0, 0, 200, 88)
+margin = Rect2(234, 340, 462, 2322)
+filter_clip = true

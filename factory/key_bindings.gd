@@ -1,0 +1,155 @@
+extends Node
+
+signal changed
+
+const BuildMode := preload("res://factory/build_mode.gd")
+const Options := preload("res://factory/display_options.gd")
+const Groups := {
+	"移动": {
+		&"move_north":"向上", &"move_south":"向下", &"move_west":"向左", &"move_east":"向右",
+		&"sprint":"加速", &"switch_gait":"切换步态", &"toggle_reverse":"后退",
+		&"posture_stand":"站立", &"posture_crouch":"蹲下", &"posture_sit":"坐下", &"posture_lie":"仰躺",
+	},
+	"交互": {
+		&"interact":"交互", &"mouth_nudge":"用口拨动", &"cycle_pickup":"切换拾取目标",
+		&"cycle_item_slot":"切换道具栏", &"transfer_item":"道具换位", &"discard_item":"丢弃道具",
+		&"use_remote":"使用遥控器", &"inspect_body":"部位详情", &"map":"地图", &"history":"事件记录",
+		&"restart":"结算后再来一局",
+	},
+	"战斗": {
+		&"punch":"近身打 / 波动拳", &"kick":"飞踢", &"cast_bolt":"魔法弹",
+		&"cast_perception":"感知术", &"cycle_findings":"切换感知目标",
+	},
+	"法术栏": {
+		&"spell_1":"栏位 1", &"spell_2":"栏位 2", &"spell_3":"栏位 3", &"spell_4":"栏位 4",
+		&"spell_5":"栏位 5", &"spell_6":"栏位 6", &"spell_7":"栏位 7", &"spell_8":"栏位 8",
+		&"spell_9":"栏位 9", &"spell_10":"栏位 10", &"spell_11":"栏位 11",
+	},
+	"小游戏": {
+		&"trial_pause":"暂停小游戏", &"pick_hit":"撬锁确认", &"retry":"重试挣扎", &"reveal":"显示挂钩",
+	},
+}
+const SpellKeys := [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9,KEY_0,KEY_MINUS]
+const Extra := {&"map":KEY_M, &"history":KEY_H, &"restart":KEY_R, &"trial_pause":KEY_P, &"pick_hit":KEY_SPACE, &"retry":KEY_R, &"reveal":KEY_V}
+const Movement := [&"move_west",&"move_east",&"move_north",&"move_south"]
+const FallKeys := [KEY_A,KEY_D,KEY_W,KEY_S]
+# Only simultaneous controls compete. The field and modal trials share R and V by default.
+const Field := 1
+const Struggle := 2
+const Pick := 4
+const Hook := 8
+const Results := 16
+const Contexts := {
+	&"restart":Results,
+	&"move_west":Field|Struggle|Hook, &"move_east":Field|Struggle|Hook,
+	&"move_north":Field|Hook, &"move_south":Field|Hook,
+	&"posture_stand":Field|Hook, &"posture_crouch":Field|Hook,
+	&"trial_pause":Struggle|Pick, &"pick_hit":Pick, &"retry":Struggle, &"reveal":Hook,
+}
+static var defaults := {}
+static var labels := {}
+static var bindings := {}
+static var spell_codes: Array = []
+
+func _enter_tree() -> void:
+	for group: Dictionary in Groups.values():
+		labels.merge(group)
+	if not BuildMode.allows_tools(): labels.erase(&"reveal")
+	for action: StringName in labels:
+		if action in Extra:
+			defaults[action] = Extra[action]
+		elif action in Groups["法术栏"]:
+			defaults[action] = SpellKeys[Groups["法术栏"].keys().find(action)]
+		else:
+			defaults[action] = ProjectSettings.get_setting("input/" + action).events[0].physical_keycode
+	reload_keys()
+
+func reload_keys() -> void:
+	var config := ConfigFile.new()
+	config.load(Options.settings_path)
+	var saved = config.get_value("keyboard", "bindings", {})
+	var layout := defaults.duplicate()
+	if saved is Dictionary:
+		for action in layout:
+			var code = saved.get(String(action))
+			if code is int and allowed(code):
+				layout[action] = code
+	_apply(layout if valid(layout) else defaults)
+
+static func allowed(code: int) -> bool:
+	# Arrows are the fixed secondary movement bindings. Menu navigation stays available.
+	return code > 0 and code < KEY_UNKNOWN and not OS.get_keycode_string(code).is_empty() and code not in [
+		KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN,
+		KEY_CTRL, KEY_ALT, KEY_META, KEY_CAPSLOCK, KEY_NUMLOCK, KEY_SCROLLLOCK, KEY_PRINT,
+	]
+
+static func conflict(layout: Dictionary, action: StringName, code: int) -> StringName:
+	for other in layout:
+		if other != action and layout[other] == code and (Contexts.get(action,Field) & Contexts.get(other,Field)):
+			return other
+	return &""
+
+static func valid(layout: Dictionary) -> bool:
+	if layout.size() != defaults.size(): return false
+	for action in defaults:
+		if not layout.get(action) is int or not allowed(layout[action]) or conflict(layout, action, layout[action]) != &"":
+			return false
+	return true
+
+func save_layout(layout: Dictionary) -> bool:
+	if not valid(layout): return false
+	var overrides := {}
+	for action in layout:
+		if layout[action] != defaults[action]:
+			overrides[String(action)] = layout[action]
+	var saved := Options.store_option("keyboard", "bindings", overrides)
+	_apply(layout)
+	return saved
+
+func _apply(layout: Dictionary) -> void:
+	for action in layout:
+		if not InputMap.has_action(action): continue
+		# Replace only the primary keyboard event. Keep arrow keys, dead zones and gamepad bindings.
+		var events: Array = ProjectSettings.get_setting("input/" + action).events
+		InputMap.action_erase_events(action)
+		var primary := InputEventKey.new()
+		primary.physical_keycode = layout[action]
+		InputMap.action_add_event(action, primary)
+		for i in range(1,events.size()):
+			InputMap.action_add_event(action,events[i])
+	bindings = layout.duplicate()
+	spell_codes.clear()
+	for action in Groups["法术栏"]: spell_codes.append(bindings[action])
+	changed.emit()
+
+static func code_of(event: InputEventKey) -> Key:
+	return event.physical_keycode if event.physical_keycode else event.keycode
+
+static func matches(event: InputEventKey, action: StringName) -> bool:
+	return code_of(event) == bindings.get(action)
+
+static func key_name(code: int) -> String:
+	if code >= KEY_EXCLAM and code <= KEY_ASCIITILDE: return String.chr(code)
+	match code:
+		KEY_SPACE: return "空格"
+		KEY_SHIFT: return "Shift"
+		KEY_TAB: return "Tab"
+		KEY_PAGEUP: return "PgUp"
+		KEY_PAGEDOWN: return "PgDn"
+		KEY_BACKSPACE: return "退格"
+		KEY_DELETE: return "Del"
+		KEY_INSERT: return "Ins"
+	return OS.get_keycode_string(code).replace("Kp ", "Num")
+
+static func label(action: StringName) -> String:
+	return key_name(bindings[action])
+
+static func fall_code(event: InputEventKey) -> int:
+	for i in Movement.size():
+		if matches(event,Movement[i]) or event.is_action(Movement[i]):
+			return FallKeys[i]
+	return 0
+
+static func fall_label(code: int) -> String:
+	return label(Movement[FallKeys.find(code)])
+

@@ -12,6 +12,8 @@ const REGULAR_COUNT := 10
 const POWER_SCALE := 0.75
 const DRAIN := [0.25 * POWER_SCALE, POWER_SCALE, 1.5 * POWER_SCALE, 2.0 * POWER_SCALE]
 const RING_BASE := 0.4
+const WAND_BASE := 0.60
+var wand := false
 const EGG_BASE := 0.15
 const RELEASE_GAIN := 10.0
 const START_CD := 30.0
@@ -47,8 +49,9 @@ var light: float:
 var clip_time: float:
 	get: return fposmod(elapsed - offset, LENGTH)
 
-func _init(level: int) -> void:
-	capacity = 120.0 * POWER_SCALE * level
+func _init(level: int, is_wand := false) -> void:
+	wand = is_wand
+	capacity = 120.0 * POWER_SCALE * level * (2 if wand else 1)
 	charge = capacity
 
 func configure(alert: int) -> void:
@@ -152,6 +155,19 @@ func restore(row: Dictionary) -> void:
 
 static func interruption_chance(value: float) -> float:
 	return 0.0 if value < 50.0 else lerpf(0.05,0.35,clampf((value - 50.0)/50.0,0.0,1.0))
+
+# A short burst finishes at silence even if the next pulse is much later.
+func pulse_phase() -> float:
+	if not running or band == 0 or clip < 0 or tick <= 0: return -1.0
+	var pattern: Array = Library.CLIPS[clip]
+	var times: Array = pattern[2]
+	var start := float(times[tick - 1])
+	var end := float(times[tick]) if tick < times.size() else LENGTH
+	for span in pattern[1]:
+		if span[1] > start:
+			end = minf(end, span[1])
+			break
+	return clampf((clip_time - start) / (end - start), 0.0, 1.0)
 
 func _pick_clip() -> int:
 	var count := clips_per_tier()

@@ -1,0 +1,10 @@
+[gd_resource type="AtlasTexture" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/reserve/插入式震动棒.png" id="1_pqo3y"]
+
+[resource]
+resource_name = "插入式震动棒"
+atlas = ExtResource("1_pqo3y")
+region = Rect2(0, 0, 208, 208)
+margin = Rect2(226, 1080, 454, 2202)
+filter_clip = true

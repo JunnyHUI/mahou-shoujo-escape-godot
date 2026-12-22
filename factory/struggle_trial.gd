@@ -1,9 +1,12 @@
 extends Control
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 const Style := preload("res://factory/interface_finish.gd")
 const Round := preload("res://player/balance_struggle.gd")
 const Binding := Round.Binding
 const Board := preload("res://factory/struggle_board.gd")
+const Instrument := Board.Instrument
 const SlipBoard := preload("res://factory/slip_board.gd")
 const Slip := SlipBoard.Slip
 const Inspector := preload("res://factory/body_inspector.gd")
@@ -11,10 +14,13 @@ signal practice_closed
 signal practice_tension(item: Binding)
 const TouchSticks := preload("res://factory/touch_sticks.gd")
 var sticks := TouchSticks.new(TouchSticks.Mode.SIDES)
-var shade := ColorRect.new()
+var shade := Control.new()
 var board := Board.new()
 var slip_board := SlipBoard.new()
 var title := Label.new()
+var gear_mark := Control.new()
+var full_round := Control.new()
+var damage_factor := Style.label("", 18, Board.CORAL)
 const METHODS := [Binding.Method.STRUGGLE, Binding.Method.SLIP]
 var target_slot: StringName
 var target_picker := OptionButton.new()
@@ -31,6 +37,7 @@ const Voice := preload("res://factory/qte_voice.gd")
 var voice := Voice.new()
 var result := Label.new()
 var result_row := HBoxContainer.new()
+var drain := Style.label("", 18, Style.Mint)
 var again := Button.new()
 var close_button := Button.new()
 var pause_button := Button.new()
@@ -64,7 +71,15 @@ var sources := [{}, {}]
 var released_until_up := [false, false]
 var axes := [false, false]
 var mouse_keys := false
-var instrument_panel := PanelContainer.new()
+const Monitor := preload("res://factory/trial_monitor.gd")
+const Head := 88.0
+const Foot := 98.0
+var monitor := Monitor.new()
+var instrument_panel := preload("res://factory/qte_stage.gd").new()
+var header := HBoxContainer.new()
+var page := VBoxContainer.new()
+var footer := HBoxContainer.new()
+var action_row := HBoxContainer.new()
 var _entry_tween: Tween
 var _switching_round := false
 var portrait := preload("res://factory/qte_portrait.gd").new()
@@ -78,81 +93,86 @@ func _ready() -> void:
 	inspector.actor.escape.qte_stamina_spent.connect(_on_effort_spent)
 	inspector.actor.escape.forced_release.connect(func(side: int) -> void: released_until_up[side] = not sources[side].is_empty())
 	inspector.actor.escape.qte_interrupted.connect(_on_pleasure_interrupt)
-	shade.color = Color("#0c1020d4")
+	# The modal still catches input across the HUD. Only shade the disabled equipment buttons.
+	shade.draw.connect(func():
+		var console = get_parent().console
+		var dock: Control = console.dock
+		var right: float = console.portrait.get_rect().end.x
+		shade.draw_rect(Rect2(right,console.map_header.size.y,maxf(0,size.x-right),dock.position.y-console.map_header.size.y),Color("#080f205a"))
+		shade.draw_rect(Rect2(dock.get_rect().end.x,dock.position.y,size.x-dock.size.x,dock.size.y),Monitor.INK)
+	)
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	shade.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := instrument_panel
-	var skin := Style.window()
-	panel.add_theme_stylebox_override("panel", skin)
-	panel.clip_contents = true
-	center.add_child(panel)
-	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
-		skin.set_content_margin(side, 0)
-	var spread := VBoxContainer.new()
-	spread.add_theme_constant_override("separation", 0)
-	panel.add_child(spread)
-	var header := Style.print_header(spread)
-	var inset := MarginContainer.new()
-	for margin in ["margin_left","margin_right","margin_top","margin_bottom"]:
-		inset.add_theme_constant_override(margin,14)
-	spread.add_child(inset)
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 16)
-	inset.add_child(columns)
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 8)
-	columns.add_child(left)
-	left.add_child(portrait)
-	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.add_child(readout)
-	readout.custom_minimum_size.y = 40
+	shade.add_child(panel)
+	panel.head = Head
+	panel.add_child(monitor)
+	header.add_theme_constant_override("separation", 10)
+	panel.add_child(header)
+	gear_mark.custom_minimum_size.x = 66
+	gear_mark.draw.connect(func(): Instrument.target(gear_mark, binding))
+	header.add_child(gear_mark)
+	panel.add_child(portrait)
+	panel.add_child(readout)
 	inspector.actor.stamina_changed.connect(readout.queue_redraw)
 	inspector.actor.pleasure.value_changed.connect(readout.queue_redraw.unbind(1))
 	inspector.actor.stamina_changed.connect(_refresh_tabs)
 	inspector.body.durability_changed.connect(_refresh_target)
 	inspector.body.equipment_changed.connect(_refresh_target)
-	var page := VBoxContainer.new()
-	page.custom_minimum_size.x = 558
 	page.add_theme_constant_override("separation", 12)
-	columns.add_child(page)
+	panel.add_child(page)
 	var heading := VBoxContainer.new()
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_theme_constant_override("separation", 4)
+	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	heading.add_theme_constant_override("separation", 0)
 	header.add_child(heading)
 	title.add_theme_font_override("font", Style.Display)
-	title.add_theme_color_override("font_color",Style.Print)
-	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_color",Style.Gold)
+	title.add_theme_font_size_override("font_size", 28)
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.add_child(title)
-	caption.add_theme_font_size_override("font_size", 16)
+	caption.add_theme_font_size_override("font_size", 18)
 	caption.add_theme_color_override("font_color", Style.Quiet)
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.add_child(caption)
+	full_round.position = Vector2(82,0)
+	full_round.size = Vector2(30,32)
+	full_round.draw.connect(Instrument.finish_flag.bind(full_round))
+	full_round.tooltip_text = "完成整轮才造成伤害"
+	full_round.accessibility_name = full_round.tooltip_text
+	damage_factor.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	full_round.mouse_filter = Control.MOUSE_FILTER_PASS
+	damage_factor.mouse_filter = Control.MOUSE_FILTER_PASS
+	damage_factor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	target_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	target_picker.hide()
 	target_picker.fit_to_longest_item = false
 	target_picker.accessibility_name = "切换挣扎目标"
 	target_picker.item_selected.connect(_switch_target)
-	help_button.text = "操作说明"
+	help_button.draw.connect(Instrument.action.bind(help_button, &"help"))
 	help_button.tooltip_text = "操作说明"
 	help_button.accessibility_name = "操作说明"
-	help_button.custom_minimum_size = Vector2(38, 38)
+	help_button.custom_minimum_size = Vector2(48, 40)
 	help_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_style(help_button)
 	help_button.pressed.connect(_open_help)
-	close_button.text = "关闭"
+	close_button.custom_minimum_size = Vector2(54, 35)
+	close_button.draw.connect(func():
+		if close_button.text.is_empty(): Instrument.action(close_button, &"close")
+	)
 	_style(close_button)
 	close_button.pressed.connect(_on_end_pressed)
-	mode_tabs.add_theme_constant_override("separation", 4)
+	mode_tabs.add_theme_constant_override("separation", 7)
 	mode_tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(mode_tabs)
+	header.add_child(pause_button)
 	header.add_child(help_button)
-	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 12)
+	action_row.custom_minimum_size.y = 46
 	page.add_child(action_row)
-	action_row.add_child(mode_tabs)
 	action_row.add_child(target_picker)
+	action_row.add_child(damage_factor)
+	board.add_child(full_round)
 	var mode_group := ButtonGroup.new()
 	var names := ["挣扎", "滑脱"]
 	for i in names.size():
@@ -160,22 +180,27 @@ func _ready() -> void:
 		button.text = names[i]
 		button.toggle_mode = true
 		button.button_group = mode_group
-		button.custom_minimum_size = Vector2(63, 38)
+		button.custom_minimum_size = Vector2(108, 50)
 		_style(button)
-		var active := Style.box(Style.Accent, Style.Highlight, 10, 4, 1)
+		button.draw.connect(Instrument.tab.bind(button,i == 1))
+		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+			var selected: bool = state in ["pressed","hover_pressed"]
+			var fill := Color("#214146") if selected else Color("#202a42")
+			if state == "disabled": fill = Color("#161d30")
+			elif state in ["hover","hover_pressed"]: fill = fill.lightened(.08)
+			var skin := Style.box(fill,Color("#5eaeaa") if selected else Color("#394667"),38,4,5)
+			skin.content_margin_right = 13
+			button.add_theme_stylebox_override(state,skin)
 		for state in ["font_pressed_color","font_hover_pressed_color"]:
-			button.add_theme_color_override(state, Style.Paper)
-		active.border_width_bottom = 3
-		button.add_theme_stylebox_override("pressed", active)
-		button.add_theme_stylebox_override("hover_pressed", active)
-		button.add_theme_stylebox_override("disabled", Style.box(Style.Inset, Style.Edge, 10, 4, 3))
-		button.add_theme_color_override("font_disabled_color", Color("#a5adc2"))
+			button.add_theme_color_override(state,Instrument.Active)
+		button.add_theme_color_override("font_disabled_color",Color("#8b97af"))
 		mode_tabs.add_child(button)
 		mode_buttons.append(button)
 		button.pressed.connect(_select_mode.bind(i))
 	mode_buttons[0].set_pressed_no_signal(true)
 	untie.text = "解开"
-	untie.custom_minimum_size = Vector2(72, 38)
+	untie.custom_minimum_size = Vector2(88, 50)
+	_style(untie)
 	Style.removal_action(untie)
 	untie.pressed.connect(_start_live_method.bind(Binding.Method.UNTIE))
 	mode_tabs.add_child(untie)
@@ -188,42 +213,53 @@ func _ready() -> void:
 	_add_slider("起始滑脱耐久", slip_wear_slider, slip_wear_value, 100, 65, 5, 0, slip_settings)
 	_add_slider("拘束具等级", slip_level_slider, slip_level_value, Binding.MAX_LEVEL, 2, Binding.MAX_LEVEL, 1, slip_settings)
 	page.add_child(condition)
-	board.custom_minimum_size.y = 207
+	board.custom_minimum_size = Vector2(340,250)
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board.focus_mode = Control.FOCUS_ALL
 	board.accessibility_name = title.text
 	page.add_child(board)
-	slip_board.custom_minimum_size.y = 208
+	slip_board.custom_minimum_size = board.custom_minimum_size
 	slip_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	slip_board.focus_mode = Control.FOCUS_ALL
 	page.add_child(slip_board)
 	slip_board.hide()
 	page.add_child(settings)
 	page.add_child(slip_settings)
-	portrait.add_child(voice)
-	voice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(voice)
 	voice.mount(panel)
-	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_END
 	footer.add_theme_constant_override("separation", 8)
-	page.add_child(footer)
+	panel.add_child(footer)
 	result_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result_row.add_theme_constant_override("separation", 14)
 	footer.add_child(result_row)
+	drain.mouse_filter = Control.MOUSE_FILTER_PASS
+	var drain_padding := StyleBoxEmpty.new()
+	drain_padding.content_margin_left = 28
+	drain.add_theme_stylebox_override("normal", drain_padding)
+	drain.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	drain.draw.connect(func(): readout.Vital.symbol(drain, 0, Vector2(10, roundf(drain.size.y/2)), 21, Style.Mint))
+	result_row.add_child(drain)
 	footer.add_child(again)
-	pause_button.text = "暂停"
-	pause_button.tooltip_text = "暂停　P"
+	pause_button.draw.connect(Instrument.action.bind(pause_button, &"pause"))
+	pause_button.custom_minimum_size = Vector2(48, 35)
+	pause_button.accessibility_name = "暂停"
 	_style(pause_button)
 	pause_button.pressed.connect(_pause)
-	footer.add_child(pause_button)
 	footer.add_child(close_button)
 	result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	result.add_theme_font_size_override("font_size", 21)
+	result.add_theme_font_size_override("font_size", 20)
+	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	result_row.add_child(result)
 	_style(again)
-	again.add_theme_stylebox_override("normal", Style.box(Style.Inset, Board.MINT, 10, 4, 3))
+	again.add_theme_stylebox_override("normal",Style.box(Color("#205054"), Instrument.Active, 20, 6, 6))
+	again.add_theme_color_override("font_color",Instrument.Active)
 	again.pressed.connect(_on_again_pressed)
 	for button: Button in [again, pause_button, close_button]:
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	resized.connect(_fit_field)
+	get_parent().console.dock.item_rect_changed.connect(_fit_field)
+	shade.visibility_changed.connect(_field_visibility)
 	shade.add_child(sticks)
 	sticks.changed.connect(_touch_changed)
 	sticks.tapped.connect(_tap_board)
@@ -232,6 +268,62 @@ func _ready() -> void:
 	device.changed.connect(_labels)
 	_labels()
 	shade.hide()
+
+func _field_visibility() -> void:
+	if not shade.is_visible_in_tree():
+		monitor.stop()
+		return
+	monitor.visible = live
+	if live: monitor.watch(get_parent())
+	_fit_field()
+
+func _fit_field() -> void:
+	if not shade.is_visible_in_tree(): return
+	var hud := get_parent()
+	var dock: Control = hud.console.dock
+	var top: float = hud.console.map_header.size.y
+	if dock.size.x <= 0 or size.y <= top: return
+	var extent := Vector2(dock.size.x, size.y - top)
+	instrument_panel.position = Vector2(0, top)
+	instrument_panel.size = extent
+	var stage := instrument_panel
+	var bottom := extent.y - Foot
+	var left := clampf(roundf(extent.x * .407),344,518)
+	var column := minf(extent.x - left - 28,740)
+	var x := roundf(left + (extent.x - left - column - 28)*.5)
+	header.position = Vector2(16,0)
+	header.size = Vector2(extent.x - 36,Head)
+	var figure_top := Head + 90
+	stage.gauges = Rect2()
+	if live:
+		var band := clampf(roundf(extent.y*.17),126,158)
+		monitor.fit(hud,Vector2(left*.56,band))
+		monitor.position = Vector2(24,Head + 28 + roundf((band-monitor.size.y)*.5))
+		readout.position = Vector2(monitor.get_rect().end.x+32,Head+28)
+		readout.size = Vector2(left-readout.position.x-22,band)
+		stage.gauges = readout.get_rect()
+		figure_top = Head + 48 + band
+	else:
+		readout.position = Vector2(32,Head+27)
+		readout.size = Vector2(left-60,42)
+	portrait.position = Vector2(0,figure_top)
+	portrait.size = Vector2(left,extent.y-figure_top)
+	stage.hero = portrait.get_rect()
+	# When the side rail is folded, the event feed sits below the mode tabs.
+	var slim := size.x - extent.x < 360
+	var base := bottom - 113
+	var dial_top := maxf(base-500,Head + (103 if slim and live else 55))
+	stage.dial = Rect2(x+4,dial_top,column-8,base-dial_top)
+	var inside := stage.dial.grow_individual(-21,-21,-21,-18)
+	page.position = inside.position
+	page.size = inside.size
+	voice.position = Vector2(x,base+9)
+	voice.size = Vector2(column,bottom-base-16)
+	footer.position = Vector2(x,bottom)
+	footer.size = Vector2(column,Foot)
+	stage.tray = footer.get_rect()
+	shade.queue_redraw()
+	stage.queue_redraw()
 
 func _add_slider(title: String, slider: HSlider, value_label: Label, maximum: int, initial: int, ticks: int, minimum := 0, container: HBoxContainer = null) -> void:
 	var group := VBoxContainer.new()
@@ -260,8 +352,14 @@ func _add_slider(title: String, slider: HSlider, value_label: Label, maximum: in
 	slider.value_changed.connect(func(_value: float) -> void: _practice_round())
 
 func _style(button: Button) -> void:
-	if OS.has_feature("mobile"): button.custom_minimum_size.y = 52
-	button.add_theme_font_size_override("font_size", 17)
+	button.custom_minimum_size.y = 54 if OS.has_feature("mobile") else 50
+	if button in [pause_button,help_button,close_button,again]:
+		var square: bool = button in [pause_button,help_button]
+		for state in ["normal","hover","pressed"]:
+			var color := Color("#1f2942") if state == "normal" else Color("#34466a")
+			var skin := Style.box(color,Color("#536180") if state == "normal" else Style.Highlight,8 if square else 19,5,24 if square else 6)
+			button.add_theme_stylebox_override(state,skin)
+	button.add_theme_font_size_override("font_size", 19)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 func start_practice() -> bool:
@@ -297,13 +395,13 @@ func _practice_round(layout_changed := false) -> void:
 		binding.receive_escape_damage(binding.max_durability * (1.0 - percent / 100.0), Binding.Method.STRUGGLE, true)
 		var stage := binding.state()
 		strength_value.text = str(strength)
-		durability_value.text = "%s　%d%%" % [Binding.STATE_NAMES[stage], percent]
+		durability_value.text = "%d%%" % percent
 		level_value.text = str(binding.level)
 		var status := ""
 		if percent == 0:
 			status = "耐久耗尽"
 		elif stage >= Binding.State.LOOSE:
-			status = "%s · 持续挣扎消耗体力" % Binding.STATE_NAMES[stage]
+			status = Binding.STATE_NAMES[stage]
 		if status.is_empty():
 			var round_game := Round.new(binding, strength, randi(), roundi(dex_slider.value))
 			round_game.other_region_levels = inspector.body.other_restraint_levels(target_slot)
@@ -311,7 +409,7 @@ func _practice_round(layout_changed := false) -> void:
 			round_game.zone_scored.connect(_practice_zone)
 			_set_round(round_game)
 		else:
-			close_button.text = "关闭"
+			_end_label()
 			board.queue_redraw()
 			_show_result(status)
 			result.add_theme_color_override("font_color", Board.AMBER)
@@ -410,24 +508,43 @@ func _layout_mode() -> void:
 	slip_board.visible = is_slip
 	again.visible = not live
 	readout.player = inspector.actor if live else null
+	_fit_field()
 	_labels()
 
 func _refresh_target(layout_changed := false) -> void:
 	if not shade.visible or not binding:
 		return
-	var level := "%d 级" % binding.level if binding.level else "无等级"
+	var level := tr("%d 级") % binding.level if binding.level else tr("无等级")
 	title.text = binding.display_name
 	condition.method = METHODS[int(slip_board.visible)]
 	condition.display(binding, live and inspector.body.binding_at(target_slot) != binding)
-	caption.text = ("" if live else "练习 · ") + str(inspector.full_names_by_point[target_slot]) + "  ·  " + level
-	if round_state and round_state.full_round_only:
-		caption.text += "  ·  完成整轮才造成伤害"
+	caption.text = ("" if live else "练习 · ") + str(inspector.full_names_by_point[target_slot])
+	gear_mark.tooltip_text = level
+	gear_mark.accessibility_name = level
+	gear_mark.queue_redraw()
+	var playing := round_state != null and round_state.phase != Round.Phase.FINISHED
+	full_round.visible = playing and round_state.full_round_only
 	_refresh_target_picker()
+	damage_factor.custom_minimum_size.x = 130 if damage_factor.visible else 0
+	action_row.visible = target_picker.visible
 	if slip_board.trial:
 		_refresh_slip_result(slip_board.trial)
+	elif playing:
+		_show_drain(Round.DRAIN)
+	elif not live and not round_state and binding.durability > 0.0:
+		_show_drain(inspector.actor.escape.FINISH_DRAIN)
+	else:
+		drain.hide()
 	_refresh_tabs(layout_changed)
 
+func _show_drain(rate: float) -> void:
+	drain.text = "−%s/s" % String.num(rate * inspector.body.stamina_cost_factor, 2).trim_suffix(".0")
+	drain.tooltip_text = "持续滑脱消耗体力" if slip_board.visible else "持续挣扎消耗体力"
+	drain.accessibility_name = drain.tooltip_text + " " + drain.text
+	drain.show()
+
 func _refresh_target_picker() -> void:
+	damage_factor.hide()
 	target_picker.visible = live and board.visible and inspector.body.in_armbinder_contest(target_slot)
 	if not target_picker.visible:
 		return
@@ -450,10 +567,9 @@ func _refresh_target_picker() -> void:
 	target_picker.tooltip_text = "选带 ★ 的部位挣扎，才能造成伤害"
 	if body.binding_at(target_slot) == binding:
 		var factor := body.arm_choice_factor(target_slot, choices)
-		if factor <= 0.0:
-			caption.text += " · 当前伤害为 0"
-		elif factor < 1.0:
-			caption.text += " · 伤害 −%d%%" % roundi(100.0 * (1.0 - factor))
+		if factor < 1.0:
+			damage_factor.text = "伤害 × %d%%" % roundi(100.0 * factor)
+			damage_factor.show()
 
 func _switch_target(index: int) -> void:
 	var point: StringName = target_picker.get_item_metadata(index)
@@ -514,10 +630,15 @@ func _wire_focus() -> void:
 
 func _show_result(words: String) -> void:
 	result.text = words
-	result_row.visible = not words.is_empty()
+	result.visible = not words.is_empty()
+
+func _end_label(action := "") -> void:
+	close_button.text = action
+	close_button.accessibility_name = action if action else "关闭"
+	close_button.tooltip_text = close_button.accessibility_name
 
 func _set_round(value: Round) -> void:
-	close_button.text = "结束本轮"
+	_end_label("结束本轮")
 	board.round_state = value
 	value.zone_scored.connect(_scored_line)
 	value.hold_lost.connect(_missed_line)
@@ -569,7 +690,7 @@ func _set_slip(slip: Slip) -> void:
 	if not live: _say(Voice.Beat.BEGIN)
 	_refresh_readout()
 	slip.stroke_resolved.connect(_slip_sound)
-	close_button.text = "结束滑脱" if live else "结束练习"
+	_end_label("结束滑脱" if live else "结束练习")
 	result.add_theme_color_override("font_color", Board.METAL)
 	slip_board.queue_redraw()
 
@@ -582,17 +703,20 @@ func _slip_sound(grade: Slip.Grade) -> void:
 
 func _refresh_slip_result(slip: Slip) -> void:
 	if slip.finished():
+		drain.hide()
 		var stage := slip.binding.state(Binding.Method.SLIP)
 		if slip.exhausted:
 			_show_result("体力不足")
 		elif slip.binding.slip_floor_ratio() > 0.0 and slip.binding.slip_room() <= 0.000001:
 			_show_result("先松开加固带，再脱下单手套")
 		elif stage >= Binding.State.LOOSE:
-			_show_result("%s · 持续滑脱消耗体力" % Binding.STATE_NAMES[stage])
+			_show_drain(inspector.actor.escape.FINISH_DRAIN)
+			_show_result(Binding.STATE_NAMES[stage])
 		else:
-			_show_result("挣扎或滑脱耐久须降至 %d%% 或更低" % roundi(100 * Binding.slip_threshold(slip.dexterity)))
+			_show_result("挣扎或滑脱耐久 ≤ %d%%" % roundi(100 * Binding.slip_threshold(slip.dexterity)))
 		result.add_theme_color_override("font_color", Board.MINT if stage >= Binding.State.LOOSE else Board.CORAL)
 	else:
+		_show_drain(Slip.STAMINA_RATE)
 		_show_result("")
 
 func _on_end_pressed() -> void:
@@ -624,17 +748,20 @@ func _finish_round(abandoned := false) -> void:
 		_say(Voice.Beat.REST)
 	if earned == 0:
 		get_parent().ui_sounds.result(false)
-	_show_summary()
+	var words := _show_summary()
 	if live and inspector.body.binding_at(target_slot) == binding:
-		var words := result.text if earned > 0.0 else "没能挣松"
-		inspector.actor.action_reported.emit("%s · %s" % [binding.target_name(target_slot, inspector.names_by_point[target_slot]), words], &"info")
+		var site: String = inspector.names_by_point[target_slot]
+		inspector.actor.report_action("%s · %s" % [binding.target_name(target_slot, site), words], &"info", binding, site + " · " + words)
 
-func _show_summary() -> void:
-	close_button.text = "关闭"
+func _show_summary() -> String:
+	_end_label()
+	drain.hide()
 	var earned := round_state.result_damage
-	_show_result("耐久减少 %s" % String.num(earned, 2).trim_suffix(".0"))
+	var loss := String.num(earned, 2).trim_suffix(".0")
+	_show_result("耐久 −%s" % loss if earned > 0 else "没能挣松")
 	result.add_theme_color_override("font_color", Board.MINT if earned > 0 else Board.DIM)
 	board.queue_redraw()
+	return "耐久减少 %s" % loss if earned > 0 else "没能挣松"
 
 func _close() -> void:
 	help_sheet.hide()
@@ -643,7 +770,8 @@ func _close() -> void:
 		var change := _slip_start - binding.slip_durability
 		if not is_zero_approx(change):
 			var outcome := "松动了" if change > 0 else "收紧了"
-			inspector.actor.action_reported.emit("%s%s" % [binding.target_name(target_slot, inspector.names_by_point[target_slot]), outcome], &"info")
+			var site: String = inspector.names_by_point[target_slot]
+			inspector.actor.report_action("%s%s" % [binding.target_name(target_slot, site), outcome], &"info", binding, site + " · " + outcome)
 	if live and was_slip and inspector.actor.escape.slip_round == slip_board.trial:
 		inspector.actor.escape.cancel()
 	elif live and round_state and inspector.actor.escape.balance == round_state:
@@ -691,14 +819,14 @@ func _reset_boards() -> void:
 
 func _labels() -> void:
 	var pad: bool = device.using_gamepad
-	again.text = "继续挣扎" if live else "重试　%s" % ("Y" if pad else "R")
-	board.keys = PackedStringArray(["LT","RT"] if pad else (["左键","右键"] if mouse_keys else ["A","D"]))
-	board.accessibility_description = "LT / RT 分别控制左右两侧。" if pad else "A / D 或鼠标左右键分别控制左右两侧。"
+	again.text = "继续挣扎" if live else "重试　%s" % ("Y" if pad else Keys.label(&"retry"))
+	board.keys = PackedStringArray(["LT","RT"] if pad else (["左键","右键"] if mouse_keys else [Keys.label(&"move_west"),Keys.label(&"move_east")]))
+	board.accessibility_description = "LT / RT 分别控制左右两侧。" if pad else "%s / %s 或鼠标左右键分别控制左右两侧。" % [Keys.label(&"move_west"),Keys.label(&"move_east")]
 	if device.using_touch:
 		board.keys = PackedStringArray(["向左","向右"])
 		board.accessibility_description = "按住亮起的一侧，或向那一侧拖动。两侧都亮时，用双指同时按住。"
 		again.text = "继续挣扎" if live else "重试"
-	pause_button.tooltip_text = "暂停" if device.using_touch else "暂停　P"
+	pause_button.tooltip_text = "暂停" if device.using_touch else "暂停　" + Keys.label(&"trial_pause")
 	slip_board.keys = board.keys
 	slip_board.accessibility_description = board.accessibility_description
 	slip_board.queue_redraw()
@@ -762,7 +890,7 @@ func _recheck_inputs() -> void:
 	for side in 2:
 		if not sticks.held(-1.0 if side == 0 else 1.0): sources[side].erase(&"touch")
 		if not axes[side]: sources[side].erase(&"pad")
-		if not Input.is_physical_key_pressed(KEY_A if side == 0 else KEY_D): sources[side].erase(&"key")
+		if not Input.is_physical_key_pressed(Keys.bindings[Keys.Movement[side]]): sources[side].erase(&"key")
 		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT if side == 0 else MOUSE_BUTTON_RIGHT): sources[side].erase(&"mouse")
 		if sources[side].is_empty():
 			_set_input(side, &"key", false)
@@ -816,7 +944,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if event is InputEventScreenTouch and event.pressed:
-			if _touch_control(event.position): return
+			if not instrument_panel.get_global_rect().has_point(event.position) or _touch_control(event.position): return
 			var active := _active_board()
 			var local: Vector2 = active.get_global_transform_with_canvas().affine_inverse() * event.position
 			for side in 2:
@@ -826,23 +954,23 @@ func _input(event: InputEvent) -> void:
 					return
 		sticks.touch(event)
 		return
-	if live and ((key and key.pressed and not key.echo and key.keycode == KEY_P) or (pad and pad.pressed and pad.button_index == JOY_BUTTON_START)):
+	if live and ((key and key.pressed and not key.echo and Keys.matches(key, &"trial_pause")) or (pad and pad.pressed and pad.button_index == JOY_BUTTON_START)):
 		_pause()
 	elif event.is_action_pressed("ui_cancel") or (pad and pad.button_index == JOY_BUTTON_B and pad.pressed):
 		if live:
 			_on_end_pressed()
 		else:
 			_close()
-	elif key and key.physical_keycode in [KEY_A, KEY_D, KEY_R]:
+	elif key and (Keys.matches(key,&"move_west") or Keys.matches(key,&"move_east") or Keys.matches(key,&"retry")):
 		if not key.echo:
-			if key.physical_keycode == KEY_R:
+			if Keys.matches(key,&"retry"):
 				if key.pressed:
 					_on_again_pressed()
 			else:
 				if mouse_keys:
 					mouse_keys = false
 					_labels()
-				_set_input(int(key.physical_keycode == KEY_D), &"key", key.pressed)
+				_set_input(int(Keys.matches(key,&"move_east")), &"key", key.pressed)
 	elif pad and pad.button_index == JOY_BUTTON_Y:
 		if pad.pressed:
 			_on_again_pressed()
@@ -863,6 +991,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready(): _refresh_target()
 	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN] or not is_node_ready() or not shade.visible or inspector.actor.menu_paused:
 		return
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:

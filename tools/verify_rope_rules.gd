@@ -23,6 +23,7 @@ func _check_worn(body: Body) -> void:
 		check(body.binding_at(&"wrist").kind == Kind.HANDCUFFS, "only handcuffs share the wrist")
 	for slot in body._worn:
 		var item := body.binding_at(slot)
+		check(item.kind != Kind.CHASTITY_BELT, "generation: whitebox belt is never randomly assigned")
 		if item.kind in [Kind.BELT, Kind.FINE_BELT, Kind.ROPE, Kind.FINE_ROPE]:
 			check(item.family == body.primary_family, "ordinary material at " + slot)
 		if item.family == Family.ROPE:

@@ -19,7 +19,7 @@ const SLIDE := ["dexterity","lead","held","phase","pose","origin","return_to","r
 
 const VERSION := 2
 const BINDING_REVISION := 2
-const COUNT := 3
+const COUNT := 24
 const MAGIC := "MGSV"
 const PENDING := &"pending_run"
 const DEBUG_MAP := "res://pixel_top/debug_factory.tscn"
@@ -99,13 +99,43 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 	for point in rows:
 		var row = rows[point]
 		if not row is Dictionary or not row.get("kind") is int: return false
+		if row.kind == Binding.Kind.CHASTITY_BELT:
+			var sites: Array = Binding.CrotchGear.covered
+			if not BuildMode.allows_tools() or point not in sites: return false
+			if not detached and (point != sites[0] or rows.has(sites[1])): return false
+		if point == Binding.BEADS or row.kind == Binding.Kind.BEADS:
+			# Older saves used the template level (zero override) for medium.
+			if row.get("level") != 0 and row.get("level") not in Binding.BEAD_SIZES: return false
+			if point != Binding.BEADS or row.kind != Binding.Kind.BEADS or row.get("has_lock",false): return false
+			if row.get("max_durability") != 100.0 or not (row.get("durability",0) > 0 and row.durability <= 100.0): return false
+		if row.kind == Binding.Kind.MOUTH_PLUG and (point != &"mouth" or row.get("dildo_gag", false)): return false
+		if point == Binding.PLUG_CORE or row.kind == Binding.Kind.PLUG_CORE:
+			if point != Binding.PLUG_CORE or row.kind != Binding.Kind.PLUG_CORE or row.get("has_lock",false) or row.get("dildo_gag",false): return false
+			var plug = rows.get(&"mouth")
+			if not detached and (not plug is Dictionary or plug.get("kind") != Binding.Kind.MOUTH_PLUG): return false
+		if point == Binding.MUZZLE or row.kind == Binding.Kind.MUZZLE:
+			if point != Binding.MUZZLE or row.kind != Binding.Kind.MUZZLE: return false
+			var base = rows.get(&"mouth")
+			if not detached and (not base is Dictionary or base.get("kind") != Binding.Kind.HARNESS_GAG): return false
+			if row.get("navy",false) or row.get("level") != Binding.TYPES[Binding.Kind.HARNESS_GAG].level: return false
+		if point == Binding.INSERT or row.kind == Binding.Kind.INSERT_WAND:
+			if point != Binding.INSERT or row.kind != Binding.Kind.INSERT_WAND or row.get("level") != 0 or not row.get("motor") is Dictionary: return false
+		if point == Binding.WAND or row.kind == Binding.Kind.WAND:
+			if point != Binding.WAND or row.kind != Binding.Kind.WAND or not rows.has(&"thigh_root"): return false
+			if row.get("level") not in [3,4] or not row.get("motor") is Dictionary: return false
 		if row.kind == Binding.Kind.GARTER and (point != &"thigh_root" or row.get("has_lock",false)): return false
 		if point in Binding.TAPE_SLOTS or row.get("kind") in Binding.TAPE_KINDS:
 			if not point is StringName or not _valid_tape(point,row,detached): return false
 			continue
+		if row.has("leaking"):
+			if point != Binding.SUIT_FRONT or row.kind != Binding.Kind.LATEX_SUIT_II or not row.leaking is bool or not row.leaking: return false
+			var maximum: float = Binding.TYPES[row.kind].maximum
+			if row.get("max_durability") != maximum or not row.get("durability") is float or not (row.durability >= 0.0 and row.durability <= maximum * Binding.FITTED_RATIO): return false
+			if not detached and row.durability == 0.0: return false
 		if point == Binding.SUIT_BACK: return false
 		if point == Binding.SUIT_FRONT:
-			if row.get("kind") != Binding.Kind.LATEX_SUIT or row.get("suit_locks", 0) not in [0,1,2,3]: return false
+			if row.get("kind") == Binding.Kind.LATEX_SUIT_II and (row.has_lock or row.get("suit_locks",0) != 0): return false
+			if row.get("kind") not in [Binding.Kind.LATEX_SUIT,Binding.Kind.LATEX_SUIT_II] or row.get("suit_locks", 0) not in [0,1,2,3]: return false
 		if row.get("kind") != Binding.Kind.UPPER_ROPE:
 			if point == Upper.WRIST_SLOT or point in Upper.INNER_SHOULDERS.values(): return false
 			if point in Upper.SHOULDERS and section.has("upper_rope"):
@@ -132,6 +162,15 @@ static func _can_restore(data: Dictionary) -> bool:
 	for section in REQUIRED:
 		if not data.get(section) is Dictionary or not data[section].has_all(REQUIRED[section]):
 			return false
+	if not data.shift.timers is Dictionary: return false
+	var origin: Variant = data.shift.timers.get("_dispatch_origin")
+	if origin != null and (not origin is Vector2 or not origin.is_finite()): return false
+	var capsules = data.shift.get("capsules", [])
+	if not capsules is Array: return false
+	for shot in capsules:
+		if not shot is Dictionary or not shot.get("start") is Vector2 or not shot.get("at") is Vector2: return false
+		if not shot.start.is_finite() or not shot.at.is_finite(): return false
+		if not shot.get("progress") is float or not (shot.progress >= 0.0 and shot.progress <= 1.0): return false
 	if data.shift.has("turrets"):
 		var alert := Alert.new()
 		if not data.shift.alert is int or data.shift.alert < 0 or data.shift.alert > 100: return false
@@ -182,6 +221,11 @@ static func _can_restore(data: Dictionary) -> bool:
 		return false
 	if not items.held is Array or items.held.size() != 4 or not items.pockets is Array or items.pockets.size() != 2:
 		return false
+	for row in items.records:
+		if not row is Array or row.size() < 8: return false
+		if row.size() <= 10: continue
+		if not row[10] is Dictionary: return false
+		if row[10].has("tool") and row[10].tool not in Progress.Pool.TOOLS: return false
 	var thighs = items.get("thighs",[0,0])
 	var garter = items.get("garter",0)
 	if not thighs is Array or thighs.size() != 2 or not garter is int: return false
@@ -250,9 +294,12 @@ static func _can_restore(data: Dictionary) -> bool:
 		if not latch is Dictionary or not latch.get("index") is int or latch.index < 0 or latch.get("height") not in [1,2]:
 			return false
 		var slot = latch.get("slot", &"armbinder")
-		if slot not in [Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] or not _has_target(a.wear, slot): return false
+		if slot == Binding.BEADS:
+			if not a.wear.has(slot) or not latch.get("bead_start") is float or not (a.wear[slot].durability <= latch.bead_start and latch.bead_start <= 100.0): return false
+		if slot not in [Binding.BEADS, Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] or not _has_target(a.wear, slot): return false
 		if slot in Binding.SUIT_ZIPS:
 			var row: Dictionary = a.wear[Binding.SUIT_FRONT]
+			if row.kind == Binding.Kind.LATEX_SUIT_II: return false
 			var locks: int = row.get("suit_locks", 3 if row.has_lock else 0)
 			if locks & (2 if slot == Binding.SUIT_BACK else 1): return false
 		elif a.wear.has(Binding.SUIT_FRONT): return false
@@ -271,6 +318,8 @@ static func _can_restore(data: Dictionary) -> bool:
 		var action = data.action
 		if not action is Dictionary or not action.get("slot") is StringName or not _has_target(a.wear,action.slot):
 			return false
+		if action.has("suit_hand_site"):
+			if action.slot != Binding.SUIT_FRONT or a.wear[action.slot].kind != Binding.Kind.LATEX_SUIT_II or action.suit_hand_site not in Binding.SUIT_HANDS or not action.has("tool") or action.get("method") != Binding.Method.CUT: return false
 		if Binding.covered_by_tape(a.wear,action.slot): return false
 		if action.slot in Binding.TAPE_SLOTS and (action.get("method") != Binding.Method.STRUGGLE or action.has("tool") or a.wear.has(Binding.SUIT_FRONT)):
 			return false

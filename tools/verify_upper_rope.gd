@@ -279,11 +279,17 @@ func _hand_reach(p) -> void:
 	check(body.arm_grade == 2 and not p.escape.can_untie(Site) and p.escape.hand_assists(Site), "reach: forearm alone blocks removal")
 	sheet._select(Site)
 	check(console.reach_hint.is_visible_in_tree() and console.reach_tint == console.Style.Mint and not sheet.untie.visible and console.reach_hint.text.contains("×2"), "reach HUD: bonus replaces removal")
-	check(console.reach_hint.position.y >= console.eq_heading.get_rect().end.y and console.reach_hint.get_rect().end.y <= console.side_scroll.position.y and console.reach_hint.get_rect().end.x <= console.gear_surface.size.x, "reach HUD: hint fits between title and actions")
+	await process_frame
+	await process_frame
+	check(console.eq_heading.get_global_rect().encloses(console.reach_hint.get_global_rect()) and
+		not console.equipment_marks.get_global_rect().intersects(console.reach_hint.get_global_rect()) and
+		console.eq_heading.get_rect().end.y <= console.side_scroll.position.y, "reach HUD: hint fits beside status above actions")
 	body.take_off(Forearm)
 	for point in [&"wrist", &"palm", &"fingers"]:
 		body.equip_binding(point)
-		check(p.escape.hand_assists(point) and not p.escape.can_untie(point) and not p.escape.can_untie(Site), "reach: no self removal " + point)
+		check(p.escape.hand_reaches(point) and not p.escape.can_untie(point) and not p.escape.can_untie(Site), "reach: no self removal " + point)
+		check(p.escape.hand_assists(point) == (point == &"wrist"), "reach: only wrist permits hand leverage " + point)
+		check(p.escape.hand_assists(Site) == (point == &"wrist"), "reach: palm or fingers block assistance elsewhere " + point)
 		body.take_off(point)
 	body.equip_binding(&"wrist")
 	body.equip_binding(Forearm)
@@ -328,7 +334,27 @@ func _hand_reach(p) -> void:
 	p.dexterity = 10
 	body.equip_binding(&"palm")
 	body.equip_binding(&"fingers")
-	check(body.hand_capacity == 0 and p.escape.hand_assists(Site) and not p.escape.can_untie(Site), "reach: contact does not require an inventory slot")
+	check(body.hand_capacity == 0 and p.escape.hand_reaches(Site) and not p.escape.can_untie(Site), "reach: contact does not require an inventory slot")
+	check(not p.escape.hand_assists(Site) and p.personal_strength_at(Site) == 5 and p.dexterity_at(Site) == 10, "reach: no bonus with both hand sites bound")
+	check(console.reach_hint.visible and console.reach_hint.text.is_empty() and not "×2" in sheet.hand_hint(Site), "reach HUD: show contact alone")
+	check(p.escape.start(Site, Pull) and p.escape.balance and p.escape.balance.strength == 5 and p.escape.balance.dexterity == 10, "reach: blocked hand QTE starts without bonus")
+	body.take_off(&"palm")
+	p.escape.advance(0.01)
+	check(p.escape.balance and p.escape.balance.strength == 5, "reach: fingers alone still block leverage")
+	body.take_off(&"fingers")
+	p.escape.advance(0.01)
+	check(p.escape.balance and p.escape.balance.strength == 10 and p.escape.balance.dexterity == 20, "reach: freeing both sites restores live bonus")
+	p.escape.cancel()
+	body.equip_binding(&"toes")
+	for cover in [&"armbinder", Binding.SUIT_FRONT, Binding.TAPE_OUTER, Binding.TAPE_HANDS[0]]:
+		body.equip_binding(cover)
+		check(body.is_worn(cover) and p.escape.hand_reaches(&"toes") and not p.escape.hand_assists(&"toes"), "reach: wrapping blocks leverage on exposed toes " + cover)
+		check(p.personal_strength_at(&"toes") == 5 and p.dexterity_at(&"toes") == 10, "reach: wrapped hands use unmodified stats " + cover)
+		body._remove_binding(cover)
+		if cover == Binding.TAPE_HANDS[0]:
+			check(body.hand_capacity == 1 and not p.escape.hand_assists(&"toes"), "reach: remaining wrap still blocks leverage")
+			body._remove_binding(Binding.TAPE_HANDS[1])
+		check(p.escape.hand_assists(&"toes"), "reach: removing cover restores assistance " + cover)
 	for point in body._worn.keys(): body.take_off(point)
 	body.primary_family = Binding.Family.ROPE
 	p.dexterity = 8
@@ -497,7 +523,7 @@ func run() -> void:
 	_hand_layers(body)
 	_linked(body)
 	_postures(p)
-	_hand_reach(p)
+	await _hand_reach(p)
 	_layering(p)
 	await process_frame
 	await _save_round()

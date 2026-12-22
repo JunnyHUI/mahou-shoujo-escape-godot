@@ -116,7 +116,10 @@ func _physics_process(_delta: float) -> void:
 	_pulse = .52
 	set_process(true)
 	queue_redraw()
-	actor.action_reported.emit("触发了"+NAMES[kind], &"machine")
+	var detail := str(NAMES[kind])
+	if kind == Kind.MARK: detail += " · %d 分钟" % (encounter.alert.trap.mark / 60.0)
+	if kind == Kind.VIBRATION: detail += " · %d 秒" % encounter.alert.trap.overdrive
+	actor.report_action("触发了" + detail, &"enemy", preload("res://factory/art/commands/trap_mark.svg"), detail)
 	match kind:
 		Kind.ALARM: encounter.trigger_alarm(center, encounter.alert.trap.alarm)
 		Kind.MARK: actor.pleasure.apply_mark(encounter.alert.trap.mark)

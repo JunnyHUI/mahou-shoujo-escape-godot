@@ -13,7 +13,7 @@ static var first_skill := first_spell + SpellBuffs.size()
 const Skills := Build.Skills
 const SkillIcons := preload("res://factory/art/commands/skills.svg")
 const Style := preload("res://factory/interface_finish.gd")
-const SidebarIconSize := 54
+const SidebarIconSize := 42
 const SheetIconSize := 46
 const IconGap := 6
 var buttons: Array[Button] = []
@@ -27,7 +27,6 @@ var caption_width := 0
 var active_mask := -1
 var equipment_mask := 0
 var trait_mask := 0
-var environment_bonus := 0
 var sidebar := false
 var sheet
 var actor
@@ -44,6 +43,10 @@ static func status_icon(index: int) -> AtlasTexture:
 	if index >= first_spell:
 		return CommandFace.spell_texture(SpellBuffs[index - first_spell])
 	var atlas := AtlasTexture.new()
+	if index == Id.BREATHLESS:
+		atlas.atlas = preload("res://factory/art/commands/breathless.svg")
+		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
+		return atlas
 	if index == Id.OVERDRIVE:
 		atlas.atlas = preload("res://factory/art/commands/overdrive.svg")
 		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
@@ -129,7 +132,8 @@ func setup(inspector: Control) -> void:
 
 func set_sidebar(enabled: bool) -> void:
 	sidebar = enabled
-	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_FILL
+	if not enabled: custom_minimum_size.y = 0.0
 	visible = sidebar or active_mask > 0
 	update_minimum_size()
 	_fit_icons()
@@ -182,7 +186,7 @@ func _process(_delta: float) -> void:
 		_place_name()
 
 func _refresh() -> void:
-	var stats := Vector3i(actor.strength,actor.dexterity,actor.magic_proficiency)
+	var stats: Vector3i = actor.build.points
 	trait_mask = 0
 	for i in 3:
 		for tier in 2:
@@ -203,10 +207,8 @@ func _refresh() -> void:
 	var item = actor.body.binding_at(sheet.selected)
 	if item and item.oiled_slips>0: mask |= 1 << Id.OIL
 	if actor.is_inside_tree() and actor.has_back_support(): mask |= 1 << Id.BRACED
-	var screw: bool = actor.has_protruding_screw()
-	var corner: bool = actor.has_sharp_corner()
-	if screw: mask |= 1 << Id.SCREW
-	if corner: mask |= 1 << Id.CORNER
+	if actor.has_protruding_screw(): mask |= 1 << Id.SCREW
+	if actor.has_sharp_corner(): mask |= 1 << Id.CORNER
 	if actor.pleasure.mark_left>0: mask |= 1 << Id.MARK
 	if actor.overdrive_left > 0.0: mask |= 1 << Id.OVERDRIVE
 	if actor.zipper_hook or _assisted_slot() != &"": mask |= 1 << Id.THIN_HOOK
@@ -219,7 +221,6 @@ func _refresh() -> void:
 			_update_caption()
 		return
 	active_mask = mask
-	environment_bonus = actor.environment_strength(corner, screw)
 	for i in buttons.size():
 		buttons[i].visible = (mask & (1 << i)) != 0
 	if selected >= 0 and not buttons[selected].visible:
@@ -346,7 +347,7 @@ func _update_caption() -> void:
 		detail = Build.DETAILS[named - first_trait]
 	elif named == Id.INTERFERENCE:
 		var gag = actor.body.binding_at(&"mouth")
-		var parts := "口部和手部" if gag.kind == actor.body.Binding.Kind.BIT_GAG else "口部"
+		var parts := "口部和手部" if gag.kind == actor.body.Binding.Kind.CLOTH_GAG else "口部"
 		detail = "%s · %s施法基础成功率 %d%%" % [gag.display_name, parts, count] if count else "%s阻止口部施法" % gag.display_name
 	elif named == Id.AROUSAL:
 		detail = "力量、灵巧各 −%d，施法成功率下降" % count

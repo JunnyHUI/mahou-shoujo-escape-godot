@@ -1,5 +1,7 @@
 extends Node2D
 
+signal grille_removed
+
 const Plan := preload("res://factory/floor.gd")
 const REQUIRED_KICKS := 3
 const HALF_WIDTH := 11.0
@@ -110,6 +112,7 @@ func open_from_inside() -> void:
 	_impact()
 
 func _impact() -> void:
+	if opened: grille_removed.emit()
 	_impact_left = IMPACT
 	set_process(true)
 	queue_redraw()

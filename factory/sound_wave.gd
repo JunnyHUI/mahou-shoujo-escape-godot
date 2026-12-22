@@ -27,6 +27,7 @@ func play(cue: Actor.NoiseCue, origin: Vector2, areas: Array[Rect2], loud: bool)
 		var local := Rect2(area.position - origin, area.size)
 		_regions.append(local)
 		radius = maxf(radius, local.position.abs().max(local.end.abs()).length())
+	if cue == Actor.NoiseCue.BELL_SMALL: radius = minf(radius, Actor.Bells.SMALL_RADIUS)
 	_ring.shader = Ring
 	_ring.set_shader_parameter("reach", radius)
 	_ring.set_shader_parameter("loud", loud)

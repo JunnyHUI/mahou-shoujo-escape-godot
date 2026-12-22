@@ -1,0 +1,10 @@
+[gd_resource type="AtlasTexture" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/reserve/布团胶带堵嘴.png" id="1_h6cal"]
+
+[resource]
+resource_name = "布团胶带堵嘴"
+atlas = ExtResource("1_h6cal")
+region = Rect2(0, 0, 144, 96)
+margin = Rect2(266, 334, 518, 2314)
+filter_clip = true

@@ -38,7 +38,7 @@ func _cast_pair(spell: Spell, fail_seed: int, pass_seed: int) -> void:
 func _spells(p) -> void:
 	_odds(p.UNLOCK, Spell.Method.MOUTH, 80)
 	_odds(p.Talents.INVISIBLE, Spell.Method.BOTH, 80)
-	_odds(p.PERCEPTION, Spell.Method.HANDS, 80)
+	_odds(p.PERCEPTION, Spell.Method.HANDS, 100)
 	# Godot 4.7 rolls just above and just below 80% and 30% respectively.
 	_cast_pair(p.UNLOCK, 1012, 138)
 	p.body.equip_binding(&"palm")
@@ -47,7 +47,7 @@ func _spells(p) -> void:
 	check(p.cast_spell(p.Talents.INVISIBLE) == Spell.Result.NO_METHOD, "hand method remains blocked")
 	p.body.take_off(&"palm")
 	p.pleasure.value = 50
-	_odds(p.BOLT, Spell.Method.HANDS, 80)
+	_odds(p.BOLT, Spell.Method.HANDS, 100)
 	p.pleasure.value = 75
 	_odds(p.Talents.INVISIBLE, Spell.Method.BOTH, 30)
 	_cast_pair(p.Talents.INVISIBLE, 241, 44)
@@ -74,6 +74,150 @@ func _other_gags(p, panel, bit: Texture2D) -> void:
 		p.body.durability_changed.emit()
 		_odds(p.UNLOCK, Spell.Method.MOUTH, 25)
 
+func _new_mouth_gear(p, panel) -> void:
+	const Effect := preload("res://player/status_effect.gd").Id.BREATHLESS
+	const Guide := preload("res://factory/guide_catalog.gd")
+	var gear := Guide.entries(Guide.Page.BINDINGS)
+	var effects := Guide.entries(Guide.Page.EFFECTS)
+	check(effects.any(func(e): return e.title == "呼吸不畅" and e.icon != null), "breathless guide")
+	for kind in [Kind.X_GAG, Kind.OPENER, Kind.CLOTH_WAD]:
+		p.body.equip_binding(Mouth, kind)
+		var item = p.body.binding_at(Mouth)
+		var tape: bool = kind == Kind.X_GAG
+		check(gear.any(func(e): return e.title == item.display_name), "mouth guide")
+		check(item.kind == kind and item.level == (1 if tape else 2 if kind == Kind.CLOTH_WAD else 3), "mouth grade")
+		check(not p.inventory.slot_enabled(p.Inventory.Slot.MOUTH), "mouth sealed")
+		check(panel.gag.visible and panel.gag.texture.resource_name == item.display_name, "mouth portrait")
+		_odds(p.UNLOCK, Spell.Method.MOUTH, 80 if tape else 50)
+		_odds(p.PERCEPTION, Spell.Method.HANDS, 100)
+	for kind in [Kind.BALL_GAG, Kind.HARNESS_GAG]:
+		p.body.equip_binding(Mouth, kind)
+		p.stamina = 20.0
+		p.recover_stamina(1.0)
+		var normal: float = p.stamina - 20.0
+		p.body.equip_binding(Mouth, kind, true)
+		p.stamina = 20.0
+		p.recover_stamina(1.0)
+		check(normal > 0 and is_equal_approx(p.stamina - 20.0, normal * 0.6), "breathless recovery")
+		check(Effect in p.body.active_effects, "breathless applied")
+		p.body.equip_binding(Mouth, kind)
+		check(Effect not in p.body.active_effects, "breathless variant reset")
+		p.body.equip_binding(Mouth, kind, true)
+		p.body.take_off(Mouth)
+		p.stamina = 20.0
+		p.recover_stamina(1.0)
+		check(Effect not in p.body.active_effects and is_equal_approx(p.stamina - 20.0, normal), "breathless cleared")
+	p.stamina = 100.0
+
+func _muzzle(p, panel) -> void:
+	const Cover := State.Binding.MUZZLE
+	const Method := State.Binding.Method
+	const Run := preload("res://factory/run_state.gd")
+	const Effect := preload("res://player/status_effect.gd").Id.BREATHLESS
+	var body = p.body
+	body.equip_binding(Mouth,Kind.CLOTH_WAD)
+	check(body.breathless and Effect in body.active_effects, "cloth wad breathing")
+	p.stamina = 20.0
+	p.recover_stamina(1.0)
+	var reduced: float = p.stamina - 20.0
+	body.take_off(Mouth)
+	p.stamina = 20.0
+	p.recover_stamina(1.0)
+	check(not body.breathless and is_equal_approx(reduced, (p.stamina - 20.0)*0.6), "cloth wad recovery ratio")
+	p.stamina = 100.0
+	body.equip_binding(Cover)
+	check(not body.is_worn(Cover), "no muzzle alone")
+	body.equip_binding(Mouth, Kind.BALL_GAG)
+	body.equip_binding(Cover)
+	check(not body.is_worn(Cover), "no muzzle on ordinary gag")
+	for variant in [false,true]:
+		body.equip_binding(Mouth, Kind.HARNESS_GAG, variant)
+		var base = body.binding_at(Mouth)
+		body.equip_binding(Cover)
+		var cover = body.binding_at(Cover)
+		check(cover != null and cover.level == base.level, "muzzle matches harness")
+		if not cover: return
+		check(panel.gag.texture.resource_name == "口套", "muzzle art")
+		check(body.active_effects.count(Effect) == 1 and body.breathless, "single breathing penalty")
+		check(body.allows_active(cover,Method.CUT) and not body.allows_active(cover,Method.STRUGGLE), "tight muzzle allows cutting only vs struggle")
+		cover.slip_durability = cover.initial_for(Method.SLIP)*0.5
+		body._finish_durability_change()
+		check(body.muzzle_factor() == 0.5 and body.breathless == variant and (Effect in body.active_effects) == variant, "slip loosens muzzle independently")
+		for i in 4:
+			body.set_sample_fit(Cover, 100 - i*25)
+			check(p.escape.can_start(Cover,Method.STRUGGLE) == (i > 0), "muzzle gate %d" % i)
+			check(is_equal_approx(body._struggle_factor(cover), i*0.25), "muzzle struggle factor %d" % i)
+			check(body.breathless == (variant or i < 2) and (Effect in body.active_effects) == body.breathless, "muzzle breathing %d" % i)
+			check(p.escape.can_start(Mouth,Method.STRUGGLE) == (i > 0), "gag interaction %d" % i)
+			check(body.allows_active(base,Method.STRUGGLE) == (i > 0), "gag gate %d" % i)
+			check(is_equal_approx(body._struggle_factor(base), i*0.25), "gag struggle factor %d" % i)
+		var data := Run._actor(p)
+		check(Slots._valid_bindings(data,data.wear), "muzzle save")
+		var bad: Dictionary = data.wear.duplicate(true)
+		bad.erase(Mouth)
+		check(not Slots._valid_bindings(data,bad), "orphan muzzle rejected")
+		body.apply_tool(Cover,Method.CUT,1.0)
+		check(not body.is_worn(Cover) and body.binding_at(Mouth) == base and body.breathless == variant, "muzzle cut alone")
+		Run._restore_actor(p,data)
+		check(body.is_worn(Cover) and body.muzzle_factor() == 0.75, "muzzle restored")
+		body.take_off(Mouth)
+		check(not body.is_worn(Cover) and not body.breathless, "muzzle follows gag")
+	body.equip_binding(Mouth, Kind.HARNESS_GAG)
+	body.equip_binding(Cover)
+	body.equip_binding(Mouth, Kind.BIT_GAG)
+	check(not body.is_worn(Cover) and not body.breathless, "muzzle removed on replacement")
+	body.take_off(Mouth)
+
+func _plug(p, panel, sheet) -> void:
+	const Core := State.Binding.PLUG_CORE
+	const Method := State.Binding.Method
+	const Run := preload("res://factory/run_state.gd")
+	const Art := preload("res://factory/art/portrait_mouth_plug.tres")
+	var body = p.body
+	body.equip_binding(Mouth, Kind.MOUTH_PLUG)
+	var plug = body.binding_at(Mouth)
+	var worn_count: int = body.worn_restraints
+	var core = body.binding_at(Core)
+	check(plug.level == 3 and plug.durability == 120.0 and core != null, "level 3 plug with core")
+	if not core: return
+	check(core.durability == 48.0 and not core.has_slip_track and not core.lockable, "core durability")
+	check(panel.gag.texture == Art.get_frame_texture(&"plug",0) and body.breathless and plug.deep_gag, "silver plug")
+	_odds(p.UNLOCK, Spell.Method.NONE, 0)
+	for way in Method.values():
+		check(core.allows(way) == (way == Method.STRUGGLE), "core method %d" % way)
+	body.apply_tool(Core,Method.CUT,1.0)
+	check(not body.take_off(Core) and core.durability == 48.0, "no removal shortcut")
+	sheet._select(Core)
+	check(body.add_lock(Mouth) and not p.escape.can_start(Core,Method.STRUGGLE) and sheet.struggle.disabled, "lock blocks core")
+	check(body.unlock(Mouth) and p.escape.can_start(Core,Method.STRUGGLE), "unlock restores core")
+	core.receive_escape_damage(28.8, Method.STRUGGLE, true)
+	body._finish_durability_change()
+	check(body.add_lock(Mouth), "lock loose core")
+	var data := Run._actor(p)
+	check(Slots._valid_bindings(data,data.wear), "plug save")
+	var bad: Dictionary = data.wear.duplicate(true)
+	bad.erase(Mouth)
+	check(not Slots._valid_bindings(data,bad), "orphan core rejected")
+	Run._restore_actor(p,data)
+	plug = body.binding_at(Mouth)
+	check(not p.escape.can_start(Core,Method.STRUGGLE) and is_equal_approx(body.binding_at(Core).durability,19.2), "restored core lock and wear")
+	check(body.unlock(Mouth), "unlock restored plug")
+	check(p.escape.start(Core,Method.STRUGGLE), "start core struggle")
+	check(body.add_lock(Mouth), "relock during struggle")
+	p.escape.advance(0.2)
+	check(not p.escape.target and is_equal_approx(body.binding_at(Core).durability,19.2), "relock stops struggle")
+	check(body.unlock(Mouth) and p.escape.start(Core,Method.STRUGGLE), "restart core struggle")
+	p.escape.advance(120.0)
+	check(body.worn_restraints == worn_count, "core does not add walking penalty")
+	check(not body.is_worn(Core) and body.binding_at(Mouth) == plug and plug.durability == 120.0, "core releases alone")
+	check(panel.gag.texture == Art.get_frame_texture(&"plug",1) and not body.breathless and not plug.deep_gag, "open plug")
+	_odds(p.UNLOCK, Spell.Method.MOUTH, 50)
+	Run._restore_actor(p,Run._actor(p))
+	check(not body.is_worn(Core) and body.binding_at(Mouth).plug_open and not body.breathless, "open plug persists")
+	body.take_off(Mouth)
+	body.equip_binding(Mouth,Kind.MOUTH_PLUG)
+	check(body.is_worn(Core) and body.take_off(Mouth) and not body.is_worn(Core), "core follows plug removal")
+
 func _random_gear() -> void:
 	var body := Alert.Body.new()
 	root.add_child(body)
@@ -83,6 +227,7 @@ func _random_gear() -> void:
 	# Isolate the target site from equipment draws.
 	body.equip_binding(&"nipples",Kind.VIBRATION_RING)
 	for i in Alert.Binding.EGG_SLOTS.size(): body.equip_egg(&"anus_inner")
+	check(body.equip_beads() and body.equip_wand(2), "fill accessory slots for mouth rolls")
 	var rules := Alert.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1215
@@ -117,10 +262,74 @@ func _random_gear() -> void:
 			kinds[item.kind] = item.level
 			body._remove_binding(Mouth)
 		if alert < 40:
-			check(kinds == {Kind.BALL_GAG: 2, Kind.BIT_GAG: 1}, "basic random mouth pieces %d" % alert)
+			check(kinds == {Kind.BALL_GAG: 2, Kind.BIT_GAG: 1, Kind.CLOTH_GAG: 1, Kind.X_GAG: 1, Kind.CLOTH_WAD: 2}, "basic random mouth pieces %d" % alert)
 		else:
-			check(kinds.has(Kind.HARNESS_GAG) and not kinds.has(Kind.BIT_GAG), "high alert mouth pieces %d" % alert)
+			check(kinds.get(Kind.MOUTH_PLUG, 0) == (3 if alert < 70 else 0), "plug tier %d" % alert)
+			check(kinds.get(Kind.OPENER, 0) == (3 if alert < 70 else 0) and not kinds.has(Kind.X_GAG), "opener tier %d" % alert)
+			check(kinds.has(Kind.HARNESS_GAG) and not kinds.has(Kind.BIT_GAG) and not kinds.has(Kind.CLOTH_GAG), "high alert mouth pieces %d" % alert)
+	body.equip_binding(Mouth, Kind.HARNESS_GAG)
+	check(rules.add_random(body,rng,false) == State.Binding.MUZZLE, "box adds muzzle to existing harness")
+	check(body.binding_at(State.Binding.MUZZLE).level == 3, "high alert respects harness level")
 	body.queue_free()
+
+func _cloth(hud, p) -> void:
+	var sheet = hud.get_node("BodyInspector")
+	var panel = hud.console.portrait
+	sheet._open()
+	sheet.trial.button_pressed = true
+	sheet.region_buttons[0].pressed.emit()
+	sheet.points[Mouth].pressed.emit()
+	var options = sheet.sample_type
+	var matches := 0
+	for i in options.item_count:
+		if options.get_item_metadata(i).kind == Kind.CLOTH_GAG:
+			matches += 1
+			options.select(i)
+			options.item_selected.emit(i)
+	check(matches == 1 and sheet.selected_name.text == "白布口塞" and sheet.marks.visible and sheet.marks.level == 1, "cloth: single fitting option")
+	check(sheet.studio.texture.texture == panel.ClothGag, "cloth: preview")
+	sheet.equip.pressed.emit()
+	sheet._close()
+	var item = p.body.binding_at(Mouth)
+	check(item.kind == Kind.CLOTH_GAG and item.level == 1 and item.max_durability == 60 and item.slip_max_durability == 30, "cloth: grade and durability")
+	check(not p.inventory.slot_enabled(p.Inventory.Slot.MOUTH), "cloth: mouth blocked")
+	_odds(p.UNLOCK, Spell.Method.MOUTH, 80)
+	_odds(p.PERCEPTION, Spell.Method.HANDS, 80)
+	check(panel.gag.visible and panel.ClothGag in panel.message_face() and not panel.mouth_expression.visible, "cloth: face overlay")
+	p.body.equip_binding(&"eyes")
+	var trial = hud.get_node("StruggleTrial").portrait
+	trial.present(p.body, Mouth)
+	check(trial.still.gag.texture == panel.ClothGag and trial.still.blindfold.visible, "cloth: QTE layering")
+	check(panel.gag.surface.mesh == panel.WhiteCloth.band(panel.WhiteCloth.FRONT), "cloth: registered mesh")
+	for style in 3:
+		var preview = panel.UpperRope.new(panel.UpperRope.Front.JAPANESE, style, 2, false, false, false)
+		panel.show_equipment(p.body, preview)
+		panel.show_facing(p.body, Mouth, panel.Facing.BACK)
+		panel._process(0.016)
+		check(panel.rear_cloth.visible and panel.rear_cloth.style == style + 1 and panel.rear_cloth.get_parent() == panel.rope_back.surface, "cloth: rear rope %d" % style)
+	panel.show_facing(p.body, Mouth, panel.Facing.FRONT)
+	panel.show_equipment(p.body)
+	check(not panel.rear_cloth.visible and panel.gag.surface.texture == panel.ClothGag, "cloth: back to front")
+	await _capture("cloth")
+	var saved = State.capture(current_scene)
+	check(Slots._can_restore(saved) and Slots.load_run(self, bytes_to_var(var_to_bytes(saved))), "cloth: load")
+	await scene_changed
+	await physics_frame
+	var actor = current_scene.player
+	var portrait = current_scene.get_node("Overlay/Location").console.portrait
+	check(actor.body.binding_at(Mouth).kind == Kind.CLOTH_GAG and portrait.gag.texture == portrait.ClothGag, "cloth: restored")
+	check(actor.body.take_off(Mouth) and not portrait.gag.visible and portrait.blindfold.visible, "cloth: remove independently")
+	actor.body.equip_binding(Mouth, Kind.CLOTH_GAG)
+	for slot in [&"armbinder", &"suit"]:
+		actor.body.equip_binding(slot)
+		portrait.show_facing(actor.body, slot, portrait.Facing.BACK)
+		portrait._process(0.016)
+		var source = portrait.suit_back.surface if slot == &"suit" else portrait.armbinder_motion
+		var style = portrait.WhiteCloth.SUIT if slot == &"suit" else portrait.WhiteCloth.SLEEVE
+		check(portrait.rear_cloth.visible and portrait.rear_cloth.style == style and portrait.rear_cloth.get_parent() == source, "cloth: follow " + slot)
+	Alert.new().head_trap(actor.body)
+	check(not portrait.rear_cloth.visible, "cloth: hidden on replacement")
+	check(actor.body.binding_at(Mouth).kind == Kind.BALL_GAG and actor.body.binding_at(Mouth).has_lock, "cloth: head trap upgrade")
 
 func run() -> void:
 	_random_gear()
@@ -151,7 +360,7 @@ func run() -> void:
 			options.item_selected.emit(i)
 	check(matches == 1 and options.is_visible_in_tree() and sheet.studio.model != null, "one fitting option with model")
 	check(sheet.studio.source == preload("res://items/models/bit_gag.glb"), "bit model")
-	check(sheet.selected_name.text == "口衔" and "1 级" in sheet.detail.text and "-20%" in sheet.notes.text, "fitting preview")
+	check(sheet.selected_name.text == "口衔" and sheet.marks.visible and sheet.marks.level == 1 and "-20%" in sheet.notes.text, "fitting preview")
 	await _capture("preview")
 	sheet.equip.pressed.emit()
 	sheet._close()
@@ -161,7 +370,7 @@ func run() -> void:
 	var strip = sheet.effects
 	strip._refresh()
 	strip._hover(strip.Id.INTERFERENCE, true)
-	check(strip.caption.text.contains(item.display_name) and strip.caption.text.contains("口部和手部") and strip.caption.text.contains("80%"), "interference names the source and both casting methods")
+	check(strip.caption.text.contains(item.display_name) and strip.caption.text.contains("口部") and not strip.caption.text.contains("手部") and strip.caption.text.contains("80%"), "interference names only the affected mouth method")
 	strip._hover(strip.Id.INTERFERENCE, false)
 	check(panel.figure.texture == base and panel.gag.visible and not panel.mouth_expression.visible, "same pose with mouth covered")
 	var bit: Texture2D = panel.BitGag.get_frame_texture(&"bit", 0)
@@ -210,7 +419,12 @@ func run() -> void:
 		switches[0].button_pressed = false
 		check(not p.body.is_worn(Mouth), "console remove")
 	menu._resume()
+	_new_mouth_gear(p, panel)
+	_muzzle(p, panel)
+	_plug(p, panel, hud.get_node("BodyInspector"))
 	_other_gags(p, panel, bit)
+	p.body.take_off(Mouth)
+	await _cloth(hud, p)
 	await create_timer(0.5).timeout
 	unload_current_scene()
 	await create_timer(0.5).timeout
@@ -221,6 +435,8 @@ func run() -> void:
 	book._filter("口衔")
 	check(book.heading.text == "口衔" and book.studio.model != null and book.studio.source == preload("res://items/models/bit_gag.glb"), "guide model")
 	await _capture("guide")
+	book._filter("白布口塞")
+	check(book.heading.text == "白布口塞" and book.studio.texture.texture == preload("res://factory/art/white_cloth.png"), "cloth: guide")
 	book._close()
 	await create_timer(1.0).timeout
 	print("BIT_GAG ", checks, " checks ", errors, " errors")

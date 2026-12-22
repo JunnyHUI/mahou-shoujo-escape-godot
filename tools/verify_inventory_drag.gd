@@ -5,6 +5,23 @@ const Drag := preload("res://factory/inventory_drag.gd")
 const Left := Inventory.Slot.LEFT_HAND
 const Right := Inventory.Slot.RIGHT_HAND
 
+func check_storage_layout(bar, both: bool) -> void:
+	var rail: Rect2 = bar.manipulate.get_global_rect()
+	var cells: Array[Rect2] = []
+	for slot in range(Inventory.Slot.size(), bar.buttons.size()):
+		var button: Button = bar.buttons[slot]
+		if not button.is_visible_in_tree(): continue
+		var cell := button.get_global_rect()
+		check(cell.position.y >= rail.position.y and cell.end.y <= rail.end.y, "storage fits the command row")
+		check(cell.size.x >= 48 and cell.size.y >= 48 and button.text.is_empty(), "compact storage touch area without inline count")
+		for other in cells:
+			check(not other.intersects(cell), "storage hit targets do not overlap")
+		cells.append(cell)
+	check(cells.size() == (4 if both else 2), "storage shows only accessible rows")
+	if both and cells.size() == 4:
+		for i in 2:
+			check(cells[i].position.x == cells[i+2].position.x and cells[i].end.y <= cells[i+2].position.y, "pockets aligned above thigh slots")
+
 func check_pocket_touch(stage, bar) -> void:
 	var actor = stage.get_node("Player")
 	var bag: Inventory = actor.inventory
@@ -20,6 +37,7 @@ func check_pocket_touch(stage, bar) -> void:
 	await refresh()
 	tap(bar.manipulate)
 	await refresh()
+	check_storage_layout(bar,true)
 	var hand: Vector2 = bar.buttons[Right].get_global_rect().get_center()
 	var store: Vector2 = bar.buttons[pocket].get_global_rect().get_center()
 	var leg: Vector2 = bar.buttons[Inventory.THIGH_START].get_global_rect().get_center()
@@ -29,6 +47,7 @@ func check_pocket_touch(stage, bar) -> void:
 	await swipe(hand, release)
 	check(bag.pockets[0] == recording and not bag.item_at(Right) and not bag.thighs[0] and bag.pockets[1] == papers and actor.mana == mana - actor.POCKET_COST, "touch preview on pocket wins over unavailable thigh slot")
 	if bag.pockets[0] != recording: return
+	check(bar.buttons[pocket].get_global_rect().get_center() == store and bar.buttons[Inventory.THIGH_START].get_global_rect().get_center() == leg, "deposit leaves storage targets in place")
 	await swipe(bar.buttons[pocket].get_global_rect().get_center(), hand)
 	check(bag.item_at(Right) == recording and actor.mana == mana - 2 * actor.POCKET_COST, "touch withdraws recording once")
 	await swipe(hand, bar.buttons[pocket + 1].get_global_rect().get_center())
@@ -66,6 +85,7 @@ func run() -> void:
 	check(bag.receive(knife, Left, actor.held_height(Left), actor.held_height(Left)), "held item fixture")
 	bag.select(Left)
 	await refresh()
+	check_storage_layout(bar,false)
 	check(bar.caption.text.contains(knife.wear_label()), "held tool shows remaining uses")
 	var held: Vector2 = bar.buttons[Left].get_global_rect().get_center()
 	var pocket: int = Inventory.Slot.size()
@@ -74,8 +94,10 @@ func run() -> void:
 	var side: Vector2 = hud.console.side.get_global_rect().get_center()
 	await mouse_drag(held, side)
 	check(bag.item_at(Left) == knife, "releasing over the side panel never drops to ground")
-	await swipe(held, hud.console.dock.get_global_rect().get_center())
+	await swipe(held, hud.console.moves.get_global_rect().get_center())
 	check(bag.item_at(Left) == knife, "swipe over action bar cancels")
+	await swipe(held, hud.console.poses.buttons[actor.Posture.STANDING].get_global_rect().get_center())
+	check(bag.item_at(Left) == knife, "swipe over raised pose controls cancels")
 	await swipe(held, stage.minimap.get_global_rect().get_center())
 	check(bag.item_at(Left) == knife, "minimap is not a discard target")
 	await swipe(held, store)

@@ -4,7 +4,7 @@ var box
 var actor
 var panel
 var hud
-func open_box():
+func open_box(overlap:=false):
 	seed(31415)
 	stage=load(preload("res://factory/save_slots.gd").DEBUG_MAP).instantiate()
 	actor=stage.get_node("Player")
@@ -23,13 +23,20 @@ func open_box():
 	actor.marker.global_rotation=0
 	actor.global_position=door.interaction_point()+Vector2.DOWN*8
 	actor.force_update_transform()
+	var spring=stage.mana_springs.front()
+	var initial:Vector2=spring.global_position
+	if overlap:
+		spring.global_position=door.interaction_point()+Vector2(10,1)
+		stage._item_area=Rect2()
+		stage.perception.fixture_moved(spring,spring.survey_bounds())
 	stage.camera.reset_smoothing()
 	await physics_frame
 	await refresh()
 	stage.camera.reset_smoothing()
 	box.loot.assign([stage.Loot.tool(1),stage.Loot.tool(4),stage.Loot.tool(3)])
 	box.loot[0].uses_spent=2
-	check(stage.try_interact(door,&"interact"),"grab door")
+	if overlap:check_overlap_grip(door,spring)
+	if not door.is_gripped():check(stage.try_interact(door,&"interact"),"grab door")
 	for tick in 22:
 		actor.perform_motion(door.axis())
 		if door.opened:break
@@ -37,6 +44,76 @@ func open_box():
 	await physics_frame
 	await refresh()
 	check(panel.source==box and stage.interaction_target()==box, "box open and reachable")
+	if overlap:
+		check_overlap_search(spring)
+		spring.global_position=initial
+		stage._item_area=Rect2()
+		stage.perception.fixture_moved(spring,spring.survey_bounds())
+		await refresh()
+
+func world_button(point:Vector2,down:bool)->void:
+	var click:=InputEventMouseButton.new()
+	click.position=stage.get_canvas_transform()*point
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=down
+	root.push_input(click,true)
+
+func click_world(point:Vector2)->void:
+	world_button(point,true)
+	world_button(point,false)
+
+func check_overlap_grip(door,spring)->void:
+	var handle:Vector2=door.interaction_point()
+	var at:Vector2=stage.get_canvas_transform()*handle
+	check(stage._spring_in_reach(spring) and spring.contains_pointer(handle),"spring covers handle")
+	var face:=handle+Vector2(10,-2)
+	check(spring.survey_bounds().has_point(face) and stage.perception.scene_at(face)==stage.perception.indices[box],"inspect box instead of overlapping spring")
+	click_world(face)
+	check(stage.perception.selected==stage.perception.indices[box] and not stage.channel,"clicking box body opens details")
+	stage.perception.close_detail()
+	check(stage.interaction_target()==door and hud.prompt_target==door,"handle wins over nearby spring")
+	check(stage.interaction_target(handle,true)==door,"direct handle hit inside spring")
+	var mana:float=actor.mana
+	var reserve:float=actor.mana_stored
+	actor.mana=actor.mana_limit
+	actor.mana_stored=actor.mana_storage_capacity
+	click_world(handle)
+	check(door.is_gripped() and not stage.channel,"mouse grabs handle through spring")
+	if door.is_gripped():door.release_grip()
+	stage._cancel_hold()
+	actor.mana=actor.mana_limit-5
+	actor.mana_stored=reserve
+	click_world(spring.global_position+Vector2.DOWN*10)
+	check(stage.channel==spring,"start absorption beside closed box")
+	finger(0,at,true)
+	finger(0,at,false)
+	check(door.is_gripped() and not stage.channel,"touch switches from absorbing to grabbing in one tap")
+	actor.mana=mana
+	stage._cancel_hold()
+
+func check_overlap_search(spring)->void:
+	var contact:Vector2=box.display_contact(box.interaction_point())
+	check(spring.contains_pointer(contact) and stage.interaction_target(contact,true)==box,"search contact inside spring")
+	press(KEY_E)
+	check(stage.hold_target==box and stage._hold_item==box.loot.front() and not stage.channel,"E searches box through spring")
+	press(KEY_E,false)
+	stage._cancel_hold()
+	var rim:Vector2=spring.global_position+Vector2.DOWN*10
+	var mana:float=actor.mana
+	actor.mana=actor.mana_limit-5
+	check(stage.interaction_target(rim,true)==spring,"exposed spring remains selectable")
+	click_world(rim)
+	check(stage.channel==spring and stage.interaction_target()==spring,"absorption keeps the stop action")
+	press(KEY_E)
+	press(KEY_E,false)
+	check(not stage.channel and stage.interaction_target()==box,"stopping absorption restores search")
+	click_world(rim)
+	check(stage.channel==spring,"absorb again before direct search")
+	world_button(contact,true)
+	check(stage.hold_target==box and not stage.channel,"press switches from absorbing to searching")
+	world_button(contact,false)
+	check(not stage.hold_target and box.loot.size()==3,"early release cancels without taking loot")
+	actor.mana=mana
 
 func wheel_up(control:Control)->void:
 	var event:=InputEventMouseButton.new()
@@ -174,7 +251,7 @@ func mouse_search()->void:
 
 func run()->void:
 	await mouse_search()
-	await open_box()
+	await open_box(true)
 	var first=box.loot[0]
 	var second=box.loot[1]
 	var last=box.loot[2]
@@ -185,6 +262,9 @@ func run()->void:
 	check(not hud.door_prompt.get_global_rect().intersects(hud.info_panel.get_global_rect()),"search prompt clears fixture details")
 	press(KEY_Z)
 	press(KEY_Z,false)
+	# A render frame may follow input before the next physics tick.
+	hud._process(0.0)
+	check(panel.selected==second and hud.door_prompt._icon==second.icon,"box and prompt switch on the same render")
 	await refresh()
 	check(panel.selected==second and hud.door_prompt._icon==second.icon,"prompt matches chosen tool")
 	var bag=actor.inventory
@@ -202,6 +282,7 @@ func run()->void:
 	await refresh()
 	check(bag.has_room(foot) and panel.selected==spare and stage._listed_slot(box,second)<0,"a free foot cannot reach a tabletop tool")
 	check(panel.merge_labels[spare].text=="1 → 2" and not panel.shortcut.visible,"only reachable row previews stack size")
+	check(panel.buttons[spare].accessibility_description=="数量 1 → 2","box: hand stack announces quantity without a mana cost")
 	check(panel.buttons[second].self_modulate.a<1 and panel.buttons[spare].self_modulate.a==1,"unreachable tools dim independently")
 	if bag.receive(stage.Loot.tool(2),foot,actor.held_height(foot),actor.held_height(foot)):filled.append(foot)
 	await refresh()
@@ -214,10 +295,15 @@ func run()->void:
 	check(panel.full_hint.visible and not panel.merge_labels[spare].visible and not panel.selected,"no pocket access when mana is low")
 	check(hud.value_feedback.field_obstacle.encloses(panel.get_rect()),"mana feedback avoids open container")
 	actor.mana=actor.POCKET_COST
+	hud._process(0.0)
+	check(panel.selected==spare and not panel.full_hint.visible,"pocket recovery refreshes the current row before physics")
 	await refresh()
-	check(panel.selected==spare and not panel.full_hint.visible and panel.merge_labels[spare].text=="魔力 −%d"%actor.POCKET_COST,"pocket cost replaces count when mana recovers")
+	check(panel.selected==spare and not panel.full_hint.visible and panel.merge_labels[spare].text=="−%d"%actor.POCKET_COST,"pocket cost replaces count when mana recovers")
+	check(panel.buttons[spare].accessibility_description=="魔力 −%d"%actor.POCKET_COST,"box: pocket cost keeps its accessible unit")
 	press(KEY_E)
 	actor.mana=0
+	hud._process(0.0)
+	check(panel.buttons[spare].accessibility_description.is_empty(),"box: stale pocket cost cleared when mana is lost")
 	stage._advance_hold(2.0)
 	press(KEY_E,false)
 	await refresh()

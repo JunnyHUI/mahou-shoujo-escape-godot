@@ -97,10 +97,20 @@ func check_blank_keypad():
 	for label in keypad().find_children("*","Label",true,false):
 		check(label.text.is_empty() or label.text == keypad().door.get_parent().title(), "no answer or carrier hint on keypad")
 
+func check_model(box, opened: bool):
+	var info = current_scene.describe_fixture(box)
+	var model = load(info[4]).instantiate()
+	root.add_child(model)
+	const Art := preload("res://pixel_top/models/fixture_model.gd")
+	check(model is Art and model.kind == (Art.Kind.ELECTRONIC_SAFE_OPEN if opened else Art.Kind.ELECTRONIC_SAFE), "electronic cabinet inspection matches door")
+	check(model.get_child_count() > 0, "inspection mesh present")
+	model.queue_free()
+
 func test_keypad(box):
 	var s = current_scene
 	var p = s.player
 	var door = box.door
+	check_model(box,false)
 	await approach(door)
 	check(s.interaction_target() == door and s.lock_in_reach(door), box.room + " reachable")
 	check(not p._valid_cast_lock(p.UNLOCK,&"",door) and not p._valid_cast_lock(p.Talents.REMOTE,&"",door), "no magic")
@@ -136,6 +146,9 @@ func test_keypad(box):
 	var before: int = encounter.alert.value
 	var origin: Vector2 = door.interaction_point()
 	key(KEY_ENTER)
+	var notice = s.get_node("Overlay/Location").event_log.entries.back()
+	var expected := "警戒已满" if before >= 100 else "警戒 +%d" % mini(10,100-before)
+	check(notice.compact() and "密码错误" in notice.brief and expected in notice.brief and expected in notice.words, "keypad feedback shows actual capped alert")
 	check(alarms == [origin] and encounter.alert.value == mini(100, before + 10), "one alarm at keypad with capped alert")
 	check(encounter.units.any(func(unit):return unit.reinforcement and unit.sound_origin == origin), "drone investigates wrong code")
 	check(encounter.get_children().any(func(node):return node.get_script() == encounter.SoundWave and node.global_position == origin and node.can_process()), "alarm plays during keypad pause")
@@ -154,6 +167,7 @@ func test_keypad(box):
 	check(not paused and not door.has_lock and door.opened and box.contents_in_front(p), "touch open and search")
 	if paused: keypad()._close()
 	check(s.interaction_target() == box, "loot available after unlock")
+	check_model(box,true)
 	check(alarms.size() == 1, "correct retry stays silent")
 	p.noise_made.disconnect(listen)
 

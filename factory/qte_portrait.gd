@@ -1,7 +1,10 @@
 extends Control
 
-const ArmAtlas := preload("res://factory/art/qte/arm_atlas.webp")
-const LegAtlas := preload("res://factory/art/qte/leg_atlas.webp")
+const ArmPath := "res://factory/art/qte/arm_atlas.webp"
+var ArmAtlas: Texture2D:
+	get: return Portrait.StandingLayer.Options.fabric(ArmPath)
+var LegAtlas: Texture2D:
+	get: return Portrait.StandingLayer.Options.fabric("res://factory/art/qte/leg_atlas.webp")
 const Portrait := preload("res://factory/portrait_panel.gd")
 const HALF_BODY_SCALE := 2.15
 var still: Portrait
@@ -65,11 +68,8 @@ func _fit() -> void:
 		# Frame the live front from crown to waist. This control clips the lower half.
 		still.size = Vector2(size.x, size.y * HALF_BODY_SCALE)
 	figure.fit(Rect2(Vector2(4, 4), size - Vector2(8, 8)))
-	if figure.texture == ArmAtlas:
+	if figure.texture and figure.texture.resource_path == Portrait.StandingLayer.Options.fabric_path(ArmPath):
 		figure.position.y = size.y - figure.canvas_size.y * figure.scale.y
-
-func _draw() -> void:
-	preload("res://factory/interface_finish.gd").portrait_field(self)
 
 func on_stamina_spent(amount: float) -> void:
 	if amount > 0.0 and figure.is_visible_in_tree():

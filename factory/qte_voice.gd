@@ -57,9 +57,8 @@ const GROUPS := {
 	&"interrupted": INTERRUPT_LINES,
 }
 
-const Paper := preload("res://factory/folded_page.gd")
-var paper: Paper
-var window: PanelContainer
+var window: Control
+var blush := 0.0
 var pulse: Tween
 var rng := RandomNumberGenerator.new()
 const Feed := preload("res://factory/action_feed.gd")
@@ -68,15 +67,18 @@ var portrait: Feed.Portrait
 var last_words := ""
 var _last_sound := ""
 
-func mount(panel: PanelContainer) -> void:
+func mount(panel: Control) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 	add_child(feed)
 	window = panel
-	paper = panel.get_theme_stylebox("panel")
+	panel.draw.connect(func():
+		if blush > 0.0:
+			window.draw_rect(Rect2(Vector2.ZERO,window.size), Color("#ec619a",blush * .24))
+	)
 
 func _glow(amount: float) -> void:
-	paper.blush = amount
+	blush = amount
 	window.queue_redraw()
 
 func say(beat: Beat, state: Binding.State, actor: Feed.Actor, still_bound: bool) -> void:
@@ -115,7 +117,7 @@ func say(beat: Beat, state: Binding.State, actor: Feed.Actor, still_bound: bool)
 	if beat == Beat.INTERRUPTED:
 		if pulse: pulse.kill()
 		pulse = create_tween()
-		pulse.tween_method(_glow, paper.blush, 1.0, 0.12).set_trans(Tween.TRANS_SINE)
+		pulse.tween_method(_glow, blush, 1.0, 0.12).set_trans(Tween.TRANS_SINE)
 		pulse.tween_method(_glow, 1.0, 0.0, 0.72).set_trans(Tween.TRANS_SINE)
 
 func reset() -> void:

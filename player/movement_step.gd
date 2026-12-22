@@ -25,6 +25,21 @@ func begin(direction: Vector2, distance: float, duration: float, interval: float
 func grounded_cost_so_far() -> float:
 	return _cost * clampf(_travelled / _distance, 0.0, 1.0) if _grounded and _distance > 0.0 else 0.0
 
+func collide(actor: CharacterBody2D, motion: Vector2) -> bool:
+	var hit := actor.move_and_collide(motion)
+	if not hit:
+		return false
+	if not active or not _grounded or not hit.get_collider() is StaticBody2D:
+		return true
+	# Use only the unspent tangent. A head-on push or second wall ends this step.
+	var normal := hit.get_normal()
+	if absf(normal.dot(_direction)) > cos(PI / 6.0):
+		return true
+	var along := hit.get_remainder().slide(normal)
+	if along.is_zero_approx():
+		return true
+	return actor.move_and_collide(along) != null
+
 func advance(actor: CharacterBody2D, delta: float) -> float:
 	# Sample the current pace even mid-step, including the gap before the next step.
 	var travel_delta: float = delta * actor.cast_move_factor
@@ -38,15 +53,16 @@ func advance(actor: CharacterBody2D, delta: float) -> float:
 	var start := actor.position
 	var blocked: bool = actor.perform_motion(motion)
 	var actual := actor.position - start
-	_travelled += clampf(actual.dot(_direction), 0.0, motion.length())
+	var forward := actual.dot(_direction)
+	var travelled := actual.length() if _grounded and forward > 0.0 else forward
+	_travelled += clampf(travelled, 0.0, motion.length())
 	actor.velocity = actual / delta
 	phase = next_phase
 	if phase < 1.0 and not blocked:
 		return 0.0
 	active = false
-	if blocked:
-		if _travelled < 0.001:
-			return 0.0
-		if _grounded:
-			return grounded_cost_so_far()
+	if blocked and _travelled < 0.001:
+		return 0.0
+	if _grounded and _travelled < _distance - 0.001:
+		return grounded_cost_so_far()
 	return _cost

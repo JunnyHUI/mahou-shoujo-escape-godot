@@ -6,7 +6,10 @@ const Sleeve := &"armbinder"
 
 func check_bands(panel, upper: bool, wrist: bool, label: String) -> void:
 	check(panel.armbinder_motion.visible and not panel.figure.visible, label + " back view")
+	check(not panel.armbinder_front.surface.is_visible_in_tree(), label + " hides the front harness")
 	var mat = panel.armbinder_motion.shader_material
+	var layer: Texture2D = mat.get_shader_parameter(&"leather")
+	check(layer.resource_path == panel.StandingLayer.Options.fabric_path("res://factory/art/qte/armbinder_leather.png"), label + " matching sleeve patch")
 	check(mat.get_shader_parameter(&"hide_upper_band") == (not upper), label + " upper")
 	check(mat.get_shader_parameter(&"hide_wrist_band") == (not wrist), label + " wrist")
 
@@ -21,21 +24,38 @@ func _capture(label: String) -> void:
 	var path := OS.get_cmdline_user_args()[0].path_join(label + ".png")
 	check(root.get_texture().get_image().save_png(path) == OK, "capture " + label)
 
+func _check_model(studio) -> void:
+	for mask in 8:
+		studio.show_armbinder(bool(mask & 1), bool(mask & 2), bool(mask & 4))
+		var found := {}
+		for part in studio.model.find_children("*", "MeshInstance3D", true, false):
+			var group := String(part.name).get_slice("_", 0)
+			var flag: int = {"Shoulders": 1, "UpperBand": 2, "WristBand": 4, "Sleeve": 8}.get(group, 0)
+			check(flag != 0 and part.visible == bool((mask | 8) & flag), "model fitting %s mask %d" % [part.name, mask])
+			found[group] = true
+		check(found.size() == 4, "sleeve and three independent fitting groups")
+
 func _check_flip(hud, sheet, body) -> void:
 	var panel = hud.console.portrait
+	var harness = panel.armbinder_front
 	var flip: Button = hud.console.portrait_flip
 	check(not flip.visible, "no back view without sleeve")
+	check(harness.current == null and not harness.surface.visible, "no front harness without sleeve")
 	sheet._select(&"wrist")
 	var full_rect: Rect2 = panel.get_global_rect()
 	body.equip_binding(Sleeve, body.Binding.Kind.ARMBINDER)
 	await process_frame
-	check(flip.is_visible_in_tree() and flip.text == "显示背后立绘" and panel.figure.visible, "ordinary front offers back")
+	check(flip.is_visible_in_tree() and flip.text == "看背面" and flip.accessibility_name == "显示背后立绘" and panel.figure.visible, "ordinary front offers back")
+	check(harness.current == panel.ArmbinderFront and harness.surface.is_visible_in_tree(), "ordinary front harness")
+	check(panel.arms.current != null and harness.get_index() > panel.arms.get_index() and harness.get_index() > panel.chest.get_index(),
+			"front harness above leather layers")
+	check(harness.surface.material == panel.cloth_material, "front harness follows cloth movement")
 	var button_rect := flip.get_global_rect()
 	check(root.get_visible_rect().encloses(button_rect) and not button_rect.intersects(panel.get_global_rect()), "flip fits below art")
 	check(not button_rect.intersects(hud.console.item_dock.get_global_rect()), "flip clears inventory")
 	await _capture("front")
 	tap(flip)
-	check(sheet.selected == &"wrist" and flip.text == "显示正面立绘", "touch flips without changing selection")
+	check(sheet.selected == &"wrist" and flip.text == "看正面" and flip.accessibility_name == "显示正面立绘", "touch flips without changing selection")
 	check_bands(panel, false, false, "manual back")
 	sheet._select(&"mid_upper_arm")
 	check(body.add_lock(&"shoulder_left"), "refresh equipment with shoulder lock")
@@ -46,38 +66,47 @@ func _check_flip(hud, sheet, body) -> void:
 	check(body.is_worn(&"suit") and body.is_worn(Sleeve), "suit retains sleeve")
 	check(flip.visible and panel.figure.visible and not panel.armbinder_motion.visible, "suit clears pinned sleeve view")
 	check(panel.figure.texture == panel.SuitArt, "suit front replaces sleeve")
+	check(harness.current == null and not harness.surface.visible, "outer suit covers front harness")
 	tap(flip)
 	check(panel.suit_back.visible and not panel.figure.visible and not panel.armbinder_motion.visible, "outer suit takes precedence")
 	check(body.open_zipper(&"suit"), "remove suit")
 	check(not panel.suit_back.visible, "back hidden after suit removal")
 	check(sheet.selected == &"mid_upper_arm", "restore selected inner item after suit removal")
 	await process_frame
-	check(flip.is_visible_in_tree() and flip.text == "显示背后立绘" and panel.figure.visible and panel.figure.texture != panel.SuitArt, "suit removal clears pinned back")
+	check(flip.is_visible_in_tree() and flip.text == "看背面" and flip.accessibility_name == "显示背后立绘" and panel.figure.visible and panel.figure.texture != panel.SuitArt, "suit removal clears pinned back")
+	check(harness.surface.is_visible_in_tree(), "suit removal reveals front harness")
 	tap(flip)
 	check_bands(panel, false, false, "touch offers back again after suit removal")
 	body.take_off(Sleeve)
 	check(not flip.visible and panel.figure.visible and not panel.armbinder_motion.visible, "remove pinned sleeve")
+	check(harness.current == null and harness.surface.mesh == null, "sleeve removal clears front harness")
 	check(panel.get_global_rect().is_equal_approx(full_rect), "hidden flip releases portrait space")
 
 	body.equip_binding(Sleeve, body.Binding.Kind.REINFORCED_ARMBINDER)
-	check(panel.figure.visible and flip.is_visible_in_tree() and flip.text == "显示背后立绘", "reinforced resets pinned back")
+	check(panel.figure.visible and flip.is_visible_in_tree() and flip.text == "看背面" and flip.accessibility_name == "显示背后立绘", "reinforced resets pinned back")
+	check(harness.current == panel.ArmbinderFront and harness.surface.is_visible_in_tree(), "reinforced front harness")
 	sheet._select(Upper)
 	check_bands(panel, true, true, "automatic preview resumes")
-	check(flip.text == "显示正面立绘", "automatic back offers front")
+	check(flip.text == "看正面" and flip.accessibility_name == "显示正面立绘", "automatic back offers front")
 	var click := InputEventMouseButton.new()
 	click.position = flip.get_global_rect().get_center()
 	click.button_index = MOUSE_BUTTON_LEFT
 	for pressed in [true, false]:
 		click.pressed = pressed
 		root.push_input(click, true)
-	check(panel.figure.visible and flip.text == "显示背后立绘", "mouse restores front")
+	check(panel.figure.visible and flip.text == "看背面" and flip.accessibility_name == "显示背后立绘", "mouse restores front")
 	sheet._select(&"shoulder_left")
 	check(body.add_lock(Upper), "refresh equipment with reinforcement lock")
 	var trial = hud.get_node("StruggleTrial")
 	for point in [Upper, Sleeve, &"shoulder_left"]:
 		trial.portrait.present(body, point)
 		_check_arm(trial.portrait, "trial ignores pinned front " + point)
-	check(panel.figure.visible and not panel.armbinder_motion.visible and flip.text == "显示背后立绘", "front survives selection, refresh and trial")
+	check(panel.figure.visible and not panel.armbinder_motion.visible and flip.text == "看背面" and flip.accessibility_name == "显示背后立绘", "front survives selection, refresh and trial")
+	body.take_off(&"shoulder_right")
+	check(body.is_worn(Sleeve) and body.is_worn(Upper) and body.is_worn(Wrist) and not body.is_worn(&"shoulder_left"),
+			"removing straps keeps reinforced sleeve and bands")
+	check(harness.current == null and not harness.surface.visible and panel.arms.current != null,
+			"removing straps reveals leather without front harness")
 	body.take_off(Sleeve)
 	body.equip_binding(Sleeve, body.Binding.Kind.ARMBINDER)
 	sheet._select(Sleeve)
@@ -131,6 +160,7 @@ func run() -> void:
 		body.take_off(Sleeve)
 		check(panel.figure.visible and not motion.visible, "front restored")
 	await _check_flip(hud, sheet, body)
+	_check_model(sheet.studio)
 	var old := &"upper_arm_top"
 	var arm := &"mid_upper_arm"
 	saved.actor.wear[old] = saved.actor.wear[arm]

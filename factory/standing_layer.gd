@@ -66,11 +66,16 @@ static func _build(source: Texture2D) -> ArrayMesh:
 		origin = source.margin.position
 		atlas_size = source.atlas.get_size()
 	var rear := not source is AtlasTexture and region.size != CANVAS
+	# Only geometry and UV inputs identify a mesh. Never retain the layer texture here.
+	var key := [region, origin, atlas_size, rear]
+	if meshes.has(key): return meshes[key]
 	var xs := _axis(origin.x, origin.x + region.size.x, 276 if rear else 216, 474 if rear else 456)
 	var ys := _axis(origin.y, origin.y + region.size.y, 393 if rear else 252, 588 if rear else 348)
 	var vertices := PackedVector2Array()
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()
+	indices.resize(6 * (xs.size() - 1) * (ys.size() - 1))
+	var offset := 0
 	for y in ys.size():
 		for x in xs.size():
 			var p := Vector2(xs[x], ys[y])
@@ -79,7 +84,13 @@ static func _build(source: Texture2D) -> ArrayMesh:
 			if x > 0 and y > 0:
 				var b := vertices.size() - 1
 				var a := b - xs.size() - 1
-				indices.append_array(PackedInt32Array([a, b - 1, a + 1, a + 1, b - 1, b]))
+				indices[offset] = a
+				indices[offset + 1] = b - 1
+				indices[offset + 2] = a + 1
+				indices[offset + 3] = a + 1
+				indices[offset + 4] = b - 1
+				indices[offset + 5] = b
+				offset += 6
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -88,9 +99,10 @@ static func _build(source: Texture2D) -> ArrayMesh:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	meshes[key] = result
 	return result
 
-func sync_art() -> void:
+func sync_art(mapped: ArrayMesh = null) -> void:
 	if current == texture:
 		return
 	current = texture
@@ -99,9 +111,9 @@ func sync_art() -> void:
 		surface.mesh = null
 		surface.texture = null
 		return
-	canvas = CANVAS if current is AtlasTexture else current.get_size()
-	if not meshes.has(current):
-		meshes[current] = _build(current)
-	surface.mesh = meshes[current]
-	surface.texture = current.atlas if current is AtlasTexture else current
+	canvas = CANVAS if mapped or current is AtlasTexture else current.get_size()
+	surface.mesh = mapped if mapped else _build(current)
+	var sheet: Texture2D = current.atlas if current is AtlasTexture else current
+	var path := sheet.resource_path
+	surface.texture = Options.fabric(path) if path.begins_with("res://factory/art/") and not path.contains("::") else sheet
 	_fit()

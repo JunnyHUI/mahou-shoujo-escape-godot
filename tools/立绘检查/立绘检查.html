@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>立绘检查</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="图录.js"></script><script defer src="review.js"></script>
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><path fill="#8072bf" d="M2 21 18 12 34 21 18 31Z"/><path fill="#28263a" d="M2 17 18 8 34 17 18 27Z"/><path fill="#c8baff" d="M2 14 18 5 34 14 18 24Z"/><path fill="#342d56" d="M18 8Q18 14 26 14Q18 14 18 21Q18 14 10 14Q18 14 18 8Z"/></svg><h1>立绘检查</h1><label class="jump" title="跳转分组"><i data-icon="right"></i><select id="jump" aria-label="跳转分组"><option value="">跳转分组</option></select></label><button class="icon" id="help" title="快捷键" data-icon="keyboard"></button><button class="icon mobile" id="close" title="关闭目录" data-icon="x"></button></div>
+  <div class="search"><i data-icon="search"></i><input type="search" id="q" placeholder="搜索名称或文件名" aria-label="搜索名称或文件名" autocomplete="off"><kbd>/</kbd></div>
+  <div id="filters" class="row"><button data-filter="all" class="selected">全部</button><button data-filter="new">未看</button><button data-filter="todo">待修</button><button data-filter="pass">通过</button></div>
+  <nav id="list" aria-label="差分列表"></nav>
+  <footer>
+    <div class="row"><span>检查进度</span><b id="progress"></b></div>
+    <div class="meter"><span id="good"></span><span id="bad"></span></div>
+    <button id="export" data-icon="download">导出检查记录</button>
+  </footer>
+</aside>
+<button id="veil" aria-label="收起目录"></button>
+<main>
+  <header>
+    <button class="icon mobile" id="menu" title="打开目录" data-icon="menu"></button>
+    <div class="heading"><span id="groupName"></span><i data-icon="right"></i><h2 id="name"></h2></div>
+    <div class="navkeys row"><button class="icon" id="prev" title="上一张 (←)" data-icon="left"></button><span id="count"></span><button class="icon" id="next" title="下一张 (→)" data-icon="right"></button></div>
+    <div class="actions row"><button id="mark" data-icon="flag" title="标记待修 (F)">待修</button><button id="pass" title="通过 (V)" data-icon="check">通过</button></div>
+  </header>
+  <section class="toolbar">
+    <div class="modes row" id="modes">
+      <button data-mode="side" data-icon="pair" title="并排对比 (1)">并排</button>
+      <button data-mode="split" data-icon="split" title="拖动分割线 (2)">滑动</button>
+      <button data-mode="a" data-icon="moon" title="只看原图 (3)">原图</button>
+      <button data-mode="b" data-icon="sun" title="只看白衣 (4)">白衣</button>
+      <button data-mode="diff" data-icon="diff" title="颜色变化，未变区域为黑色 (5)">差值</button>
+    </div>
+    <button id="base" data-icon="layers" title="叠到站姿底图上" hidden>叠底图</button>
+    <button id="detail" title="放大当前部件" hidden>看局部</button>
+    <div class="swatches row" id="background"><span>背景</span>
+      <button title="深灰背景" style="--bg:#353542" class="selected"></button>
+      <button title="透明网格" class="grid"></button>
+      <button title="浅色背景" style="--bg:#eeeaf1"></button>
+      <button title="黑色背景" style="--bg:#0c0d12"></button>
+    </div>
+    <button id="focus" data-icon="expand" title="专注模式 (Z)" class="icon"></button>
+  </section>
+  <div id="stage" class="stage">
+    <canvas id="art" aria-label="立绘对比，滚轮缩放，拖动移动，单击标记位置"></canvas>
+    <div class="caption" id="labelA"><b>A</b><span>原图</span><a id="linkA" target="_blank" rel="noopener" title="打开原图" data-icon="out"></a></div>
+    <div class="caption" id="labelB"><b>B</b><span>白衣</span><a id="linkB" target="_blank" rel="noopener" title="打开对照图" data-icon="out"></a></div>
+    <div id="line" hidden><div><i data-icon="left"></i><i data-icon="right"></i></div></div>
+    <div id="error" hidden></div>
+    <div id="coords" hidden></div>
+    <div id="noteBar" hidden><button id="editNote" data-icon="flag"></button><button class="icon" id="clear" data-icon="x" title="撤销标记"></button></div>
+  </div>
+  <div class="bottom">
+    <div class="meta row"><i data-icon="image"></i><span id="size"></span><span id="kind"></span></div>
+    <div class="zoom row"><button id="less" class="icon" data-icon="minus" title="缩小"></button><button id="percent" title="原始大小"></button><button id="more" class="icon" data-icon="plus" title="放大"></button><span class="sep"></span><button id="fit" data-icon="fit" title="适应窗口 (0)">适应</button></div>
+    <div class="hints row"><i data-icon="mouse"></i>滚轮缩放 · 拖动平移 · 点击标记</div>
+  </div>
+</main>
+<dialog id="note">
+  <form id="form">
+    <div class="row"><h3>标记待修</h3><button type="button" data-dismiss class="icon" data-icon="x" title="关闭"></button></div>
+    <p id="where"></p>
+    <textarea id="comment" rows="4" maxlength="1000" placeholder="哪里需要调整？" aria-label="检查备注"></textarea>
+    <div class="row buttons"><button type="button" data-dismiss>取消</button><button class="primary" type="submit" data-icon="flag">保存标记</button></div>
+  </form>
+</dialog>
+<dialog id="keys">
+  <div class="row"><h3>操作说明</h3><button data-dismiss class="icon" data-icon="x" title="关闭"></button></div>
+  <dl><dt>切换差分</dt><dd>←　→</dd><dt>切换对比模式</dt><dd>1 — 5</dd><dt>按住查看原图</dt><dd>空格</dd><dt>同步缩放和移动</dt><dd>滚轮、双指或拖动</dd><dt>适应窗口 / 原始大小</dt><dd>0　/　双击</dd><dt>待修 / 通过</dt><dd>F　/　V</dd><dt>专注模式</dt><dd>Z</dd></dl>
+  <p>单击画面定位问题，再写备注。每张保留一条记录，再次标记会更新位置。记录保存在当前浏览器，可导出为文本。</p>
+  <p>叠底图按素材坐标合成静态预览。动作图集显示原始贴图。共用素材在两侧显示同一张图。</p>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

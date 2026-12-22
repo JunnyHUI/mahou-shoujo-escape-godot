@@ -22,6 +22,53 @@ func _payloads() -> void:
 			check(not rules.add_random(body, rng, false, false, true), "turret payload: no fallback to excluded slots")
 			body.free()
 
+func _frame(gun: Turret, at: Vector2) -> void:
+	var transform := root.canvas_transform
+	transform.origin += at - transform * gun.global_position
+	root.canvas_transform = transform
+
+func _screen_limit(stage, e) -> void:
+	var gun: Turret = e.turrets[1]
+	var field := Turret.Playfield.rect(root.get_visible_rect().size)
+	var center := field.get_center()
+	var outside := Vector2(field.end.x + 1, center.y)
+	var previous := root.canvas_transform
+	stage.player.global_position = gun.global_position + Vector2.from_angle(deg_to_rad(150)) * 32
+	e.change_alert(69 - e.alert.value)
+	_frame(gun, outside)
+	gun._physics_process(0.6)
+	gun._physics_process(0.6)
+	check(gun.sees_actor() and not gun.visible and gun.spotted_for == 0 and gun.stock == 6, "turret: no offscreen acquisition at 69")
+	_frame(gun, center)
+	gun._physics_process(0.6)
+	check(gun.warning_left > 0, "turret: visible mount warns")
+	_frame(gun, Vector2(center.x, Turret.Playfield.HEADER - 1))
+	gun._physics_process(0.6)
+	check(not gun.firing and gun.warning_left == 0 and gun.stock == 6, "turret: header cancels warning before shot")
+	_frame(gun, center)
+	gun._physics_process(0.6)
+	check(gun.warning_left == gun.WARNING and gun.rounds.is_empty(), "turret: reentry requires full warning")
+	gun._physics_process(0.6)
+	_frame(gun, outside)
+	gun._physics_process(0.01)
+	check(not gun.firing and gun.spotted_for == 0 and gun.rounds.size() == 1 and gun.rounds[0].travel > 0, "turret: leaving view stops burst but not launched round")
+	stage.player.invisible_left = 1.0
+	gun._physics_process(0.6)
+	stage.player.invisible_left = 0.0
+	gun._physics_process(0.6)
+	check(gun.stock == 5 and gun.rounds.is_empty() and gun.spotted_for == 0, "turret: no offscreen follow-up")
+	gun.stock = gun.stock_limit
+	e.change_alert(1)
+	check(gun.stock == 8 and gun.view_distance == 180, "turret: full magazine scales at 70")
+	gun._physics_process(0.6)
+	gun._physics_process(0.6)
+	check(not gun.visible and gun.firing and gun.rounds.size() == 1, "turret: offscreen fire at 70")
+	stage.player.invisible_left = 1.0
+	gun._physics_process(0.6)
+	stage.player.invisible_left = 0.0
+	gun.stock = gun.stock_limit
+	root.canvas_transform = previous
+
 func _shoot(stage, e) -> void:
 	var gun: Turret = e.turrets[0]
 	var p = stage.player
@@ -32,12 +79,16 @@ func _shoot(stage, e) -> void:
 	var start := gun.global_position
 	for key in p.body._worn.keys(): p.body._remove_binding(key)
 	p.global_position = inside
+	p.spend_stamina(p.stamina_limit*2.)
+	check(p.exhausted and not e._recovering,"turret: voluntary exhaustion outside combat")
+	_frame(gun, Turret.Playfield.rect(root.get_visible_rect().size).get_center())
 	gun._physics_process(1.0)
 	check(gun.spotted_for == 0 and not gun.has_line_to(inside), "turret: closed door blocks acquisition")
 	door.slide = door.TRAVEL
 	door._update_panel()
 	gun._physics_process(0.9)
-	check(gun.warning_left > 0 and gun.stock == 4, "turret: warning before firing")
+	check(gun.warning_left > 0 and gun.stock == 4, "turret: warning before firing even at zero stamina")
+	p.stamina = p.stamina_limit
 	p.invisible_left = 1.0
 	gun._physics_process(0.6)
 	check(gun.warning_left == 0 and gun.stock == 4, "turret: invisibility interrupts lock")
@@ -99,6 +150,7 @@ func _shoot(stage, e) -> void:
 	check(bolt._hit_patrol, "turret: player bolt hits recessed mount")
 	check(gun.health == 0 and gun.collision_layer == 0 and e.alert.value == 6, "turret: permanent shutdown")
 	for row in [[20,5,140],[40,6,160],[70,8,180],[90,9,180],[100,10,180]]:
+		if row[0] == 70: _screen_limit(stage, e)
 		e.change_alert(row[0]-e.alert.value)
 		check(gun.health == 0 and e.turrets[1].stock == row[1] and e.turrets[1].view_distance == row[2], "turret: scale live stations only")
 

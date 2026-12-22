@@ -1,5 +1,7 @@
 extends Control
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 enum Result { CANCEL, OPEN, BROKEN }
 const Binding := preload("res://player/restraint.gd")
 const Pleasure := preload("res://player/pleasure.gd")
@@ -48,6 +50,7 @@ var keycap := StyleBoxFlat.new()
 const TouchSticks := preload("res://factory/touch_sticks.gd")
 var stick := TouchSticks.new(TouchSticks.Mode.STRIKE)
 var touch_mode := OS.has_feature("mobile")
+var pad_mode := false
 var rng := RandomNumberGenerator.new()
 
 static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback: Callable, part: StringName = &"", saved := {}) -> Control:
@@ -57,7 +60,7 @@ static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback:
 	trial.pleasure = actor.pleasure
 	trial.subject = lock.display_name if lock is Binding else lock.pick_label
 	if saved.is_empty():
-		if actor.dexterity >= 5: trial.miss_limit += 1
+		if actor.build.points.y >= 5: trial.miss_limit += 1
 		var dex: int = actor.dexterity_at(part)
 		if lock is Binding:
 			trial.layout(lock.difficulty, lock.action_dexterity(dex))
@@ -110,6 +113,7 @@ func resume_from_menu() -> void:
 	layer.show()
 
 func _ready() -> void:
+	get_node("/root/KeyboardBindings").changed.connect(_keys_changed)
 	keycap.bg_color = Color("#192b43ba")
 	keycap.border_color = Color("#d5eeff99")
 	keycap.set_border_width_all(1)
@@ -135,7 +139,24 @@ func _ready() -> void:
 	resized.connect(_place_face)
 	_place_face()
 	accessibility_name = "撬锁 · " + subject
-	accessibility_description = "钥匙移到蓝条上时点按或拨一下摇杆。" if touch_mode else "钥匙移到蓝条上时按空格，每段按一次。Esc 退出。"
+	var device := _actor.get_node_or_null("../InputDevice") if _actor else null
+	_input_hint(device.using_touch if device else touch_mode, device.using_gamepad if device else false)
+
+func _keys_changed() -> void:
+	accessibility_description = ""
+	_input_hint(touch_mode,pad_mode)
+	queue_redraw()
+
+func _input_hint(touch: bool, pad: bool) -> void:
+	if touch == touch_mode and pad == pad_mode and not accessibility_description.is_empty(): return
+	touch_mode = touch
+	pad_mode = pad
+	if touch:
+		accessibility_description = "钥匙移到蓝条上时点按或拨一下摇杆。"
+	elif pad:
+		accessibility_description = "钥匙移到蓝条上时按 A，每段按一次。Start 暂停，B 退出。"
+	else:
+		accessibility_description = "钥匙移到蓝条上时按 %s、回车或单击左键，每段按一次。%s 暂停，Esc 退出。" % [Keys.label(&"pick_hit"),Keys.label(&"trial_pause")]
 
 func _place_face() -> void:
 	face.position = (size * 0.5 + Vector2(-40, -9)).round()
@@ -181,14 +202,18 @@ func _input(event: InputEvent) -> void:
 	if not finished.is_valid(): return
 	get_viewport().set_input_as_handled()
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
-		touch_mode = true
+		_input_hint(true, false)
 		if event is InputEventScreenTouch and event.pressed:
 			if PAUSE_RECT.has_point(event.position) or event.position.distance_to(_close_center()) <= 30.0: return
 		if not _actor or _actor.qte_input_left <= 0.0: stick.touch(event)
 		return
 	var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed
 	var pad: bool = event is InputEventJoypadButton and event.pressed
-	if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P) or (pad and event.button_index == JOY_BUTTON_START) or (click and PAUSE_RECT.has_point(event.position)):
+	if pad or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.25):
+		_input_hint(false, true)
+	elif (click and event.device != InputEvent.DEVICE_ID_EMULATION) or (event is InputEventKey and event.pressed):
+		_input_hint(false, false)
+	if (event is InputEventKey and event.pressed and not event.echo and Keys.matches(event,&"trial_pause")) or (pad and event.button_index == JOY_BUTTON_START) or (click and PAUSE_RECT.has_point(event.position)):
 		_motor_audio(false)
 		layer.hide()
 		get_node("../../Overlay/Location/PauseMenu").pause_trial(self)
@@ -197,7 +222,7 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or (pad and event.button_index == JOY_BUTTON_B) or (click and event.position.distance_to(_close_center()) <= 30.0):
 		end(Result.CANCEL)
 		return
-	var key: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]
+	var key: bool = event is InputEventKey and event.pressed and not event.echo and (Keys.matches(event,&"pick_hit") or Keys.code_of(event) in [KEY_ENTER,KEY_KP_ENTER])
 	if (click and event.device != InputEvent.DEVICE_ID_EMULATION) or key or (pad and event.button_index == JOY_BUTTON_A):
 		strike()
 
@@ -306,33 +331,71 @@ func _keycap(pos: Vector2, label: String, width: float) -> void:
 	draw_style_box(keycap, Rect2(pos - Vector2(width * 0.5, 21), Vector2(width, 42)))
 	_text(pos + Vector2(0,6), label, 19, WHITE, width)
 
+func _strike_hint(at: Vector2) -> void:
+	# The miniature key crosses the same blue band as the moving cursor.
+	var cue := at - Vector2(100 if touch_mode else (58 if pad_mode else 84), 0)
+	draw_rect(Rect2(cue - Vector2(8,17), Vector2(16,34)), Color("#a6d9ff"))
+	for y in [-17,17]:
+		draw_line(cue+Vector2(-8,y),cue+Vector2(8,y),WHITE,2)
+	for shadow in [true,false]:
+		var ink := Color("#172741") if shadow else WHITE
+		var w := 7.0 if shadow else 3.5
+		draw_arc(cue-Vector2(19,0),7,0,TAU,24,ink,w,true)
+		draw_line(cue-Vector2(12,0),cue+Vector2(22,0),ink,w,true)
+		draw_line(cue+Vector2(19,0),cue+Vector2(19,-7),ink,w,true)
+	draw_polyline(PackedVector2Array([cue+Vector2(38,-6),cue+Vector2(44,0),cue+Vector2(38,6)]),GOLD,2.5,true)
+	if touch_mode:
+		_keycap(at+Vector2(42,0),"点按 / 拨动摇杆",166)
+	elif pad_mode:
+		var button := at + Vector2(31,0)
+		draw_circle(button,21,Color("#192b43"),true,-1,true)
+		draw_arc(button,21,0,TAU,40,MINT,2,true)
+		_text(button+Vector2(0,7),"A",22,MINT,40)
+	else:
+		var mouse := at + Vector2(-10,0)
+		_pill(mouse-Vector2(0,17),34,23,PALE)
+		_pill(mouse-Vector2(0,15),30,19,Color("#192b43"))
+		draw_arc(mouse+Vector2(0,-5),5,PI,PI*1.5,12,GOLD,9,true)
+		draw_rect(Rect2(mouse+Vector2(-9,-5),Vector2(8,5)),GOLD)
+		_text(at+Vector2(15,6),"/",18,PALE,15)
+		_keycap(at+Vector2(69,0),Keys.label(&"pick_hit"),78)
+
+func _counter(at: Vector2, success: bool, count: int, total: int) -> void:
+	var ink := MINT if success else RED
+	var strength := 1.0 if flash > 0.0 and last_hit == success else 0.6
+	draw_circle(at,16,Color(ink,0.16*strength),true,-1,true)
+	draw_arc(at,16,0,TAU,32,Color(ink,strength),1.5,true)
+	if success:
+		draw_polyline(PackedVector2Array([at+Vector2(-8,0),at+Vector2(-2,6),at+Vector2(9,-6)]),ink,3,true)
+	else:
+		for side in [-1,1]:
+			var v := Vector2(6*side,6)
+			draw_line(at-v,at+v,ink,3,true)
+	_text(at+Vector2(42,9),str(count),27,ink if count else WHITE,30)
+	_text(at+Vector2(75,8),"/ %d" % total,21,PALE,44)
+
 func _draw() -> void:
 	var c := (size * 0.5).round()
 	var pause := PAUSE_RECT.position + Vector2(30,30)
 	draw_circle(pause, 24, Color("#18253588"),true,-1,true)
 	for x in [-5,5]:
 		draw_line(pause+Vector2(x,-9),pause+Vector2(x,9),WHITE,4.0,true)
-	_text(pause + Vector2(68,6),"暂停" if touch_mode else "暂停  P",18,PALE,84)
 	var close := _close_center()
-	_text(close + Vector2(-60,6),"退出" if touch_mode else "Esc",18,PALE,70)
+	if not touch_mode:
+		_text(pause+Vector2(58,6),"Start" if pad_mode else Keys.label(&"trial_pause"),18,PALE,60)
+		_text(close+Vector2(-53,6),"B" if pad_mode else "Esc",18,PALE,46)
 	draw_circle(close, 24, Color("#18253588"),true,-1,true)
 	for sign_x in [-1,1]:
 		var v := Vector2(sign_x * 9,9)
 		draw_line(close-v,close+v,WHITE,2.5,true)
-	var hint := c + Vector2(0,-310)
-	if touch_mode:
-		_keycap(hint,"点按或拨动摇杆",206)
-	else:
-		_keycap(hint + Vector2(-112,0),"左键",78)
-		_keycap(hint - Vector2(8,0),"空格",78)
-		_keycap(hint + Vector2(104,0),"手柄 A",94)
-		for x in [-60,44]:
-			_text(hint+Vector2(x,7),"/",19,Color(PALE,0.65),22)
+	var hint := c + Vector2(-40,-310)
+	_text(hint - Vector2(0,46),tr(subject),22,GOLD,480)
+	_strike_hint(hint)
 	if ready_in > 0:
 		draw_rect(Rect2(hint+Vector2(-151,33),Vector2(302,3)),Color(PALE,0.22))
 		draw_rect(Rect2(hint+Vector2(-151,33),Vector2(302*(1.0-ready_in/preparation),3)),GOLD)
 	_draw_rail(c+Vector2(292,-RAIL*0.5))
-	var progress := c + Vector2(-40,301)
-	draw_line(progress-Vector2(0,22),progress+Vector2(0,5),Color(PALE,0.4),1)
-	_text(progress - Vector2(99,0),"进度  %d / %d" % [hits,zones.size()],23,MINT if last_hit and flash>0 else GOLD,185)
-	_text(progress + Vector2(99,0),"失误  %d / %d" % [misses,miss_limit],23,RED if misses>0 else PALE,185)
+	var progress := c + Vector2(-40,293)
+	draw_line(progress-Vector2(0,15),progress+Vector2(0,15),Color(PALE,0.4),1)
+	_counter(progress-Vector2(120,0),true,hits,zones.size())
+	_counter(progress+Vector2(38,0),false,misses,miss_limit)

@@ -1,6 +1,8 @@
 @tool
 extends "res://factory/openable.gd"
 
+signal opened_by_player
+
 const Stool := preload("res://pixel_top/stool.gd")
 const FloorPlan := preload("res://factory/floor.gd")
 const PanelArt := preload("res://factory/art/slide_panel.webp")
@@ -161,8 +163,10 @@ func _slide_by(amount: float, actor: Actor, enemy_access := false) -> void:
 		return
 	if stool:
 		stool.relocate(stool.position + shift)
+	var was_open := opened
 	slide = next
 	opened = slide >= OPEN_TRAVEL
+	if not enemy_access and opened and not was_open: opened_by_player.emit()
 	_update_panel()
 	queue_redraw()
 

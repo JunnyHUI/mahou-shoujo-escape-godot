@@ -7,6 +7,10 @@ const FloorPlan := preload("res://factory/floor.gd")
 const SoundZones := preload("res://factory/sound_zones.gd")
 const SoundWave := preload("res://factory/sound_wave.gd")
 const LOUD_INSPECTION_ADVANCE := 20.0
+const DOOR_ADVANCE := 15.0
+const OPEN_VENT_FACTOR := 0.8
+const HUNT_INTERVALS := [Vector2i(180,240), Vector2i(150,210), Vector2i(90,150), Vector2i(60,100), Vector2i(40,70)]
+const WallVent := preload("res://factory/wall_vent.gd")
 const SlideDoor := preload("res://factory/door.gd")
 const HingedDoor := preload("res://factory/hinged_door.gd")
 const ESCORT_SPEED := 72.0
@@ -23,6 +27,7 @@ var _fitting_slots: Array = []
 const Alert := preload("res://factory/alert_rules.gd")
 signal alert_changed
 signal enemy_disabled(unit: Patrol)
+signal cargo_released(unit: Patrol)
 var alert := Alert.new()
 const Security := preload("res://factory/security.gd")
 var security := Security.new(self)
@@ -35,9 +40,11 @@ var _cards_issued := false
 var _returned_cards := {}
 var _reserve: Array[Patrol] = []
 var _dispatch: Patrol
+var _dispatch_origin: Variant
 var _summon_left := 0.0
 var _inspection_left := 0.0
 var _hunt_active := false
+var _tool_vent: WallVent
 var _visitor: Patrol
 # Zero means the visit is due but no box is available yet.
 const INSPECTION_ACTIVE := -1
@@ -54,6 +61,7 @@ const VisitLabels := ["巡逻途中", "搜查房间", "靠近目标", "检查中
 signal visit_changed
 const SCAN_SECONDS := 2.2
 const SEARCH_SECONDS := 2.8
+const ROOM_ENTRY_SECONDS := 1.6
 const CHECK_DISTANCE := 27.0
 var _visit := Visit.ARRIVING
 var _visit_time := 0.0
@@ -94,7 +102,6 @@ var _pending_defeat: Array[Patrol] = []
 var _former_combatants: Array[Patrol] = []
 var _carrier: Patrol
 var _recovering := false
-var _resumed_while_exhausted := false
 var destination_door:Node2D
 var _stage := Transfer.COLLECT
 var _route: Array[Dictionary] = []
@@ -120,21 +127,39 @@ func _ready() -> void:
 	actor.voluntary_action.connect(_on_voluntary_action)
 	actor.noise_made.connect(_on_noise_made)
 
+func _inspection_waiting() -> bool:
+	return _factory_shift and not _visitor and not security.active(Security.Command.INSPECTION)
+
+func _cell_opened() -> void:
+	if _hunt_active and _inspection_waiting():
+		_inspection_left = maxf(0.0, _inspection_left - DOOR_ADVANCE)
+
+func _grille_removed() -> void:
+	if _hunt_active and _inspection_waiting():
+		_inspection_left *= OPEN_VENT_FACTOR
+
 func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	# Sample the player's side of the wall even when a handle lies on its edge.
 	var room := _floor_plan.location_at(actor.global_position)
-	var loud := cue in [Actor.NoiseCue.FALL, Actor.NoiseCue.VENT, Actor.NoiseCue.ALARM]
+	var loud := cue in [Actor.NoiseCue.FALL, Actor.NoiseCue.VENT, Actor.NoiseCue.ALARM, Actor.NoiseCue.BELL_LARGE]
 	if cue == Actor.NoiseCue.CLIMAX:
-		var gag := actor.body.binding_at(&"mouth")
-		loud = gag == null or not gag.dildo_gag
+		var gag := actor.body.effective_gag()
+		loud = gag == null or not gag.deep_gag or (actor.body.bell_ring() != null and actor.bells.hand < 0)
 	var areas := _sound_zones.reach(room, loud, $"../Sight".view())
-	if loud and room == "旧工具间" and _factory_shift and not _visitor and not _hunt_active and not security.active(Security.Command.INSPECTION):
+	var small := cue == Actor.NoiseCue.BELL_SMALL
+	if small:
+		var extent := Vector2.ONE * Actor.Bells.SMALL_RADIUS
+		var bounds := Rect2(origin - extent, extent * 2.0).grow(0.01)
+		for i in range(areas.size() - 1, -1, -1):
+			areas[i] = areas[i].intersection(bounds)
+			if not areas[i].has_area(): areas.remove_at(i)
+	if loud and room == "旧工具间" and _inspection_waiting():
 		_inspection_left = maxf(0.0, _inspection_left - LOUD_INSPECTION_ADVANCE)
 	for unit: Patrol in units:
 		if unit == _dispatch or (unit == _visitor and _visit != Visit.SEARCHING):
 			continue
 		for area in areas:
-			if area.has_point(unit.global_position):
+			if area.has_point(unit.global_position) and (not small or unit.global_position.distance_to(origin) <= Actor.Bells.SMALL_RADIUS):
 				unit.investigate(origin)
 				break
 	var wave := SoundWave.new()
@@ -186,6 +211,9 @@ func _panel_moved(sweep: Rect2, layers: int) -> void:
 func start_shift(point: Vector2, initial_alert: int, debug_factory := false, restoring := false) -> void:
 	_factory_shift = true
 	_scheduled_patrols = not debug_factory
+	cell.opened_by_player.connect(_cell_opened)
+	_tool_vent = get_parent()._tool_duct[0]
+	_tool_vent.grille_removed.connect(_grille_removed)
 	_radio = Transmission.new()
 	$"../Overlay/Location".event_log.add_child(_radio)
 	_posts = Routes.posts($"../Floor")
@@ -250,26 +278,29 @@ func _record_custody() -> void:
 	_remember_loadout()
 	_inspection_left = Alert.INSPECTION_SECONDS[alert.tier]
 
-func trigger_alarm(at: Vector2, points := 10) -> void:
-	var before := alert.value
-	change_alert(points)
+func trigger_alarm(at: Vector2, points := 10, cause := "") -> void:
+	var notice := change_alert(points)
 	var response := security.alarm(at)
 	actor.noise_made.emit(Actor.NoiseCue.ALARM,at)
-	var notice := "警戒 +%d" % (alert.value-before) if alert.value>before else "警戒已满"
-	actor.action_reported.emit(notice+" · "+response, &"enemy")
+	var brief := notice + " · " + response if cause.is_empty() else cause + " · " + notice
+	var detail := " · ".join(["警报" if cause.is_empty() else cause, notice, response])
+	actor.report_action(detail, &"enemy", preload("res://factory/art/alert_dial.svg"), brief)
 
 func safe_opened(box: Node) -> void:
 	if box.door.opened and not _opened_safes.has(box):
 		_opened_safes[box] = true
-		change_alert(10)
+		var notice := change_alert(10)
+		actor.report_action("保险柜开启 · " + notice, &"enemy", preload("res://factory/art/alert_dial.svg"))
 
 func disabled_enemy(unit: Patrol) -> void:
 	# Resolve existing cargo before the alert increase can issue elite cards.
 	enemy_disabled.emit(unit)
-	change_alert(4 if unit.kind == Patrol.Kind.DRONE else 6)
+	var notice := change_alert(4 if unit.kind == Patrol.Kind.DRONE else 6)
+	actor.report_action(unit.title + "已停机 · " + notice, &"info", Patrol.portrait(unit.kind), unit.title + "停机 · " + notice)
 	if unit.kind != Patrol.Kind.TURRET: security.disabled(unit)
 
-func change_alert(delta: int) -> void:
+func change_alert(delta: int) -> String:
+	var before := alert.value
 	var previous := alert.tier
 	var previous_stage := alert.security_stage
 	alert.change(delta)
@@ -281,6 +312,10 @@ func change_alert(delta: int) -> void:
 	if delta > 0 and previous_stage != alert.security_stage:
 		actor.action_reported.emit("警戒 %d · 敌人可追加%s" % [alert.value,alert.loadout.notice], &"enemy")
 	alert_changed.emit()
+	var applied := alert.value - before
+	if applied > 0: return "警戒 +%d" % applied
+	if applied < 0: return "警戒 −%d" % -applied
+	return "警戒已满" if delta > 0 and alert.value == 100 else "警戒不变"
 
 func _update_roster() -> void:
 	for unit: Patrol in enemies:
@@ -414,35 +449,54 @@ func _nearest_box(point: Vector2, for_inspection := false) -> Patrol:
 	return nearest
 
 func call_box() -> void:
-	if _carrier or _dispatch or _summon_left > 0.0: return
-	_dispatch = _nearest_box(actor.global_position)
-	if not _dispatch:
+	if _carrier: return
+	# A new defeat can supersede a drone's earlier request for backup.
+	if _dispatch or _summon_left > 0.0:
+		if actor.exhausted and actor.invisible_left <= 0.0:
+			_dispatch_origin = actor.global_position
+		return
+	_dispatch_origin = actor.global_position if actor.invisible_left <= 0.0 else null
+	if not _assign_box():
 		_summon_left = 5.0
-	else:
-		if _visitor == _dispatch:
-			_visitor = null
-			queue_redraw()
-		_dispatch.disengage()
-		_dispatch.mode = Patrol.Mode.RETURN
 	actor.action_reported.emit("拘束盒正在赶来", &"enemy")
+
+func _assign_box() -> bool:
+	_dispatch = _nearest_box(_dispatch_origin if _dispatch_origin != null else cell.global_position)
+	if not _dispatch: return false
+	if _visitor == _dispatch:
+		_cancel_visit()
+	_dispatch.disengage()
+	_dispatch.mode = Patrol.Mode.RETURN
+	return true
+
+func _release_dispatch() -> void:
+	var unit := _dispatch
+	_dispatch = null
+	# A radio report only reveals the position at the time of the call.
+	if _dispatch_origin != null:
+		unit.investigate(_dispatch_origin)
+	else:
+		unit.status_changed.emit()
 
 func _advance_dispatch(delta: float) -> void:
 	if _summon_left > 0.0:
 		_summon_left = maxf(0.0,_summon_left-delta)
 		if _summon_left > 0.0: return
-		if _nearest_box(actor.global_position):
-			call_box()
-			return
-		if not security.make_space_for_box():
-			_summon_left = 1.0
-			return
-		_dispatch = _spawn(Patrol.Kind.BOX)
-		_dispatch.reinforcement = true
-		_dispatch.mode = Patrol.Mode.RETURN
+		if not _assign_box():
+			if not security.make_space_for_box():
+				_summon_left = 1.0
+				return
+			_dispatch = _spawn(Patrol.Kind.BOX)
+			_dispatch.reinforcement = true
+			_dispatch.mode = Patrol.Mode.RETURN
+		return
 	if not _dispatch: return
 	if _dispatch.health <= 0:
 		_dispatch = null
 		if _recovering: call_box()
+		return
+	if not actor.exhausted or actor.invisible_left > 0.0:
+		_release_dispatch()
 		return
 	if _dispatch.down_left > 0: return
 	var at := actor.global_position
@@ -453,6 +507,7 @@ func _advance_dispatch(delta: float) -> void:
 		_start_escort(_dispatch)
 
 func _say(unit: Patrol, words: String, seconds := 2.0, warning := false) -> void:
+	if _hunt_active and unit == _visitor: return
 	if unit and _radio:
 		_radio.say(unit, words, seconds, warning)
 	actor.action_reported.emit("拘束盒 · " + words, &"enemy" if warning else &"machine")
@@ -474,9 +529,10 @@ func _inspection_result(check_decoy := false) -> void:
 			break
 	if check_decoy:
 		var failed := not reasons.is_empty()
-		change_alert(3 if failed else -5)
+		if not failed: _hunt_active = false
+		var notice := change_alert(3 if failed else -5)
 		# The copy retains the equipment visible at cast time. Never modify the caster.
-		actor.action_reported.emit("巡逻检查了替身，" + ("、".join(reasons) if failed else "一切正常"), &"enemy")
+		actor.action_reported.emit("巡逻检查了替身，" + ("、".join(reasons) if failed else "一切正常") + " · " + notice, &"enemy" if failed else &"machine")
 		if _visitor: _radio.say(_visitor, "检查异常，已上报。" if failed else "核对完毕。", 1.8, failed)
 		return
 	var seized: int = get_parent().confiscate_items(_visitor) if _factory_shift else 0
@@ -486,7 +542,7 @@ func _inspection_result(check_decoy := false) -> void:
 		if seized:
 			actor.action_reported.emit("没收了 %d 件道具" % seized, &"enemy")
 		actor.body.restore_missing(_last_loadout)
-		change_alert(3)
+		var change := change_alert(3)
 		actor.body.reinforce_all()
 		alert.add_random(actor.body, rng, false, true)
 		_remember_loadout()
@@ -495,23 +551,40 @@ func _inspection_result(check_decoy := false) -> void:
 			if _last_locks[point] and not locks.get(point, false):
 				added_lock = true
 				break
-		actor.action_reported.emit("、".join(reasons) + ("，已加固上锁" if added_lock else "，已加固拘束具"), &"enemy")
+		actor.action_reported.emit("、".join(reasons) + ("，已加固上锁" if added_lock else "，已加固拘束具") + " · " + change, &"enemy")
 		if _visitor:
 			_visitor.show_contact(true)
 			var notice := "物品已没收。" if seized else "检查异常。"
 			_radio.say(_visitor, notice + ("重新上锁。" if added_lock else "加固完成。"), 2.2, true)
 	else:
-		change_alert(-5)
-		_say(_visitor, "检查完毕，一切正常。")
+		var notice := change_alert(-5)
+		if _visitor and _radio: _radio.say(_visitor, "检查完毕，一切正常。", 2.0, false)
+		actor.report_action("巡逻检查正常 · " + notice, &"machine", Patrol.portrait(Patrol.Kind.BOX))
 		_remember_loadout()
+	actor.body.refill_beads()
+	actor.recharge_motors()
+
+func _schedule_inspection() -> void:
+	if not _hunt_active:
+		_inspection_left = Alert.INSPECTION_SECONDS[alert.tier]
+		return
+	var interval: Vector2i = HUNT_INTERVALS[mini(alert.security_stage, HUNT_INTERVALS.size() - 1)]
+	_inspection_left = rng.randi_range(interval.x, interval.y)
+	if _tool_vent.opened:
+		_inspection_left *= OPEN_VENT_FACTOR
+
+func _cancel_visit() -> void:
+	# Retry interrupted searches, but never repeat a completed report.
+	if _visit >= Visit.REPORT: _schedule_inspection()
+	_visitor = null
+	queue_redraw()
 
 func _finish_inspection() -> void:
 	_visitor.mode = Patrol.Mode.RETURN
 	var unit := _visitor
 	_visitor = null
+	_schedule_inspection()
 	unit.status_changed.emit()
-	if not _hunt_active:
-		_inspection_left = Alert.INSPECTION_SECONDS[alert.tier]
 
 func _visit_phase(phase: Visit) -> void:
 	_visit = phase
@@ -521,27 +594,55 @@ func _visit_phase(phase: Visit) -> void:
 		visit_changed.emit()
 	queue_redraw()
 
+func _search_room(delta: float) -> void:
+	if _visit != Visit.SEARCHING:
+		_visit_phase(Visit.SEARCHING)
+		_say(_visitor, "有人吗？请回应。", SEARCH_SECONDS)
+	var focus := _return_point
+	var sweep := _visit_time
+	if _hunt_active:
+		# The doorway is outside sight range of the far half of the room.
+		# Bound the walk so moved furniture cannot stall a sweep.
+		sweep -= ROOM_ENTRY_SECONDS
+		if sweep < 0.0:
+			if _visitor.global_position.distance_to(_return_point) > CHECK_DISTANCE:
+				_visitor.move_toward_point(_return_point, delta, ESCORT_SPEED)
+			return
+		focus = _tool_vent.global_position
+	_visitor.rotation = _visitor.global_position.angle_to_point(focus) + sin(sweep * TAU / SEARCH_SECONDS) * 1.2
+	if sweep >= SEARCH_SECONDS:
+		if _hunt_active:
+			_visit_phase(Visit.LEAVING)
+			return
+		_hunt_active = true
+		var delta_text := change_alert(10)
+		_radio.say(_visitor, "未发现目标，已上报。", 2.2, true)
+		actor.action_reported.emit("未发现目标 · " + delta_text, &"enemy")
+		_visit_phase(Visit.REPORT)
+
 func _advance_inspection(delta: float) -> void:
 	if not _scheduled_patrols or security.active(Security.Command.INSPECTION): return
 	if not _visitor:
-		if _hunt_active: return
 		_inspection_left = maxf(0.0,_inspection_left-delta)
 		if _inspection_left > 0.0: return
-		_visitor = _nearest_box(decoy.global_position if decoy else cell.global_position, true)
+		_visitor = _nearest_box(decoy.global_position if decoy and not _hunt_active else cell.global_position, true)
 		if not _visitor: return
 		_visitor.disengage()
 		_visitor.mode = Patrol.Mode.RETURN
 		_visit_phase(Visit.ARRIVING)
 		_say(_visitor, "前往旧工具间。")
 	if _visitor.health <= 0 or _visitor.down_left > 0:
-		if not _hunt_active and _visit >= Visit.REPORT: _inspection_left = Alert.INSPECTION_SECONDS[alert.tier]
-		_visitor = null
-		queue_redraw()
+		_cancel_visit()
+		return
+	var copy := is_instance_valid(decoy) and (not _hunt_active or _room_door(decoy.global_position) == cell)
+	# Let ordinary spotting handle the sighting, including its reaction time.
+	if _hunt_active and not copy and can_engage() and _visitor.sees_actor():
+		_finish_inspection()
 		return
 	# The visitor owns its movement during a room search. Resume the search
 	# clock after checking the sound, or approach a visible target immediately.
 	if _visitor.mode == Patrol.Mode.INVESTIGATE:
-		if not decoy and (actor.invisible_left > 0.0 or _room_door(actor.global_position) != cell or not _visitor.has_line_to(actor.global_position)):
+		if not copy and (actor.invisible_left > 0.0 or _room_door(actor.global_position) != cell or not _visitor.has_line_to(actor.global_position)):
 			_visitor.advance_investigation(delta)
 			return
 		_visitor.disengage()
@@ -553,8 +654,7 @@ func _advance_inspection(delta: float) -> void:
 	var near_door := absf(local.x) <= SlideDoor.HALF and absf(local.y) <= DOOR_STANDOFF
 	if near_door and cell.is_gripped():
 		_open_passage(cell, _visitor)
-	var copy := is_instance_valid(decoy)
-	var present := copy or (_room_door(actor.global_position) == cell and actor.invisible_left <= 0.0)
+	var present := copy or (not _hunt_active and _room_door(actor.global_position) == cell and actor.invisible_left <= 0.0)
 	var target := decoy.global_position if copy else actor.global_position
 	var distance := _visitor.global_position.distance_to(target)
 	var can_break_off := _visit == Visit.LEAVING or (_visit == Visit.ARRIVING and not present)
@@ -589,19 +689,7 @@ func _advance_inspection(delta: float) -> void:
 		return
 	# A projected decoy in another room keeps its scripted approach through doors.
 	if not present or (in_room and (not copy or _room_door(target) == cell) and not _visitor.has_line_to(target)):
-		if _visit != Visit.SEARCHING:
-			_visit_phase(Visit.SEARCHING)
-			_say(_visitor, "有人吗？请回应。", SEARCH_SECONDS)
-		_visitor.rotation = _visitor.global_position.angle_to_point(_return_point) + sin(_visit_time * TAU / SEARCH_SECONDS) * 1.2
-		if _visit_time >= SEARCH_SECONDS:
-			var previous := alert.value
-			_hunt_active = true
-			_inspection_left = 0.0
-			change_alert(10)
-			_radio.say(_visitor, "未发现目标，已上报。", 2.2, true)
-			var delta_text := "警戒 +%d" % (alert.value - previous) if alert.value > previous else "警戒已满"
-			actor.action_reported.emit("未发现目标 · " + delta_text, &"enemy")
-			_visit_phase(Visit.REPORT)
+		_search_room(delta)
 		return
 	if _visit in [Visit.ARRIVING, Visit.SEARCHING] or _scan_decoy != copy:
 		_scan_decoy = copy
@@ -632,6 +720,7 @@ func _place_decoy() -> void:
 	decoy.update_projection(decoy_left, actor.global_position)
 
 func _visibility_changed(active: bool) -> void:
+	if active and _dispatch: _release_dispatch()
 	actor.modulate.a = 0.35 if active else 1.0
 	for unit: Patrol in units:
 		if active:
@@ -642,13 +731,19 @@ func _visibility_changed(active: bool) -> void:
 			unit.remove_collision_exception_with(actor)
 			actor.remove_collision_exception_with(unit)
 
-func can_engage(provoked := false) -> bool:
-	return not _recovering and _pending_defeat.is_empty() and (provoked or not actor.exhausted or _resumed_while_exhausted)
+func can_engage() -> bool:
+	# Only a combat defeat grants recovery protection. Exhaustion alone limits movement.
+	return not _recovering and _pending_defeat.is_empty()
 
 func interrupt_custody(unit: Patrol) -> void:
 	# Release the assignment before switching modes, or it still owns the box's movement.
 	if unit == _dispatch:
 		_dispatch = null
+	elif unit == _visitor:
+		_finish_inspection()
+		_visit_phase(Visit.ARRIVING)
+		visit_changed.emit()
+		return
 	elif unit == _carrier:
 		_finish_escort()
 	else:
@@ -659,7 +754,7 @@ func is_towing() -> bool:
 	return is_instance_valid(_carrier) and _stage == Transfer.RETURN_PLAYER
 
 func damage_player(damage: float) -> float:
-	if not can_engage(true) or damage <= 0.0:
+	if not can_engage() or damage <= 0.0:
 		return 0.0
 	var before := actor.stamina
 	actor.stamina -= damage
@@ -675,7 +770,6 @@ func _chasing_actor(unit: Patrol) -> bool:
 func _on_stamina_depleted() -> void:
 	if _recovering or not _pending_defeat.is_empty():
 		return
-	_resumed_while_exhausted = false
 	# Capture the combatants before recovery makes the patrols disengage.
 	for unit: Patrol in units:
 		if _chasing_actor(unit) and unit.down_left <= 0.0:
@@ -686,7 +780,6 @@ func _on_voluntary_action() -> void:
 	if not _recovering or _carrier or not _pending_defeat.is_empty():
 		return
 	_recovering = false
-	_resumed_while_exhausted = actor.exhausted
 	for unit in _former_combatants:
 		if is_instance_valid(unit) and not unit.is_queued_for_deletion() and unit.health > 0 and unit.down_left <= 0.0 and unit.sees_actor():
 			unit.begin_chase()
@@ -983,10 +1076,9 @@ func _advance_escort(delta: float) -> void:
 			# Arrival commits the capture exactly once, before choosing the new tier's gear.
 			_stage = Transfer.FITTING
 			_hunt_active = false
-			var previous := alert.value
-			change_alert(10)
-			var notice := "警戒 +%d" % (alert.value - previous) if alert.value > previous else "警戒已满"
+			var notice := change_alert(10)
 			actor.action_reported.emit("已被捕获 · " + notice, &"enemy")
+			actor.body.refill_beads()
 			actor.recharge_motors()
 			_fitting_slots = alert.uniform_slots(actor.body,rng)
 			_handover_left = FIT_INTERVAL

@@ -1,10 +1,12 @@
 extends Control
 
+const Keys := preload("res://factory/key_bindings.gd")
+
 const Actor := preload("res://player/player.gd")
 const FacilityHUD := preload("res://factory/hud.gd")
 const Spell := Actor.Spell
-const SLOT_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS]
 const Readout := preload("res://factory/spell_readout.gd")
+const Preview := preload("res://factory/action_preview.gd")
 const SpellSlot := preload("res://factory/spell_slot.gd")
 const ORDER_PATH := "user://spell_bar.cfg"
 const CARD_WIDTH := 230.0
@@ -15,6 +17,7 @@ const CARD_WIDTH := 230.0
 var cast := SpellSlot.new()
 var unlock := SpellSlot.new()
 var bolt := SpellSlot.new()
+var bolt_pending: ReferenceRect
 var order_profile := ""
 var held_bolt_key: Key = KEY_NONE
 var _disabled_press: Spell
@@ -26,9 +29,11 @@ var last_availability := Vector4i(-1, -1, -1, -1)
 var last_cast: Spell
 var last_invisibility_blocked := false
 var last_cooldown_revision := -1
+var last_bolt_window := false
 var last_speed := -1.0
 var progress_bars: Dictionary[Spell, ProgressBar] = {}
 const CommandFace := preload("res://factory/command_face.gd")
+const Style := CommandFace.Style
 var panel := PanelContainer.new()
 var finding_heading := HBoxContainer.new()
 var title := Label.new()
@@ -39,84 +44,62 @@ var picture := TextureRect.new()
 var facility_preview := preload("res://factory/facility_preview.gd").new()
 var contents_icon := FacilityHUD.content_icon()
 
-func _skin(fill: Color, edge: Color) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
-	box.content_margin_left = 9
-	box.content_margin_right = 9
-	box.content_margin_top = 4
-	box.content_margin_bottom = 4
-	return box
-
-func _button(button: Button) -> void:
-	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_size_override("font_size", 14)
-	button.add_theme_stylebox_override("normal", _skin(Color("#202b43"), Color("#6c678a")))
-	button.add_theme_stylebox_override("hover", _skin(Color("#38435e"), Color("#cdbbff")))
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
-var actions := HFlowContainer.new()
+var actions := GridContainer.new()
 var context := Label.new()
 var _pointed: Spell
 var _shown: Spell
-var _tile_width := 0.0
-const CompactWidth := 36.0
+var _tile := Vector2.ZERO
+const RowHeight := CommandFace.CommandHeight
+const RowGap := 2
+const SingleWidth := 70.0
+const SmallWidth := 50.0
 
 func minimum_row_width() -> float:
-	return buttons.size() * CompactWidth + (buttons.size()-1) * actions.get_theme_constant("h_separation")
+	var columns := ceili(buttons.size() * 0.5)
+	return maxf(320, columns * SingleWidth + (columns - 1) * actions.get_theme_constant("h_separation"))
 
-# Preserve button instances so charges, focus and drag order survive a layout change.
+# Keep the buttons in input order. Changing columns preserves drag handles, focus and charges.
 func fit_row(available: float) -> float:
-	var gap := actions.get_theme_constant("h_separation") * (buttons.size()-1)
-	var tile := clampf(floorf((available-gap)/buttons.size()),CompactWidth,144.0)
-	if _tile_width != tile:
-		_tile_width = tile
+	var gap := actions.get_theme_constant("h_separation")
+	var count := buttons.size()
+	var split := count > 6 or available < count * SingleWidth + gap * (count - 1)
+	var columns := ceili(count * 0.5) if split else count
+	var width := clampf(floorf((available - gap * (columns - 1)) / columns), SmallWidth, 168)
+	var tile := Vector2(width, (RowHeight - RowGap) * 0.5 if split else RowHeight)
+	if tile != _tile:
+		_tile = tile
+		actions.columns = columns
 		for spell: Spell in buttons:
-			var slot := buttons[spell]
-			slot.custom_minimum_size.x = tile
-			slot.add_theme_constant_override("icon_max_width",mini(28, int(tile) - 10) if tile < 96 else 36)
-			readouts[spell].set_compact(tile < 96)
-	return tile * buttons.size() + gap
+			buttons[spell].fit_tile(tile, split)
+	return columns * width + (columns - 1) * gap
 
 func _add_spell(spell: Spell, button: SpellSlot) -> void:
 	actions.add_child(button)
 	button.swap_requested.connect(_swap_slots)
 	button.gui_input.connect(_spell_input.bind(spell))
-	button.focus_entered.connect(func(): _pointed = spell)
-	button.focus_exited.connect(func():
-		if _pointed == spell: _pointed = null
-	)
-	button.mouse_entered.connect(func():
-		if not device.using_touch: _pointed = spell
-	)
-	button.mouse_exited.connect(func():
-		if _pointed == spell and not device.using_touch: _pointed = null
-	)
 	button.icon = CommandFace.spell_texture(spell)
 	button.theme_type_variation = &"SpellSlot"
+	CommandFace.skin(button, 2, 4, Color("#292949"))
+	button.add_theme_color_override("icon_disabled_color", CommandFace.Disabled)
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.custom_minimum_size = Vector2(84, 76)
+	button.custom_minimum_size = Vector2(84, RowHeight)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.accessibility_name = spell.resource_name
 	var readout := Readout.new()
-	readout.spell_title = spell.resource_name
+	readout.title.text = spell.resource_name
 	button.add_child(readout)
+	button.draw.connect(readout.queue_redraw)
 	readouts[spell] = readout
 	buttons[spell] = button
 	var bar := ProgressBar.new()
 	progress_bars[spell] = bar
-	_mount_cast_bar(button, bar)
+	CommandFace.mount_progress(button, bar)
 
 func _ready() -> void:
 	add_child(actions)
-	context.resized.connect(func():
-		if _shown: _update_context(_shown)
-	)
-	actions.add_theme_constant_override("v_separation", 3)
+	context.draw.connect(_draw_context)
+	actions.add_theme_constant_override("v_separation", RowGap)
 	_add_spell(Actor.PERCEPTION, cast)
 	_add_spell(Actor.BOLT, bolt)
 	_add_spell(actor.unlock_spell(), unlock)
@@ -127,7 +110,8 @@ func _ready() -> void:
 			button.pressed.connect(_optional_cast.bind(spell))
 	cast.pressed.connect(func(): actor.cast_spell(Actor.PERCEPTION))
 	bolt.charge_slot = true
-	bolt.charge_started.connect(_start_bolt.bind(&"bolt_button"))
+	bolt_pending = CommandFace.pending_border(bolt)
+	bolt.charge_started.connect(actor.press_bolt.bind(&"bolt_button"))
 	bolt.charge_released.connect(actor.release_bolt.bind(&"bolt_button"))
 	unlock.pressed.connect(_unlock)
 	actions.add_theme_constant_override("h_separation", 2 if buttons.size() >= 9 else 4)
@@ -144,16 +128,18 @@ func _ready() -> void:
 	panel.offset_top = 70
 	panel.custom_minimum_size.x = CARD_WIDTH
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	panel.add_theme_stylebox_override("panel", _skin(Color("#172137f5"), Color("#746e91")))
+	panel.add_theme_stylebox_override("panel", Style.box(Style.Ocean, Style.Rim, 9, 4))
 	var column := VBoxContainer.new()
 	panel.add_child(column)
 	column.add_child(finding_heading)
 	finding_heading.add_child(title)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_color", Color("#d8c8ff"))
+	title.add_theme_color_override("font_color", Style.Paper)
 	title.add_theme_font_size_override("font_size", 15)
 	var close := Button.new()
-	_button(close)
+	CommandFace.skin(close)
+	close.custom_minimum_size = Vector2(28, 28)
+	close.focus_mode = Control.FOCUS_NONE
 	close.text = "×"
 	close.tooltip_text = "收起详情"
 	close.pressed.connect(survey.close_detail)
@@ -183,6 +169,10 @@ func _ready() -> void:
 	summary_column.add_child(height_badge)
 	fixture_marks.mount(preview, column)
 	panel.hide()
+	actor.spell_cast.connect(func(spell: Spell, result: int, _method: int):
+		if result == Spell.Result.STARTED and buttons.has(spell):
+			buttons[spell].pulse()
+	)
 	actor.body.equipment_changed.connect(_labels)
 	actor.body.durability_changed.connect(_labels)
 	device.changed.connect(_number_slots)
@@ -230,38 +220,15 @@ func _swap_slots(source: Button, destination: Button) -> void:
 		push_warning("Could not save spell bar preferences.")
 
 static func _slot_key_label(index: int) -> String:
-	return "-" if SLOT_KEYS[index] == KEY_MINUS else OS.get_keycode_string(SLOT_KEYS[index])
+	return Keys.key_name(Keys.spell_codes[index])
 
 func _number_slots() -> void:
 	_pointed = null
 	for spell: Spell in buttons:
 		var index := buttons[spell].get_index()
-		var numbered: bool = not device.using_touch and index < SLOT_KEYS.size()
-		readouts[spell].shortcut.text = _slot_key_label(index) if numbered else ""
-		readouts[spell].queue_redraw()
+		var numbered: bool = not device.show_action_names and index < Keys.spell_codes.size()
+		readouts[spell].set_input(_slot_key_label(index) if numbered else "", device.show_action_names)
 	_labels()
-
-func _start_bolt(source: StringName) -> void:
-	actor.cast_spell(Actor.BOLT, &"", null, source)
-
-func _mount_cast_bar(button: Button, bar: ProgressBar) -> void:
-	button.add_child(bar)
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.show_percentage = false
-	bar.max_value = 1.0
-	bar.step = 0.001
-	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bar.offset_left = 2
-	bar.offset_right = -2
-	bar.offset_top = -5
-	bar.offset_bottom = -2
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color("#14172b")
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color("#c3bbff")
-	bar.add_theme_stylebox_override("background", track)
-	bar.add_theme_stylebox_override("fill", fill)
-	bar.hide()
 
 func _labels() -> void:
 	last_availability.x = -1
@@ -287,11 +254,37 @@ func spell_readout(spell: Spell) -> Readout:
 	_refresh_stats()
 	return readouts[spell]
 
+func _effect(spell: Spell) -> String:
+	if spell == Actor.PERCEPTION: return "发现视野内的隐藏物品和敌人携带的道具。"
+	if spell == Actor.BOLT: return "向前发射魔法弹。按住蓄力，松开发射。"
+	if spell == Actor.UNLOCK: return "打开附近的门锁或选中的拘束具锁。"
+	if spell == Actor.Talents.REMOTE: return "打开视野内的门锁或身上的拘束具锁。"
+	return actor.build.spell_hint(spell)
+
+func describe_spell(preview: Preview, spell: Spell) -> void:
+	var readout := spell_readout(spell)
+	var cooldown := Readout.time_text(actor.skill_cooldown(spell.cooldown))
+	var cast_time := "咏唱 " + Readout.time_text(readout.windup) if readout.windup > 0 else "瞬发"
+	var stats := "成功率 %s　%s　%s %s" % [readout.odds.text, cast_time,
+			"现身后冷却" if spell == Actor.Talents.INVISIBLE else "冷却", cooldown]
+	var badge := "%s　%d 魔力" % [readout.parts_text(spell), spell.mana_cost]
+	var reason := ""
+	if preview.source.disabled:
+		if readout.method == Spell.Method.NONE: reason = readout.blocked_parts(spell)
+		elif actor.mana < spell.mana_cost: reason = "魔力不足"
+		elif actor.cooldown_left(spell) > 0: reason = "冷却剩余 " + readout.clock.text
+		elif actor.busy_for_spell(): reason = "当前动作尚未结束"
+		elif spell == Actor.UNLOCK: reason = "附近没有可开启的锁"
+		else: reason = actor.recast_block(spell)
+	var remaining := buttons[spell].remaining_hint()
+	if not remaining.is_empty(): stats += "\n" + remaining
+	preview.present(buttons[spell].icon, spell.resource_name, badge, _effect(spell), stats, reason)
+
 func _spell_hint(spell: Spell, readout: Readout) -> void:
 	var button := buttons[spell]
 	var lines := PackedStringArray([spell.resource_name])
 	var index := button.get_index()
-	if not device.using_touch and index < SLOT_KEYS.size():
+	if not device.using_touch and index < Keys.spell_codes.size():
 		var key := _slot_key_label(index)
 		if spell == Actor.PERCEPTION:
 			key += " / L3" if device.using_gamepad else " / V"
@@ -301,34 +294,30 @@ func _spell_hint(spell: Spell, readout: Readout) -> void:
 	lines.append(readout.summary_text)
 	var cooldown := Readout.time_text(actor.skill_cooldown(spell.cooldown))
 	lines.append(("现身后冷却 " if spell == Actor.Talents.INVISIBLE else "冷却 ") + cooldown)
-	if spell.slot_cost > 0:
-		lines.append(actor.build.spell_hint(spell))
+	lines.append(_effect(spell))
 	lines.append(readout.parts_hint(spell))
-	if spell == Actor.BOLT:
-		lines.append("按住蓄力，松开发射。")
-	lines.append("拖动左上角换位" if device.using_touch else "拖动图标换位")
-	button.tooltip_text = "\n".join(lines)
-	button.accessibility_description = button.tooltip_text
+	lines.append("拖动左上角换位" if device.using_touch or spell == Actor.BOLT else "拖动图标换位")
+	button.accessibility_description = "\n".join(lines)
 	if _shown == spell: _update_context(spell)
 
 func _update_context(spell: Spell) -> void:
 	_shown = spell
 	context.visible = spell != null
 	if not spell: return
-	var readout := readouts[spell]
-	var parts := readout.parts_text(spell)
-	if readout.method == Spell.Method.NONE: parts += "受限"
-	var label := "%s  %s" % [spell.resource_name, parts]
-	var font := context.get_theme_font("font")
-	var points := context.get_theme_font_size("font_size")
-	# The slot already shows cost and odds. Keep name, method and time on narrow rows.
-	var time := Readout.time_text(readout.windup)
-	for detail in [readout.summary_text, readout.odds.text + " · " + time, time]:
-		var text := "%s  %s" % [label, detail]
-		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x <= context.size.x:
-			context.text = text
-			return
-	context.text = label
+	context.text = spell.resource_name
+	context.accessibility_description = buttons[spell].accessibility_description
+	context.queue_redraw()
+
+func _draw_context() -> void:
+	if not _shown: return
+	var readout := readouts[_shown]
+	var y := context.size.y * .5
+	var x := context.size.x - 162
+	readout.draw_requirements(context, Vector2(x, y), actor.mana)
+	var at := Vector2(x + 105, y)
+	context.draw_arc(at, 6, 0, TAU, 24, CommandFace.Muted, 1.4, true)
+	context.draw_polyline(PackedVector2Array([at+Vector2(0,-4), at, at+Vector2(3,1)]), CommandFace.Muted, 1.4, true)
+	context.draw_string(CommandFace.BodyFont, at + Vector2(10, 5), Readout.seconds_label(readout.windup), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Style.Paper)
 
 func _unlock_target() -> Variant:
 	var fixture = survey.hud.prompt_target
@@ -365,30 +354,38 @@ func _unlock() -> void:
 
 func _process(_delta: float) -> void:
 	_refresh_stats()
+	bolt_pending.visible = actor.bolt_pending
 	var active := actor.casting
 	var current: Spell = active if active in buttons else survey.factory.aimed_spell
 	if not current: current = _pointed
-	if current != _shown: _update_context(current)
-	var locked := actor.locked
+	var locked := actor.busy_for_spell()
 	var has_target := not locked and actor.mana >= Actor.UNLOCK.mana_cost and buttons.has(Actor.UNLOCK) and _unlock_target() != null
 	# Costs are whole numbers. Equipment and durability changes invalidate this snapshot in _labels.
 	var state := Vector4i(floori(actor.mana), int(locked), int(has_target), actor.magic_knife_count())
 	var invisibility_blocked := not actor.recast_block(Actor.Talents.INVISIBLE).is_empty()
-	if state != last_availability or active != last_cast or invisibility_blocked != last_invisibility_blocked or last_cooldown_revision != actor.cooldown_revision:
+	var bolt_window := actor.bolt_press_window()
+	var changed := (state != last_availability or active != last_cast or invisibility_blocked != last_invisibility_blocked
+			or last_cooldown_revision != actor.cooldown_revision or last_bolt_window != bolt_window)
+	if changed:
+		last_bolt_window = bolt_window
 		last_cooldown_revision = actor.cooldown_revision
 		last_invisibility_blocked = invisibility_blocked
 		last_availability = state
 		last_cast = active
 		for spell: Spell in buttons:
-			var unavailable := locked or actor.mana < spell.mana_cost or readouts[spell].method == Spell.Method.NONE
-			if (spell == Actor.UNLOCK and not has_target) or not actor.recast_block(spell).is_empty():
-				unavailable = true
+			var readout := readouts[spell]
+			readout.set_low_mana(actor.mana < spell.mana_cost and active != spell)
+			var unavailable := locked or readout.low_mana or readout.method == Spell.Method.NONE
+			if spell == Actor.UNLOCK and not has_target: unavailable = true
+			if spell != Actor.BOLT or not bolt_window:
+				unavailable = unavailable or not actor.recast_block(spell).is_empty()
 			# Keep the held bolt enabled until its release event.
 			buttons[spell].disabled = unavailable and not (active == Actor.BOLT and spell == active)
 			var bar := progress_bars[spell]
 			if spell != active:
-				readouts[spell].display_clock(actor, spell)
+				readout.display_clock(actor, spell)
 			bar.visible = spell == active
+	if current != _shown or (changed and current): _update_context(current)
 	if active and progress_bars.has(active):
 		readouts[active].display_clock(actor, active)
 		progress_bars[active].value = (actor.cast_progress + Actor.BOLT_CHARGE_CASTS * actor.bolt_charge) / (1.0 + Actor.BOLT_CHARGE_CASTS) if active == Actor.BOLT else actor.cast_progress
@@ -413,25 +410,27 @@ func _spell_input(event: InputEvent, spell: Spell) -> void:
 		_disabled_press = spell if button.disabled else null
 	else:
 		# Disabled slots can still be dragged to rearrange the spell bar.
-		if _disabled_press == spell and button.disabled and Rect2(Vector2.ZERO, button.size).has_point(event.position) and not get_viewport().gui_is_dragging():
+		if not event.canceled and _disabled_press == spell and button.disabled and Rect2(Vector2.ZERO, button.size).has_point(event.position) and not get_viewport().gui_is_dragging():
 			report_unavailable(spell)
 		_disabled_press = null
 
 func report_unavailable(spell: Spell) -> void:
 	# Disabled slots must not start a cast or release an already charging bolt.
+	var readout := spell_readout(spell)
+	var history = survey.hud.event_log
 	var reason := actor.recast_block(spell)
-	if not reason.is_empty():
-		survey.hud.event_log.record(reason, &"blocked")
-		return
-	if actor.locked:
-		survey.hud.event_log.record("%s · 当前动作尚未结束" % spell.resource_name, &"blocked")
-		return
-	var result := Spell.Result.NO_TARGET
-	if spell.best_method(actor.body) == Spell.Method.NONE:
-		result = Spell.Result.NO_METHOD
+	if readout.method == Spell.Method.NONE or actor.mana < spell.mana_cost or actor.cooldown_left(spell) > 0:
+		readout.flash_restriction()
+	if readout.method == Spell.Method.NONE:
+		history.spell_result(spell, Spell.Result.NO_METHOD, Spell.Method.NONE)
 	elif actor.mana < spell.mana_cost:
-		result = Spell.Result.NO_MANA
-	survey.hud.event_log.spell_result(spell, result, Spell.Method.NONE)
+		history.spell_result(spell, Spell.Result.NO_MANA, Spell.Method.NONE)
+	elif not reason.is_empty():
+		history.spell_blocked(spell, "冷却中" if actor.cooldown_left(spell) > 0 else reason)
+	elif actor.busy_for_spell():
+		history.spell_blocked(spell, "当前动作尚未结束")
+	else:
+		history.spell_result(spell, Spell.Result.NO_TARGET, Spell.Method.NONE)
 
 func _survey_changed() -> void:
 	panel.visible = survey.selected >= 0
@@ -477,22 +476,20 @@ func _scan_feedback(count: int) -> void:
 	var summary := "新发现 %d 项" % count if count > 0 else "没有新发现"
 	if survey.restored_view:
 		summary = "视野已恢复" + ("，" + summary if count > 0 else "")
-	survey.hud.event_log.record("%s · %s" % [Actor.PERCEPTION.resource_name, summary], &"spell")
+	survey.hud.event_log.record("%s · %s" % [Actor.PERCEPTION.resource_name, summary], &"spell", summary, CommandFace.spell_texture(Actor.PERCEPTION))
 
 func _input(event: InputEvent) -> void:
 	if device.using_touch and (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed:
 		_pointed = null
 	if event is InputEventKey and not event.pressed and not event.echo:
-		var code: Key = event.physical_keycode if event.physical_keycode else event.keycode
-		if code == held_bolt_key:
+		if Keys.code_of(event) == held_bolt_key:
 			held_bolt_key = KEY_NONE
 			actor.release_bolt(&"bolt_digit")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
 		return
-	var code: Key = event.physical_keycode if event.physical_keycode else event.keycode
-	var index := SLOT_KEYS.find(code)
+	var index := Keys.spell_codes.find(Keys.code_of(event))
 	if index < 0 or index >= actions.get_child_count():
 		return
 	var button := actions.get_child(index) as Button
@@ -500,14 +497,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if button.disabled:
 			report_unavailable(buttons.find_key(button))
 		elif button == bolt:
-			held_bolt_key = code
-			_start_bolt(&"bolt_digit")
+			held_bolt_key = Keys.code_of(event)
+			actor.press_bolt(&"bolt_digit")
 		else:
 			button.pressed.emit()
 	get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and panel.visible:
+	if event.is_action_pressed("ui_cancel") and panel.visible and not survey.factory.aimed_spell:
 		survey.close_detail()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cycle_findings") and not survey.findings.is_empty():

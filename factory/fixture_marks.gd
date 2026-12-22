@@ -6,6 +6,7 @@ const States := {&"locked":"已上锁", &"closed":"未上锁", &"held":"已握�
 	&"open":"已打开", &"empty":"已搜空", &"closer":"再靠近些", &"turn":"调整姿势或朝向", &"around":"绕到正面"}
 
 const Contents := preload("res://container_contents.gd")
+const HeightBadge := preload("res://factory/height_badge.gd")
 const MaxRows := 5
 
 var facts := HBoxContainer.new()
@@ -16,6 +17,8 @@ var scroll := ScrollContainer.new()
 var sensed := VBoxContainer.new()
 var note := Label.new()
 var previous: Dictionary = {}
+var _door_type := ""
+var _height: HeightBadge
 
 func _init() -> void:
 	hide()
@@ -87,18 +90,26 @@ func present(info: Array) -> bool:
 			listed = stacks
 	if not visible:
 		return false
-	if previous == data:
+	if previous == data and _door_type == info[3]:
 		return true
 	# Keep keyboard focus on the unchanged row when a lock opens or loot is taken.
-	var rebuild: bool = previous.is_empty() or previous.kind != data.kind or previous.tier != data.tier
+	var rebuild: bool = previous.is_empty() or previous.kind != data.kind or previous.tier != data.tier or _door_type != info[3]
 	if rebuild:
+		_door_type = info[3]
 		_clear(facts)
 		if data.tier:
 			_add(facts, "tier", "%d级" % data.tier, data.tier)
 		_add(facts, data.kind, info[3])
-		var height := preload("res://factory/height_badge.gd").new()
-		facts.add_child(height)
-		height.present(info)
+		_height = HeightBadge.new()
+		facts.add_child(_height)
+		_height.focus_entered.connect(func():
+			note.text = _height.tooltip_text
+			note.show()
+		)
+		_height.focus_exited.connect(note.hide)
+	# Boxes of the same kind can be on the floor or on a table.
+	_height.present(info)
+	if _height.has_focus(): note.text = _height.tooltip_text
 	if rebuild or previous.state != data.state or previous.hint != data.hint:
 		if not rebuild:
 			_remove(facts.get_child(-1))
@@ -136,17 +147,23 @@ func _add(row: Container, glyph: String, hint: String, value := 0) -> void:
 	chip.draw.connect(_paint.bind(chip, glyph, value))
 	row.add_child(chip)
 
+static func draw_grade(c: Control, rank: int) -> void:
+	for i in 3:
+		var x := 5 + i * 9
+		var y := floorf(c.size.y * .5) - 7
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x, y + 14), Vector2(x + 5, y),
+			Vector2(x + 11, y), Vector2(x + 6, y + 14)]), Style.QualityEdge[rank] if i < rank else Style.Rim)
+
 func _paint(c: Control, glyph: String, value: int) -> void:
 	var active := c.has_focus() or c == get_viewport().gui_get_hovered_control()
 	var ink := Style.Paper if active else Color("#c8d2f3")
 	var edge := Style.Highlight if active else Style.Edge
 	c.draw_style_box(Style.box(Style.Plate if active else Style.Inset, edge, 0, 0, 4), Rect2(Vector2.ZERO, c.size))
+	if glyph == "tier":
+		draw_grade(c, value)
+		return
 	c.draw_set_transform(Vector2(1,0), 0.0, Vector2(1.2,1.2))
 	match glyph:
-		"tier":
-			for i in 3:
-				c.draw_colored_polygon(PackedVector2Array([Vector2(5,21),Vector2(9,9),Vector2(14,9),Vector2(10,21)]), Style.QualityEdge[value] if i < value else Style.Plate)
-				c.draw_set_transform(Vector2(1+8.4*(i+1),0), 0.0, Vector2(1.2,1.2))
 		"toolbox":
 			_line(c,[6,15,6,5,26,5,26,15],ink)
 			c.draw_rect(Rect2(12,7,8,2),ink)

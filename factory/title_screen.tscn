@@ -21,10 +21,10 @@ anchor_bottom = 1.0
 mouse_filter = 2
 
 [node name="Location" type="Label" parent="Menu"]
-offset_left = 143.0
-offset_top = 65.0
-offset_right = 540.0
-offset_bottom = 101.0
+offset_left = 146.0
+offset_top = 37.0
+offset_right = 638.0
+offset_bottom = 73.0
 theme_override_fonts/font = ExtResource("3")
 theme_override_font_sizes/font_size = 24
 theme_override_colors/font_color = Color(0.68, 0.75, 0.88, 1)
@@ -32,9 +32,9 @@ text = "逃出地下工厂"
 
 [node name="TitleTop" type="Label" parent="Menu"]
 offset_left = 67.0
-offset_top = 219.0
+offset_top = 69.0
 offset_right = 691.0
-offset_bottom = 396.0
+offset_bottom = 246.0
 theme_override_fonts/font = ExtResource("2")
 theme_override_font_sizes/font_size = 121
 theme_override_colors/font_color = Color(0.87, 0.9, 0.97, 1)
@@ -42,28 +42,27 @@ text = "魔法少女"
 
 [node name="TitleBottom" type="Label" parent="Menu"]
 offset_left = 124.0
-offset_top = 335.0
+offset_top = 188.0
 offset_right = 746.0
-offset_bottom = 542.0
+offset_bottom = 395.0
 theme_override_fonts/font = ExtResource("2")
 theme_override_font_sizes/font_size = 139
 theme_override_colors/font_color = Color(0.69, 0.67, 0.93, 1)
 text = "又白给了"
 
-[node name="Actions" type="HBoxContainer" parent="Menu"]
-offset_left = 77.0
-offset_top = 680.0
-offset_right = 645.0
-offset_bottom = 742.0
-theme_override_constants/separation = 16
+[node name="Actions" type="Control" parent="Menu"]
+offset_left = 76.0
+offset_top = 570.0
+offset_right = 704.0
+offset_bottom = 642.0
+mouse_filter = 2
 
 [node name="Start" type="Button" parent="Menu/Actions"]
-custom_minimum_size = Vector2(240, 62)
-size_flags_horizontal = 3
-layout_mode = 2
+offset_right = 206.0
+offset_bottom = 72.0
 mouse_default_cursor_shape = 2
 theme_override_fonts/font = ExtResource("3")
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 28
 text = "开始白给"
 alignment = 0
 
@@ -74,7 +73,7 @@ anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = -58.0
-offset_right = -20.0
+offset_right = -15.0
 mouse_filter = 2
 theme_override_font_sizes/font_size = 28
 theme_override_colors/font_color = Color(0.91, 0.92, 0.98, 1)
@@ -83,16 +82,18 @@ horizontal_alignment = 2
 vertical_alignment = 1
 
 [node name="Debug" type="Button" parent="Menu/Actions"]
-custom_minimum_size = Vector2(148, 62)
-layout_mode = 2
+offset_left = 364.0
+offset_right = 476.0
+offset_bottom = 72.0
 mouse_default_cursor_shape = 2
 theme_override_fonts/font = ExtResource("3")
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 20
 text = "调试模式"
 
 [node name="Abilities" type="Button" parent="Menu/Actions"]
-custom_minimum_size = Vector2(148, 62)
-layout_mode = 2
+offset_left = 488.0
+offset_right = 628.0
+offset_bottom = 72.0
 mouse_default_cursor_shape = 2
 theme_override_fonts/font = ExtResource("3")
 theme_override_font_sizes/font_size = 22

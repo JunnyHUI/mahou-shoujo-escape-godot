@@ -1,0 +1,32 @@
+zh	en	ja
+音量	Audio	音量
+图鉴	Guide	図鑑
+帮助	Help	ヘルプ
+仓库	Storage	倉庫
+星轨抽取	Star Draw	星軌ガチャ
+开始白给	Start	ゲーム開始
+调试模式	Debug	デバッグ
+天赋配置	Talents	才能設定
+退出游戏	Quit	終了
+暂停	Paused	一時停止
+暂停　硬核模式	Paused · Hardcore	一時停止・ハードコア
+装备调试	Equipment debug	装備デバッグ
+放弃本局	End run	プレイを中断
+无法存档	Saving off	セーブ不可
+确认放弃	End run	中断する
+无警戒	None	なし
+低警戒	Low	低
+中警戒	Medium	中
+高警戒	High	高
+初始警戒达到 40 可开启	Requires 40 starting alert	初期警戒40以上で解放
+无法存档　·　罕见、稀有掉率 ×2	No saves · Uncommon and rare drops ×2	セーブ不可・アンコモンとレアの出現率2倍
+资料与录像带　罕见 +%s%%　稀有 +%s%%	Files and tapes　Uncommon +%s%%　Rare +%s%%	資料とテープ　アンコモン +%s%%　レア +%s%%
+独占全屏	Fullscreen	フルスクリーン
+无边框窗口	Borderless	ボーダーレス
+分辨率　%d × %d	Size　%d × %d	解像度　%d × %d
+像素人物	Sprite	ドット絵
+原版箭头	Arrow	矢印
+切换为原版箭头	Switch to arrow	矢印に切り替え
+切换为像素人物	Switch to sprite	ドット絵に切り替え
+立绘兼容模式	Portrait compatibility	立ち絵の互換モード
+保存天赋	Save talents	才能を保存

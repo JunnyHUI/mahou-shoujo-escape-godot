@@ -1,5 +1,6 @@
 extends Control
 
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Progress := preload("res://player/escape_progress.gd")
 const Gate := preload("res://factory/access_door.gd")
@@ -14,7 +15,7 @@ var _open := false
 
 func bind(bag: Progress.Inventory, gate: Gate, map: Control, exit_safe: Fixture) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	size = Vector2(map.size.x, 65)
+	size = Vector2(map.size.x, 72)
 	inventory = bag
 	exit = gate
 	vault = exit_safe
@@ -50,12 +51,13 @@ func _update_goal() -> void:
 
 func _draw() -> void:
 	var font := get_theme_default_font()
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#111725f0"))
-	draw_rect(Rect2(0,0,2,33), Style.Gold)
-	draw_rect(Rect2(0,33,2,32), Style.Mint)
-	Style.draw_key(self,Vector2(15,20),4.5,-.63,Style.Gold)
-	draw_string(font,Vector2(26,23),objective,HORIZONTAL_ALIGNMENT_LEFT,-1,16,Style.Gold)
-	draw_line(Vector2(12,33),Vector2(size.x-10,33),Style.Rim)
-	draw_texture_rect(Paper,Rect2(6,40,18,18),false)
-	draw_string(font,Vector2(27,55),"收集资料",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Style.Print)
-	draw_string(font,Vector2(96,55),"%d 份" % cargo.count,HORIZONTAL_ALIGNMENT_RIGHT,size.x-105,17,Style.Mint)
+	Night.wash(self, Rect2(Vector2.ZERO, size), Color("#2c2843fa"),Color("#12162df4"))
+	Night.line(self,Vector2(4,0),Vector2(size.x-2,0),Style.Gold)
+	draw_rect(Rect2(0,0,2,36), Style.Gold)
+	draw_rect(Rect2(0,36,2,36), Style.Mint)
+	Style.draw_key(self,Vector2(14,23),5,-.63,Style.Gold)
+	draw_string(font,Vector2(36,25),objective,HORIZONTAL_ALIGNMENT_LEFT,-1,18,Style.Gold)
+	draw_line(Vector2(12,36),Vector2(size.x-10,36),Style.Rim)
+	draw_texture_rect(Paper,Rect2(10,43,22,22),false)
+	draw_string(font,Vector2(36,60),"资料",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Style.Print)
+	draw_string(font,Vector2(110,60),str(cargo.count),HORIZONTAL_ALIGNMENT_RIGHT,size.x-122,18,Style.Mint)

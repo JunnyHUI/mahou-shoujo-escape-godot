@@ -33,6 +33,22 @@ func check_contents() -> void:
 	check(paused and detail.visible and detail.item == second, "inspect non-selected item")
 	check(detail.height_badge.mask == box.contact_height(), "use cabinet contact height")
 	check(detail.section.text.contains(box.title()) and detail.value.text.contains(second.wear_label()), "source and condition")
+	var panel_size: Vector2 = detail.panel.size
+	detail.measure.grab_focus()
+	await refresh()
+	check(detail.caption.visible and detail.caption.text.contains(second.rarity_label()) and detail.caption.text.contains("耐久"), "inspection: keyboard focus explains grade and wear")
+	detail.exhibit.grab_focus()
+	await refresh()
+	check(not detail.caption.visible and detail.panel.size == panel_size, "inspection: leaving facts collapses the caption without moving the panel")
+	var hover := InputEventMouseMotion.new()
+	hover.position = detail.measure.get_global_rect().get_center()
+	root.push_input(hover,true)
+	await refresh()
+	check(detail.caption.visible and detail.exhibit.has_focus(), "inspection: mouse reveals facts without stealing rotation focus")
+	hover.position = Vector2.ZERO
+	root.push_input(hover,true)
+	await refresh()
+	check(not detail.caption.visible, "inspection: mouse exit restores compact facts")
 	check(panel.selected == first and box.loot == initial and not stage.hold_target, "inspection keeps search target and stock")
 	check(detail.pager.visible and detail.tiles[1].button_pressed and not detail.tiles[3].visible, "only stocked thumbnails, opened at inspected item")
 	wheel_up(detail.exhibit)
@@ -105,7 +121,7 @@ func check_ground() -> void:
 	await refresh()
 	tap(prompt.lens)
 	await refresh()
-	check(detail.item == a.item and detail.description.text.contains(str(a.item.tier)) and detail.value.text.contains("数量"), "document experience and quantity")
+	check(detail.item == a.item and detail.description.text.contains(str(a.item.tier)) and detail.value.text == "×1" and detail.measure.accessibility_name.contains("数量"), "document experience and quantity")
 	detail.close()
 	for i in [0,1,3,4,5]: actor.inventory._merge_stack(a.item,stage.Loot.document(i))
 	var b = place(stage,stage.Loot.tool(1))
@@ -124,7 +140,7 @@ func check_ground() -> void:
 	tap(previous)
 	await refresh()
 	check(before == previous.get_global_rect() and detail.description.text.count("\n") == 5, "full document list keeps arrows in place")
-	check(detail.item == a.item and detail.value.text.contains("数量") and not detail.marks.visible and detail.height_badge.mask == a.item.height, "pile switches to document and resets height and wear")
+	check(detail.item == a.item and detail.value.text == "×6" and not detail.marks.visible and detail.height_badge.mask == a.item.height, "pile switches to document and resets height and wear")
 	tap(detail.close_button)
 	await refresh()
 	check(not paused and stage.interaction_target() == b and list.is_selected(hud.listed_pickups.find(b)), "return to selected drop")
@@ -189,11 +205,39 @@ func check_inventory() -> void:
 	send_key(KEY_ESCAPE)
 	check(not paused and bag.selected == left and not bag.item_at(left) and bag.pockets[0] == oil and actor.mana == mana, "pocket preview costs nothing and moves nothing")
 
+func check_facilities() -> void:
+	var detail = hud.detail_window
+	var info: Array = stage.describe_fixture(stage.exit_gate)
+	detail.show_facility(info, false, panel, null)
+	await refresh()
+	check(paused and detail.fixture_marks.visible and not detail.measure.visible and detail.description.text == info[1], "inspection: door marks keep the interaction hint")
+	detail.fixture_marks.facts.get_child(0).grab_focus()
+	await refresh()
+	check(detail.fixture_marks.note.visible and detail.fixture_marks.note.text == info[3], "inspection: door type revealed on focus")
+	send_key(KEY_ESCAPE)
+	var other := info.duplicate(true)
+	other[3] = "自动门"
+	other.back().height = 0
+	detail.show_facility(other, false, panel, null)
+	check(detail.fixture_marks.facts.get_child(0).tooltip_text == other[3] and not detail.fixture_marks.facts.get_child(1).visible, "inspection: same reader refreshes type and height")
+	detail.close()
+	other = other.duplicate(true)
+	other.back().height = stage.Loot.Item.Height.MEDIUM
+	detail.show_facility(other, false, panel, null)
+	check(detail.fixture_marks.facts.get_child(1).visible, "inspection: same kind refreshes changed contact height")
+	detail.close()
+	detail.show_facility(stage.describe_fixture(stage.bed), false, panel, null)
+	await refresh()
+	check(not detail.fixture_marks.visible and detail.height_badge.visible and not detail.measure.visible, "inspection: bed clears door facts and keeps height")
+	detail.close()
+	check(not paused, "inspection: facility releases pause")
+
 func run() -> void:
 	await open_box()
 	await check_contents()
 	await check_ground()
 	await check_inventory()
+	await check_facilities()
 	unload_current_scene()
 	paused = false
 	await create_timer(.5).timeout

@@ -13,10 +13,10 @@ const BASE_FIT := [0.60, 0.75, 1.00, 1.20]
 const LOADOUT := [
 	{"cuff":10, "accessory":0,  "eggs":0, "limit":0, "notice":""},
 	{"cuff":20, "accessory":15, "eggs":0, "limit":0, "notice":"乳环"},
-	{"cuff":30, "accessory":20, "eggs":1, "limit":2, "notice":"三级拘束具、震动乳环和跳蛋"},
+	{"cuff":30, "accessory":20, "eggs":1, "limit":2, "notice":"三级拘束具、震动乳环、跳蛋和震动棒"},
 	{"cuff":40, "accessory":25, "eggs":2, "limit":3, "notice":"四级拘束具和单手套"},
 	{"cuff":50, "accessory":30, "eggs":2, "limit":3, "notice":"加固单手套"},
-	{"cuff":50, "accessory":35, "eggs":3, "limit":3, "notice":"乳胶全身拘束衣"},
+	{"cuff":50, "accessory":35, "eggs":3, "limit":3, "notice":"乳胶全身拘束衣Ⅰ型或Ⅱ型"},
 ]
 # Read the current tier at contact, including for plates placed before a tier change.
 const TRAPS := [
@@ -132,6 +132,9 @@ func _fit_limb(body: Body, point: StringName, rng: RandomNumberGenerator, locked
 	var metal: bool = Binding.TYPES[kind].get("family") == Binding.Family.CUFF
 	body.equip_binding(point, kind, false, locked, tier == 2, tier == 3, 1.0 if metal else tightness)
 
+# Equipment requests must not collide with egg placement sites in the queue.
+const INSERT_FITTING := &"insert_wand"
+
 func _uniform_points(body: Body, points: Array, rng: RandomNumberGenerator) -> Array:
 	var result := []
 	for point in points:
@@ -141,7 +144,7 @@ func _uniform_points(body: Body, points: Array, rng: RandomNumberGenerator) -> A
 			if Upper.WRIST_SLOT in result: continue
 			if _can_add_upper(body, &"wrist" in result, tier == 3):
 				result.append(Upper.WRIST_SLOT)
-		elif body.allows_kind(body.default_kind(point)):
+		elif point == INSERT_FITTING or body.allows_kind(body.default_kind(point)):
 			result.append(point)
 	order_chest_rope(body,result)
 	return result
@@ -165,12 +168,23 @@ func uniform_slots(body: Body, rng := RandomNumberGenerator.new()) -> Array:
 		var sites := Binding.EGG_SITES.keys()
 		for i in maxi(0,missing):
 			slots.append(sites[rng.randi_range(0,sites.size()-1)])
+	if tier >= 2 and not body.is_worn(Binding.WAND): slots.append(Binding.WAND)
+	if tier == 3 and not body.is_worn(Binding.INSERT): slots.append(INSERT_FITTING)
 	# The suit covers the other targets, so it must be fitted last.
 	if sleeve_kind != -1: slots.append(&"armbinder")
 	if value == 100: slots.append(Binding.SUIT_FRONT)
 	return _uniform_points(body,slots,rng)
 
+func _suit_kind(rng: RandomNumberGenerator) -> Binding.Kind:
+	return Binding.Kind.LATEX_SUIT_II if value == 100 and rng.randi_range(0,1) == 1 else Binding.Kind.LATEX_SUIT
+
 func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerator.new()) -> void:
+	if point == INSERT_FITTING:
+		if tier == 3: body.equip_insert(tier)
+		return
+	if point == Binding.WAND:
+		body.equip_wand(tier)
+		return
 	# Older saves can still have individual arm sites queued for recapture.
 	if point != &"wrist" and _upper_site(body,point):
 		_fit_upper(body,rng,tier == 3)
@@ -184,6 +198,9 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 		return
 	var kind := body.default_kind(point)
 	match point:
+		Binding.SUIT_FRONT:
+			if body.is_worn(point): return
+			kind = _suit_kind(rng)
 		&"armbinder":
 			if sleeve_kind == -1: return
 			kind = sleeve_kind
@@ -198,6 +215,7 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 	body.equip_binding(point, kind, point == &"mouth" and tier == 3, tier == 3, tier == 2, tier == 3, fit, tier)
 
 func apply_uniform(body: Body, rng := RandomNumberGenerator.new()) -> void:
+	body.refill_beads()
 	if tier == 1:
 		var points := BASE + LOW_START_EXTRA + [&"nipples", &"nipples_outer"]
 		for point in _uniform_points(body,points,rng):
@@ -221,7 +239,7 @@ func fit_trap_gear(body: Body, point: StringName, rng := RandomNumberGenerator.n
 func head_trap(body: Body) -> void:
 	var gag := body.binding_at(&"mouth")
 	var harness := tier >= 2
-	if not gag or gag.kind == Binding.Kind.BIT_GAG or (harness and gag.kind == Binding.Kind.BALL_GAG):
+	if not gag or gag.kind in Binding.LIGHT_GAGS or (harness and gag.kind in [Binding.Kind.BALL_GAG, Binding.Kind.OPENER, Binding.Kind.CLOTH_WAD]):
 		var kind := Binding.Kind.HARNESS_GAG if harness else Binding.Kind.BALL_GAG
 		body.equip_binding(&"mouth", kind, gag != null and gag.dildo_gag, true, false, false, _trap_fit(&"mouth"))
 	else:
@@ -233,6 +251,9 @@ func head_trap(body: Body) -> void:
 	else:
 		body.add_lock(&"eyes")
 
+func _equip_beads(body: Body) -> bool:
+	return body.equip_beads(maxi(2,tier+1))
+
 func stimulus_trap(body: Body, rng: RandomNumberGenerator) -> void:
 	if body.covered_by_suit(&"nipples"): return
 	var ring_added := false
@@ -241,6 +262,7 @@ func stimulus_trap(body: Body, rng: RandomNumberGenerator) -> void:
 		var choices: Array[Binding.Kind] = []
 		if not ring_added:
 			for ring in Binding.RINGS:
+				if ring == Binding.Kind.BELL_RING and tier < 2: continue
 				if body.can_fit_ring(ring): choices.append(ring)
 		var chest := body.chest_belt_slot()
 		var wrap := body.default_kind(chest)
@@ -248,11 +270,20 @@ func stimulus_trap(body: Body, rng: RandomNumberGenerator) -> void:
 			choices.append(wrap)
 		if not body.is_worn(&"vagina_outer"):
 			choices.append(body.default_kind(&"vagina_outer"))
+		if not body.is_worn(Binding.BEADS): choices.append(Binding.Kind.BEADS)
+		if tier >= 2 and not body.is_worn(Binding.WAND): choices.append(Binding.Kind.WAND)
+		if tier == 3 and not body.is_worn(Binding.INSERT): choices.append(Binding.Kind.INSERT_WAND)
 		if body.egg_slots().size() < Binding.EGG_SLOTS.size():
 			choices.append(Binding.Kind.VIBRATION_EGG)
 		if choices.is_empty(): break
 		var kind := choices[rng.randi_range(0, choices.size()-1)]
-		if kind == Binding.Kind.VIBRATION_EGG:
+		if kind == Binding.Kind.BEADS:
+			_equip_beads(body)
+		elif kind == Binding.Kind.INSERT_WAND:
+			body.equip_insert(tier)
+		elif kind == Binding.Kind.WAND:
+			body.equip_wand(tier)
+		elif kind == Binding.Kind.VIBRATION_EGG:
 			var sites := Binding.EGG_SITES.keys()
 			body.equip_egg(sites[rng.randi_range(0, sites.size()-1)], tier)
 		elif kind in Binding.RINGS:
@@ -305,8 +336,10 @@ func bind_trap(body: Body, rng: RandomNumberGenerator) -> void:
 func _ring_kind() -> Binding.Kind:
 	return Binding.Kind.TENSION_RING if tier == 1 else Binding.Kind.VIBRATION_RING
 
-func _equip_ring(body: Body) -> StringName:
+func _equip_ring(body: Body, rng: RandomNumberGenerator = null) -> StringName:
 	var kind := _ring_kind()
+	# Fixed uniforms keep their preset. Only random draws split the ring weight.
+	if rng and tier >= 2 and rng.randi_range(0,1) == 1: kind = Binding.Kind.BELL_RING
 	if not body.can_fit_ring(kind): return &""
 	body.equip_binding(&"nipples",kind,false,false,tier == 2,tier == 3,fit,tier)
 	var worn := body.binding_at(&"nipples")
@@ -316,9 +349,18 @@ func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: boo
 	if tier == 0 or body.is_worn(Binding.SUIT_FRONT): return &""
 	var ring := body.can_fit_ring(_ring_kind())
 	var egg: bool = loadout.limit > 0 and body.egg_slots().size() < loadout.limit
-	if not ring and not egg: return &""
+	var wand := tier >= 2 and not body.is_worn(Binding.WAND)
+	var beads := not body.is_worn(Binding.BEADS)
+	var insert := tier == 3 and not body.is_worn(Binding.INSERT)
+	if not ring and not egg and not wand and not beads and not insert: return &""
 	if other_available and rng.randi_range(0,99) >= loadout.accessory: return &""
-	if ring and (not egg or rng.randi_range(0,1) == 0): return _equip_ring(body)
+	if insert and rng.randi_range(0,int(ring)+int(egg)+int(wand)+int(beads)) == 0:
+		return Binding.INSERT if body.equip_insert(tier) else &""
+	if beads and rng.randi_range(0,int(ring)+int(egg)+int(wand)) == 0:
+		return Binding.BEADS if _equip_beads(body) else &""
+	if wand and rng.randi_range(0,int(ring)+int(egg)) == 0:
+		return Binding.WAND if body.equip_wand(tier) else &""
+	if ring and (not egg or rng.randi_range(0,1) == 0): return _equip_ring(body,rng)
 	var sites := Binding.EGG_SITES.keys()
 	return body.equip_egg(sites[rng.randi_range(0,sites.size()-1)],tier)
 
@@ -328,7 +370,7 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 	var pool := _limb_pool(body,rng,projectile)
 	if tier >= 2: pool.append_array([&"vagina_outer", body.chest_belt_slot()])
 	pool.append(&"mouth")
-	if not drone: pool.append(&"neck")
+	if not drone: pool.append_array([&"neck", Binding.MUZZLE])
 	if tier >= 2: pool.append(&"eyes")
 	if straight and not body.is_worn(Binding.SUIT_FRONT) and body.can_wear_armbinder():
 		var sleeve := body.binding_at(&"armbinder")
@@ -356,7 +398,7 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 		if drone or value != 100 or body.is_worn(Binding.SUIT_FRONT): return &""
 		var sleeve := body.binding_at(&"armbinder")
 		if not sleeve or sleeve.kind != Binding.Kind.REINFORCED_ARMBINDER: return &""
-		candidates.append([Binding.SUIT_FRONT, Binding.Kind.LATEX_SUIT])
+		candidates.append([Binding.SUIT_FRONT, _suit_kind(rng)])
 	var choice: Array = candidates[rng.randi_range(0,candidates.size()-1)]
 	var point: StringName = choice[0]
 	var kind: int = choice[1]
@@ -371,9 +413,14 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 	var variant_gag := false
 	if point == &"mouth":
 		if tier < 2:
-			if not drone and rng.randi_range(0,1) == 1: kind = Binding.Kind.BIT_GAG
+			if not drone and rng.randi_range(0,1) == 1:
+				kind = Binding.LIGHT_GAGS[rng.randi_range(0, Binding.LIGHT_GAGS.size() - 1)]
+			elif not drone and rng.randi_range(0,1) == 1:
+				kind = Binding.Kind.CLOTH_WAD
 		else:
 			variant_gag = tier == 3 or rng.randi_range(0,1) == 1
 			if tier == 3 or not variant_gag: kind = Binding.Kind.HARNESS_GAG
+			if tier == 2 and not drone and not variant_gag:
+				kind = [Binding.Kind.HARNESS_GAG, Binding.Kind.OPENER, Binding.Kind.MOUTH_PLUG][rng.randi_range(0,2)]
 	body.equip_binding(point, kind, variant_gag, lock_added or tier == 3, tier == 2, tier == 3, fit)
 	return point if body.is_worn(point) else &""

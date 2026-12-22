@@ -1,0 +1,68 @@
+extends "res://tools/verify_touch.gd"
+
+const Language := preload("res://factory/game_language.gd")
+const Settings := Language.Options
+
+func choose(picker: OptionButton, index: int) -> void:
+	tap(picker)
+	await process_frame
+	var popup := picker.get_popup()
+	check(popup.visible, "language list opens from tap")
+	popup.index_pressed.emit(index)
+	popup.hide()
+	await process_frame
+	check(picker.selected == index and TranslationServer.get_locale() == Language.Codes[index], "select " + Language.Names[index])
+
+func run() -> void:
+	var file := "user://test_language_%d.cfg" % OS.get_process_id()
+	Settings.settings_path = file
+	Language.restore()
+	check(TranslationServer.get_locale() == "zh_CN", "first start uses Chinese")
+	check(Settings.store_option("map", "pixel_actor", false), "seed marker option")
+	change_scene_to_file("res://factory/title_screen.tscn")
+	await scene_changed
+	await process_frame
+	var title := current_scene
+	var picker := title.get_node("Menu/Language") as OptionButton
+	check(picker.selected == 0 and picker.item_count == 3, "three native labels")
+	check(not picker.get_global_rect().intersects(title.get_node("Menu/StarPool").get_global_rect()), "language clear of star draw")
+	await choose(picker, 1)
+	check(tr("开始白给") == "Start" and tr("读档") == "Load" and tr("魔力") == "Mana", "English menu, messages and glossary")
+	check(title.start_button.text == "开始白给", "keep Chinese source intact")
+	check(title.get_node("Menu/MediaBonus").text.begins_with("Files and tapes"), "refresh live bonus caption")
+	check(str(Guide.entries(Guide.Page.SPELLS)).contains("pts"), "formatted spell facts")
+	check(not Settings.pixel_enabled(), "preserve other settings")
+	Language.apply("zh_CN")
+	Language.restore()
+	check(tr("读档") == "Load", "saved locale restored")
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	var pause = current_scene.get_node("Overlay/Location/PauseMenu")
+	check(pause.open_menu(), "open pause")
+	await process_frame
+	await process_frame
+	var menu := pause.home.get_node("Language") as OptionButton
+	check(menu.selected == 1, "pause follows title")
+	var english_only := Translation.new()
+	english_only.locale = "en"
+	english_only.add_message("只在英文词表中", "English only")
+	TranslationServer.add_translation(english_only)
+	check(tr("只在英文词表中") == "English only", "English-only sample installed")
+	await choose(menu, 2)
+	check(paused and pause.visible and tr("读档") == "ロード" and tr("魔力") == "マナ", "change to Japanese without resuming")
+	check(tr("只在英文词表中") == "只在英文词表中", "missing Japanese stays Chinese")
+	check(tr("尚未翻译的中文") == "尚未翻译的中文", "unknown message stays Chinese")
+	TranslationServer.remove_translation(english_only)
+	await choose(menu, 0)
+	check(paused and tr("读档") == "读档" and tr("魔力") == "魔力", "switch back to source")
+	pause._resume()
+	unload_current_scene()
+	await create_timer(0.6).timeout
+	Settings.store_option("interface", "language", "unknown")
+	Language.apply("ja")
+	Language.restore()
+	check(TranslationServer.get_locale() == "zh_CN", "invalid locale defaults to Chinese")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	print("LANGUAGE ", checks, " checks ", errors, " errors")
+	quit(int(errors > 0))

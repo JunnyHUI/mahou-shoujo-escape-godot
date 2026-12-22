@@ -13,26 +13,58 @@ float lid_weight(vec2 p, vec2 center, float tilt) {
 
 // The unwrapped rope plates share attachment points at (204,787) and (499,774).
 // Move the single-ring atlas samples, leaving the mesh aligned to the torso.
+#ifdef WAND_LAYER
+#include "res://factory/motor_light.gdshaderinc"
+uniform float wand_light = 0.0;
+uniform vec2 wand_wave = vec2(0.0);
+
+#include "res://factory/motor_wave.gdshaderinc"
+uniform int thigh_bands = 0;
+uniform int thigh_ropes = 0;
+varying vec2 wand_pos;
+#endif
+#ifdef RING_LAYER
+uniform float bell_angle = 0.0;
+#endif
 uniform bool rope_rings = false;
 uniform float ring_light = -1.0;
 // Never compile either accessory mask into the body or face layers.
 #ifdef WAIST_LAYER
 uniform bool waist_y_only = false;
 #endif
+#ifdef TRIM_HARNESS
+varying vec2 harness_pos;
+#endif
 #ifdef GARTER_LAYER
 uniform int garter_pose = 0;
 #endif
 
 void vertex() {
+#ifdef WAND_LAYER
+	wand_pos = VERTEX - vec2(120.,1080.);
+#endif
 	vec2 p = VERTEX;
+#ifdef TRIM_HARNESS
+	harness_pos = p;
+#endif
 #ifdef GARTER_LAYER
 	// Keep the buckle on the same leg when the hand silhouette changes.
-	if (garter_pose == 2) p.x = 73.0 + (p.x - 73.0) * 1.088;
+	if (garter_pose == 1) p.x = 214.0 + (p.x - 214.0) * 1.024;
+	if (garter_pose == 2) p.x = 73.0 + (p.x - 73.0) * 1.178;
 #endif
 	if (rope_rings) {
 		vec2 shift = p.x < 331.0 ? vec2(-9.0, 18.0) : vec2(2.0, 17.0);
 		UV += shift * TEXTURE_PIXEL_SIZE;
 	}
+	#ifdef RING_LAYER
+	if (bell_angle != 0.0) {
+		bool left = p.x < 331.0;
+		vec2 pivot = left ? vec2(194.,812.) : vec2(506.,801.);
+		float a = bell_angle * (left ? 1.0 : 0.85) * smoothstep(pivot.y-5.,pivot.y+19.,p.y);
+		vec2 d = p - pivot;
+		p = pivot + vec2(d.x*cos(a)-d.y*sin(a),d.x*sin(a)+d.y*cos(a));
+	}
+#endif
 	VERTEX = standing_position(p);
 	if (eye_profile == SECOND_TIER_EYES) {
 		VERTEX.y -= 7.0 * lid_weight(p, vec2(273.0, 298.0), 0.17)
@@ -40,7 +72,52 @@ void vertex() {
 	}
 }
 
+#ifdef INSERT_LAYER
+#include "res://factory/motor_light.gdshaderinc"
+uniform float insert_light = 0.0;
+#endif
+
 void fragment() {
+#ifdef INSERT_LAYER
+	COLOR.rgb = motor_light(COLOR.rgb, UV / TEXTURE_PIXEL_SIZE - vec2(104.5,97.0), insert_light);
+#endif
+#ifdef WAND_LAYER
+	// Both versions share the switch in texture space, even when their margins differ.
+	COLOR.rgb = motor_light(COLOR.rgb, UV / TEXTURE_PIXEL_SIZE - vec2(264.5,188.0), wand_light);
+	// Keep the arcs behind the head and under the existing strap masks.
+	vec2 head = UV / TEXTURE_PIXEL_SIZE - vec2(266.0,79.0);
+	if (wand_wave.y > 0.0 && abs(head.y) < 60.0) {
+		vec4 arc = pulse_arcs(head, wand_wave);
+		float extra = arc.a * (1.0 - COLOR.a);
+		COLOR.rgb = mix(COLOR.rgb, arc.rgb, extra / max(COLOR.a + extra, 0.0001));
+		COLOR.a += extra;
+	}
+	// Leg plates already include the fabric. Reveal only their fastenings.
+	for (int i=0;i<2;i++) {
+		if ((thigh_bands & (1<<i))==0) continue;
+		float u=wand_pos.x;
+		float dx=abs(u-214.);
+		float top=i==0 ? 153. : 289.;
+		float bottom=i==0 ? 191. : 327.;
+		if ((thigh_ropes & (1<<i))!=0) {
+			top=(i==0 ? 157. : 294.)-dx*.36;
+			bottom=(i==0 ? 182. : 318.)-dx*.11;
+			if(dx<15.) {top=i==0 ? 151. : 285.;bottom=i==0 ? 190. : 331.;}
+		} else if (abs(u-209.-float(i)*9.)<27.) {
+			top-=3.;
+			bottom+=1.;
+		}
+		float dist=max(top-wand_pos.y,wand_pos.y-bottom);
+		COLOR.a*=smoothstep(-.5,1.,dist);
+		COLOR.rgb*=mix(.76,1.,smoothstep(1.,7.,dist));
+	}
+#endif
+#ifdef TRIM_HARNESS
+	// End the lower strap inside the opaque silver band, in neutral portrait space.
+	float flank = abs(harness_pos.x - 332.0);
+	float hem = 1028.0 - 0.56 * max(flank - 110.0, 0.0) - 3.1 * max(flank - 177.0, 0.0);
+	COLOR.a *= 1.0 - smoothstep(hem - 1.0, hem + 1.0, harness_pos.y);
+#endif
 #ifdef GARTER_LAYER
 	if (garter_pose != 0) {
 		vec2 px = UV / TEXTURE_PIXEL_SIZE;
@@ -48,7 +125,13 @@ void fragment() {
 		vec2 edge = min(px - bounds.xy, bounds.zw - px);
 		float feather = smoothstep(0.0, 5.0, min(edge.x, edge.y));
 		// Exclude the light background at the silhouette without dimming the buckle.
-		if (edge.x < 18.0) feather *= 1.0 - smoothstep(0.38, 0.7, COLOR.b);
+		feather *= mix(1.0 - smoothstep(0.38, 0.7, COLOR.b), 1.0, smoothstep(6.0, 33.0, edge.x));
+		if (garter_pose == 2) {
+			// Let the belt disappear behind the curved edge of the hand.
+			float dy = max(0.0, 1195.0 - px.y);
+			float hand = 651.0 + .019 * dy * dy;
+			feather *= 1.0 - smoothstep(hand - .8, hand + .8, px.x);
+		}
 		COLOR.a *= feather;
 	}
 #endif

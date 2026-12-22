@@ -347,7 +347,7 @@ func run() -> void:
 	check(actor.direct_blade() and actor.magic_knife.remaining_uses==4 and drops==stage.get_node("GroundItems").get_child_count(),"direct charges")
 	check(actor.escape.tool_at(point,source)==actor.magic_knife,"cut available")
 	var button:Button=sheet.tool_buttons[source]
-	check(button.visible and button.text.contains("×4"),"direct blade action in detail")
+	check(button.visible and button.get_meta(&"tool").remaining_uses == 4 and button.accessibility_description.contains("魔力刃"),"direct blade action in detail")
 	button.pressed.emit()
 	if actor.escape.target: actor.escape.advance(50.0)
 	check(actor.magic_knife.remaining_uses==3,"use one charge")

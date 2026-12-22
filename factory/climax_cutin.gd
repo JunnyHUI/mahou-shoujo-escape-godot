@@ -5,9 +5,11 @@ const Body := preload("res://player/body_parts.gd")
 const Playfield := preload("res://factory/playfield.gd")
 const DisplayFont := preload("res://factory/art/fonts/display.otf")
 const Clip := preload("res://factory/art/qte/recline_motion.res")
-const Atlas := preload("res://factory/art/qte/recline_atlas.webp")
+var Atlas: Texture2D:
+	get: return preload("res://factory/display_options.gd").fabric("res://factory/art/qte/recline_atlas.webp")
 const RopeClip := preload("res://factory/art/qte/rope_climax_motion.res")
-const RopeAtlas := preload("res://factory/art/qte/rope_climax_atlas.png")
+var RopeAtlas: Texture2D:
+	get: return preload("res://factory/display_options.gd").fabric("res://factory/art/qte/rope_climax_atlas.png")
 var figure := preload("res://factory/portrait_motion.gd").new()
 var lettering := Label.new()
 var meter: Pleasure

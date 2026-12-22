@@ -379,6 +379,29 @@ func _small_rings() -> void:
 	sheet.set_physics_process(true)
 	panel.set_process(true)
 
+func _suit_arcs(anchors: Array[Vector2], label: String) -> void:
+	# The suit moves the live portrait behind the fitting sheet.
+	var sheet_color: Color = sheet.backdrop.modulate
+	sheet.backdrop.modulate.a = 0.0
+	await process_frame
+	var lit := await _render(panel.get_global_rect())
+	var motor := body.motor
+	var saved := motor.snapshot()
+	motor.respond_to_remote(true)
+	panel._process(0.0)
+	var dark := await _render(panel.get_global_rect())
+	sheet.backdrop.modulate = sheet_color
+	motor.restore(saved)
+	panel._process(0.0)
+	var surface := root.get_final_transform() * panel.figure.surface.get_global_transform_with_canvas()
+	surface.origin -= (root.get_final_transform() * panel.get_global_rect()).position.floor()
+	for anchor in anchors:
+		var width := 0.5 if anchor.x == 660 else 1.0
+		for side in [-1, 1]:
+			var start := anchor + Vector2((side * 55 - 28) * width, -10)
+			var strip := Rect2i(surface * Rect2(start, Vector2(56 * width, 20)))
+			check(_changes(lit, dark, strip) > 1, label + " suit arc at " + str(strip))
+
 func _worn_rings(face: int) -> void:
 	var straight := face == Binding.Upper.Front.BOX
 	var back := Binding.Upper.Back.STRAIGHT if straight else Binding.Upper.Back.JAPANESE
@@ -440,12 +463,28 @@ func _worn_rings(face: int) -> void:
 			motor.restore(saved)
 			panel._process(0.0)
 		_ring_layer(false, label + " no metal or light through chest")
+		check(panel.covered_waves.visible == active, label + " covered pulse only for running motor")
 		if graphics:
 			var frame := await _render(panel.get_global_rect())
-			check(frame.get_data() == covered.get_data(), label + " covered pixels unchanged")
+			if active:
+				var surface := root.get_final_transform() * panel.figure.surface.get_global_transform_with_canvas()
+				surface.origin -= (root.get_final_transform() * panel.get_global_rect()).position.floor()
+				for anchor: Vector2 in [Vector2(204,787),Vector2(499,774)]:
+					var region := Rect2i(surface * Rect2(anchor, Vector2.ZERO).grow(86))
+					check(_changes(frame, covered, region) > 4, label + " pulse at " + str(anchor))
+				motor.respond_to_remote(true)
+				panel._process(0.0)
+				check(not panel.covered_waves.visible, label + " shutdown clears covered pulse")
+				var without_wave := await _render(panel.get_global_rect())
+				motor.restore(saved)
+				panel._process(0.0)
+				check(without_wave.get_data() == covered.get_data(), label + " only the pulse shows through")
+			else:
+				check(frame.get_data() == covered.get_data(), label + " covered pixels unchanged")
 			_save(frame, label + "_covered")
 		check(body.take_off(&"nipples_outer") and body.binding_at(&"nipples") == item, label + " uncover same item")
 		_ring_layer(true, label + " current light after uncover")
+		check(not panel.covered_waves.visible and not panel.covered_ring, label + " uncover clears wave")
 		flip.pressed.emit()
 		check(panel.rope_back.is_visible_in_tree() and not panel.rings.surface.is_visible_in_tree(), label + " hidden from rear")
 		flip.pressed.emit()
@@ -454,8 +493,19 @@ func _worn_rings(face: int) -> void:
 			body.equip_binding(&"suit")
 			check(panel.figure.texture == Portrait.SuitArt, label + " suit over straight set")
 			_ring_layer(false, label + " suit hides metal and light")
+			if graphics and motor:
+				await _suit_arcs([Vector2(209,720), Vector2(523,720)], label + " type I")
 			body.open_zipper(&"suit")
 			_ring_layer(true, label + " suit removal restores front")
+			body.equip_binding(&"suit", Binding.Kind.LATEX_SUIT_II)
+			check(panel.figure.texture == Portrait.SuitIIArt and panel.covered_waves.visible == active,
+					label + " type II covered motor")
+			check(panel.covered_waves.transform.is_equal_approx(panel.figure.surface.transform), label + " type II canvas")
+			if graphics and motor:
+				await _suit_arcs([Vector2(376,654), Vector2(660,642)], label + " type II")
+			check(body.pierce_suit(&"toes") and not panel.covered_waves.visible and
+					panel.covered_waves.transform.is_equal_approx(panel.figure.surface.transform), label + " type II removal")
+			_ring_layer(true, label + " type II removal restores front")
 		if motor: check(motor.snapshot() == saved, label + " changing coverage preserves motor")
 	body.nipple_rings = false
 	_ring_layer(false, "rings: remove accessory while bound")
@@ -481,6 +531,9 @@ func _ring_matrix(label: String) -> void:
 					var chest := bits & 1 != 0
 					check(body.motor == motor, "preview keeps worn motor " + key)
 					_ring_layer(not chest, label + " accessory and light " + key)
+					check(panel.covered_waves.visible == (chest and motor != null), label + " preview pulse " + key)
+					# Compare the hardware and cloth separately from the active wave overlay.
+					if chest and graphics: panel.covered_waves.hide()
 					if not graphics: continue
 					var frame := await _render(panel.get_global_rect())
 					if chest:
@@ -709,6 +762,8 @@ func _check_facing() -> void:
 			"real sleeve selection still triggers auto rear")
 	sheet._select(Binding.Upper.WRIST_SLOT)
 	check(body.upper_rope and body.is_worn(&"armbinder") and panel.figure.visible, "sleeve and straight set coexist")
+	check(panel.arms.current == panel.upper_rope.front_frame() and panel.armbinder_front.surface.is_visible_in_tree()
+			and panel.armbinder_front.get_index() > panel.arms.get_index(), "sleeve harness over real front rope")
 	flip.pressed.emit()
 	check(panel.armbinder_motion.is_visible_in_tree() and not panel.rope_back.visible, "real sleeve remains outermost")
 	_pick(sheet.rope_front, 1)
@@ -717,6 +772,13 @@ func _check_facing() -> void:
 	check(panel.rope_back.is_visible_in_tree() and not panel.armbinder_motion.visible, "explicit preview uses rope rear")
 	_pick(sheet.rope_front, 0)
 	check(panel.armbinder_motion.is_visible_in_tree() and not panel.rope_back.visible, "preview exit restores actual sleeve rear")
+	flip.pressed.emit()
+	var inner = panel.arms.current
+	body.take_off(&"shoulder_left")
+	check(body.is_worn(&"armbinder") and body.is_worn(&"rope_shoulder_left") and panel.figure.visible
+			and panel.arms.current == inner and panel.armbinder_front.current == null, "removing straps reveals unchanged inner rope")
+	body.take_off(&"armbinder")
+	check(body.is_worn(&"shoulder_left") and panel.armbinder_front.current == null, "rope shoulders alone never show sleeve harness")
 
 func run() -> void:
 	if not OS.get_cmdline_user_args().is_empty():

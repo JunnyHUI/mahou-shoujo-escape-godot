@@ -75,8 +75,7 @@ func _on_walked(distance: float, delta: float) -> void:
 		stride_left = 0.0
 		return
 	# Use actual travel, with shorter strides when movement is restricted.
-	var stride := clampf(0.56 * distance / delta, 6.0, 24.0)
-	stride_left -= distance / stride
+	stride_left -= Actor.stride_fraction(distance, delta)
 	if stride_left <= 0.0:
 		_play(HeelStep[heel_variant], -7.0)
 		heel_variant = (heel_variant + 1) % HeelStep.size()

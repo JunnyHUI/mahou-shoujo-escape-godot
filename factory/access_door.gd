@@ -147,7 +147,7 @@ func _read_card(delta: float, actor: Actor, reader: Reader, side: int) -> void:
 	reader.confirm_scan()
 	card_accepted.emit()
 	actor.action_resolved.emit(true)
-	actor.action_reported.emit("读卡通过，门正在开启", &"card")
+	actor.report_action(card.display_name + " · 读卡通过，门正在开启", &"card", card, "读卡通过")
 
 func _clear_scan() -> void:
 	if _scanning:

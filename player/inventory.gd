@@ -103,9 +103,9 @@ func slot_label(slot: Slot) -> String:
 static func is_hand(slot: int) -> bool:
 	return slot == Slot.LEFT_HAND or slot == Slot.RIGHT_HAND
 
-func select_next() -> void:
+func select_next(direction := 1) -> void:
 	for offset in range(1, Slot.size()):
-		var next := (selected + offset) % Slot.size() as Slot
+		var next := posmod(selected + offset * direction, Slot.size()) as Slot
 		if slot_enabled(next):
 			select(next)
 			return
@@ -146,8 +146,10 @@ func set_limits(hands: int, feet: bool, mouth: bool) -> Array[Item]:
 func feet_occupied() -> bool:
 	return _contents[Slot.FEET] != null
 
+var bell_hand := -1
+
 func has_room(slot: Slot) -> bool:
-	return _accepts(slot, -1)
+	return slot != bell_hand and _accepts(slot, -1)
 
 func has_empty_slot() -> bool:
 	for slot in _contents.size():

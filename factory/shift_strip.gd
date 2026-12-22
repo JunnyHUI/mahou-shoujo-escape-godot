@@ -1,5 +1,6 @@
 extends Control
 
+const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const FontBody := preload("res://factory/art/fonts/body.otf")
 const Tones := [Color("#87e3cb"), Color("#ffdb8e"), Color("#ffa576"), Color("#ff829a")]
@@ -11,10 +12,15 @@ var _visit_title := ""
 var _progress := ""
 var _debug := false
 var _urgent := false
+var _suspended := false
+var _hand := Vector2.UP
 var _stage := 0
 
 func _init() -> void:
-	mouse_filter = MOUSE_FILTER_IGNORE
+	mouse_filter = MOUSE_FILTER_PASS
+	focus_mode = FOCUS_ALL
+	for event in [mouse_entered, mouse_exited, focus_entered, focus_exited]:
+		event.connect(queue_redraw)
 	custom_minimum_size = Vector2(364, 52)
 
 func display(encounter, debug: bool, found: int, total: int) -> void:
@@ -24,10 +30,13 @@ func display(encounter, debug: bool, found: int, total: int) -> void:
 	_alert = "警戒" if debug else alert.NAMES[_stage]
 	_value = str(alert.value)
 	var seconds: int = encounter.inspection_seconds
+	_hand = Vector2.UP.rotated(-TAU * (seconds % 60) / 60.0) if seconds > 0 else Vector2.UP
 	_urgent = not debug and seconds <= 30
 	_visit_title = "模式" if debug else ("巡逻" if seconds > 0 else "状态")
-	if encounter.security.active(encounter.Security.Command.INSPECTION):
+	_suspended = seconds != encounter.HUNT_ACTIVE and encounter.security.active(encounter.Security.Command.INSPECTION)
+	if _suspended:
 		_visit_title = "巡逻暂停"
+		_hand = Vector2.UP.rotated(-TAU * (ceili(encounter.security.remaining) % 60) / 60.0)
 		_visit = "%02d:%02d" % [floori(ceili(encounter.security.remaining)/60.0),ceili(encounter.security.remaining)%60]
 		_urgent = false
 	elif debug:
@@ -43,45 +52,53 @@ func display(encounter, debug: bool, found: int, total: int) -> void:
 	else:
 		_visit = "等待巡逻"
 	_progress = "%d / %d" % [found,total]
-	text = "%s  %s · %s · 搜索  %s" % [_alert, _value, "巡逻  " + _visit if seconds > 0 and not debug else _visit, _progress]
+	text = "%s  %s · %s  %s · 搜索  %s" % [_alert, _value, _visit_title, _visit, _progress]
 	accessibility_name = text
 	queue_redraw()
 
 func _draw() -> void:
 	var column := size.x / 3.0
 	var middle := floorf(size.y * .5)
+	var expanded := has_focus() or get_viewport().gui_get_hovered_control() == self
 	var tone: Color = Tones[_stage]
 	var clock := Color("#ffb47c") if _urgent else Style.Highlight
-	draw_rect(Rect2(Vector2.ZERO, size), Style.Midnight)
+	Night.wash(self, Rect2(Vector2.ZERO, size), Night.Ink, Color("#1e1f3f"))
 	draw_rect(Rect2(0, size.y - 1, size.x, 1), Style.Rim)
 	for i in 3:
 		draw_rect(Rect2(roundf(i * column), middle - 15, 1, 30), Style.Rim)
-		var origin := Vector2(roundf((i + .5) * column) - 30, middle)
+		var signal_color: Color = [tone,clock,Style.Mint][i]
+		var intensity := .24 if i == 1 and _urgent else .08
+		Night.wash(self,Rect2(i*column+1,0,column-2,size.y),Color(signal_color,0),Color(signal_color,intensity),true)
+		var show_label := expanded or (i == 1 and _suspended)
+		var value: String = [_value, _visit, _progress][i]
+		var points := 20 if FontBody.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x <= column - 48 else 16
+		var span := FontBody.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		var offset := 30.0 if show_label else (span+10.0)*.5
+		var origin := Vector2(roundf((i + .5) * column - offset), middle)
 		draw_set_transform(origin)
 		match i:
 			0:
 				for bar in 4:
 					var h := 7 + bar * 5
 					draw_rect(Rect2(-11 + bar * 6, 11 - h, 4, h), tone if bar <= _stage else Style.Rim)
-				_draw_reading(_alert, _value, tone)
 			1:
 				if _debug:
 					Style.draw_key(self, Vector2(-7, 4), 6, -.56, clock)
 				else:
-					draw_circle(Vector2(0, 2), 10, clock, false, 2, true)
+					var center := Vector2(0, 2)
+					draw_circle(center, 10, clock, false, 1.8, true)
 					draw_rect(Rect2(-4, -13, 8, 2), clock)
 					draw_line(Vector2(7, -6), Vector2(10, -9), clock, 2, true)
-					draw_polyline(PackedVector2Array([Vector2(0,-5),Vector2(0,2),Vector2(5,4)]), clock, 2, true)
-				_draw_reading(_visit_title, _visit, clock if _urgent else Style.Print)
+					draw_line(center - _hand*2, center + _hand*7,clock,2,true)
+					draw_circle(center,1.9,clock,true,-1,true)
 			2:
 				draw_rect(Rect2(-11, -8, 22, 17), Style.Mint, false, 2)
 				draw_rect(Rect2(-11, -3, 22, 2), Style.Mint)
 				draw_rect(Rect2(-3, -4, 6, 6), Style.Mint)
 				draw_rect(Rect2(-7, 5, 14, 1), Style.Mint.darkened(.45))
-				_draw_reading("搜索", _progress, Style.Print)
+		if show_label:
+			var title: String = [_alert, _visit_title, "搜索"][i]
+			draw_string(FontBody, Vector2(22, -4), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.Quiet)
+		var tint := tone if i == 0 else (clock if i == 1 and _urgent else Style.Print)
+		draw_string(FontBody, Vector2(22, 18 if show_label else roundf(points*.35)), value, HORIZONTAL_ALIGNMENT_LEFT, -1, points, tint)
 		draw_set_transform(Vector2.ZERO)
-
-func _draw_reading(title: String, value: String, tint: Color) -> void:
-	draw_string(FontBody, Vector2(22, -4), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.Print)
-	var points := 16 if FontBody.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x > size.x / 6.0 + 2 else 20
-	draw_string(FontBody, Vector2(22, 18), value, HORIZONTAL_ALIGNMENT_LEFT, -1, points, tint)

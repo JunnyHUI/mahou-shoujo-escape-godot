@@ -23,11 +23,11 @@ func _layers() -> void:
 	_expect(4, "two separate wraps")
 	actor.pleasure.value = 10.0
 	actor.advance_condition(6.0)
-	check(actor.pleasure.value == 9.0 and actor.portrait_expression_tier() == 1, "coverage: four sites slow decay and raise expression")
+	check(is_equal_approx(actor.pleasure.value, 10.0 - 2.0 / 1.8) and actor.portrait_expression_tier() == 1, "coverage: four sites slow decay and raise expression")
 	body.equip_binding(Binding.TAPE_OUTER)
 	_expect(6, "outer wrap over both inner wraps")
 	actor.advance_condition(1.0)
-	check(is_equal_approx(actor.pleasure.value, 8.2) and actor.portrait_expression_tier() == 2, "coverage: six sites immediately update decay and expression")
+	check(is_equal_approx(actor.pleasure.value, 10.0 - 2.0 / 1.8 - 2.0 / 2.2) and actor.portrait_expression_tier() == 2, "coverage: six sites immediately update decay and expression")
 	body.equip_binding(Sleeve, Kind.REINFORCED_ARMBINDER)
 	_expect(17, "reinforced sleeve over all three wraps")
 	body.equip_binding(Suit)

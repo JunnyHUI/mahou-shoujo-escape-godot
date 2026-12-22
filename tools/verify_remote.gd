@@ -64,7 +64,7 @@ func run() -> void:
 	bag.select(right)
 	await refresh()
 	initial=stage.drop_rng.state
-	check(button.is_visible_in_tree() and not button.disabled and button.text.contains("稀有"),"visible use action")
+	check(button.is_visible_in_tree() and not button.disabled and button.icon != null and button.accessibility_name.contains("稀有") and button.text == "U","visible use action with rarity on demand")
 	var click:=InputEventMouseButton.new()
 	click.position=button.get_global_transform_with_canvas()*(button.size/2)
 	click.button_index=MOUSE_BUTTON_LEFT

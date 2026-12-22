@@ -217,18 +217,19 @@ func _fitting(hud, kind: Binding.Kind, point: StringName, label: String) -> void
 			options.item_selected.emit(i)
 	check(matches == 1 and options.is_visible_in_tree(), "one fitting option")
 	check(sheet.studio.model != null and sheet.studio.source.resource_path == Models[kind], "fitting model")
-	check(sheet.detail.is_visible_in_tree() and "无等级" in sheet.detail.text, "ungraded fitting preview " + label)
+	check(sheet.marks.is_visible_in_tree() and sheet.marks.level == 0 and "无等级" in sheet.marks.tooltip_text, "ungraded fitting preview " + label)
 	await _capture(label + "_preview")
 	sheet.equip.pressed.emit()
 	sheet.trial.button_pressed = false
-	check(sheet.detail.is_visible_in_tree() and "无等级" in sheet.detail.text, "ungraded worn details " + label)
+	check(sheet.marks.is_visible_in_tree() and sheet.marks.level == 0 and sheet.marks.locked, "ungraded worn details " + label)
 	check(sheet.preview_lock.visible and not sheet.slip_meter.visible and not sheet.struggle_meter.visible, "locked without durability meters")
 	check(not sheet.effort_buttons.visible and sheet.unlock_spell.is_visible_in_tree() and not sheet.tool_row.visible, "only spell when no tool held")
 	check(hud.get_node("MagicHUD")._unlock_target() == point, "HUD spell target")
 	await _capture(label + "_worn")
 	sheet._close()
-	check(hud.console.selected_heading.text == Cases[kind][2] and "已锁" in hud.console.equipment_meta.text, "HUD locked details")
-	check(hud.console.equipment_meta.is_visible_in_tree() and "无等级" in hud.console.equipment_meta.text, "ungraded HUD " + label)
+	check(hud.console.selected_heading.text == Cases[kind][2] and hud.console.equipment_marks.locked, "HUD locked details")
+	check(hud.console.equipment_marks.is_visible_in_tree() and hud.console.equipment_marks.level == 0 and
+		"无等级" in hud.console.equipment_marks.tooltip_text and hud.console.equipment_meta.text == sheet.names_by_point[point], "ungraded HUD " + label)
 	await _capture(label + "_hud")
 
 func _rejections(p, kind: Binding.Kind, point: StringName) -> void:

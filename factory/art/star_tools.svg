@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="720" viewBox="0 0 512 360">
+<defs>
+ <linearGradient id="metal" x1="0" y1="0" x2=".64" y2="1">
+  <stop stop-color="#667497"/><stop offset=".24" stop-color="#ccedff"/><stop offset=".32" stop-color="#fff"/><stop offset=".39" stop-color="#ceeafe"/><stop offset=".66" stop-color="#6c87aa"/><stop offset=".73" stop-color="#c6d2ed"/><stop offset=".96" stop-color="#fffde4"/><stop offset="1" stop-color="#88c2fb"/>
+ </linearGradient>
+ <linearGradient id="rust" x2=".8" y2=".62">
+  <stop stop-color="#eb7833"/><stop offset=".25" stop-color="#804630"/><stop offset=".37" stop-color="#d97d49"/><stop offset=".53" stop-color="#8c503a"/><stop offset=".66" stop-color="#ffe2a6"/><stop offset=".75" stop-color="#f1a45b"/><stop offset="1" stop-color="#6a382d"/>
+ </linearGradient>
+ <linearGradient id="lacquer" x2=".5" y2="1">
+  <stop stop-color="#f68143"/><stop offset=".25" stop-color="#ffac80"/><stop offset=".4" stop-color="#e05336"/><stop offset=".83" stop-color="#b42935"/><stop offset="1" stop-color="#722d4c"/>
+ </linearGradient>
+ <linearGradient id="oil" x2=".65" y2=".55">
+  <stop stop-color="#182255"/><stop offset=".49" stop-color="#2588ae"/><stop offset="1" stop-color="#0b345d"/>
+ </linearGradient>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round" stroke="#121b3a">
+<!-- Saw blade -->
+<g transform="translate(127 86) rotate(-29)">
+ <path d="M-110 -19H111L119 -12V15L113 22H-112L-119 14V-9Z" stroke-width="6" fill="#3b303b"/>
+ <path fill="url(#metal)" d="M-113 -19H113L119 -13V19L112 14l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7l-7 7 -7 -7L-119 20V-12Z" stroke-width="3"/>
+ <path d="M-113 -18H113L118 -12V10H-118V-12Z" fill="url(#rust)" stroke-width="2"/>
+ <path d="M-112 -16H111M-116 9H116" stroke="#ffeebe" stroke-width="1.5"/>
+ <path d="M-77 -16L-62 -13L-56 -17H-29L-39 -10L-52 -7L-66 -11ZM4 9L17 2L31 3L39 0L52 6L76 9Z" fill="#7a392d" opacity=".75" stroke="none"/>
+ <path d="M-51 0H-21M-27 -4H6M35 -10H81M-86 4H-63" stroke="#ffe3c4" stroke-width="1"/>
+ <g fill="#122039" stroke="#ffc899" stroke-width="2.1"><circle cx="-103" cy="-4" r="7"/><circle cx="103" cy="-4" r="7"/></g>
+ <path d="M-90 -10H-79M-90 -6H-83M74 -4H90M74 1H86" stroke="#6d362b" stroke-width="2"/>
+</g>
+<!-- Scissors -->
+<g transform="translate(379 88) rotate(-32)">
+ <path d="M-52 -28L-14 -10Q50 -5 111 33L39 25L-9 12L-55 -13Z" fill="url(#metal)" stroke-width="3"/>
+ <path d="M-6 5L109 32L41 18L-5 1" fill="white" stroke="none"/>
+ <path d="M-52 12L-6 -11L115 -23Q65 8 -16 11L-48 27Z" fill="url(#metal)" stroke-width="3"/>
+ <path d="M7 -10L112 -22L69 -8L12 -4" fill="#fff" stroke="none"/>
+ <g fill="url(#lacquer)" stroke-width="3.6" fill-rule="evenodd">
+  <path d="M-20 -6Q-30 -38 -62 -46C-111 -57 -114 6 -68 4Q-53 1 -46 -4L-29 1ZM-48 -21C-54 -33 -81 -35 -83 -22S-57 -6 -48 -21Z"/>
+  <path d="M-20 6L-30 0L-51 8C-110 -8 -122 45 -82 49Q-39 52 -20 6ZM-48 22C-54 35 -80 40 -84 29S-66 13 -48 22Z"/>
+ </g>
+ <path d="M-92 -29Q-79 -58 -39 -29M-95 25Q-88 7 -63 11" fill="none" stroke="#ffded0" stroke-width="3.2"/>
+ <circle cx="-10" r="9" fill="url(#rust)" stroke-width="2"/><circle cx="-10" r="6" fill="url(#metal)" stroke-width="1.2"/>
+ <path d="M-13 2L-7 -2" stroke-width="2.2"/>
+</g>
+<!-- Long pick wire -->
+<g transform="translate(129 270) rotate(-24)" fill="none">
+ <path d="M-110 20Q-35 -9 -26 27C-19 63 -99 65 -96 9C-94 -33 -27 -46 -15 -3C1 58 -87 58 -83 6C-81 -29 -21 -43 -6 -9C18 45 -65 58 -69 9Q-71 -23 -18 -14L59 -11L83 -32L111 -33" stroke-width="11"/>
+ <path d="M-110 20Q-35 -9 -26 27C-19 63 -99 65 -96 9C-94 -33 -27 -46 -15 -3C1 58 -87 58 -83 6C-81 -29 -21 -43 -6 -9C18 45 -65 58 -69 9Q-71 -23 -18 -14L59 -11L83 -32L111 -33" stroke="url(#metal)" stroke-width="6.4"/>
+ <path d="M-109 18L-92 12M-87 10Q-72 5 -58 7M-92 -8Q-77 -40 -34 -28M-28 38Q-60 58 -80 25M-5 -16L-12 -21M6 -15L57 -13L82 -34L111 -35" stroke="#fff" stroke-width="1.7"/>
+ <path d="M-60 32L-66 54L-49 57L-44 34Z" fill="url(#rust)" stroke-width="2"/>
+ <path d="M-56 34L-60 53M-51 34L-55 54" stroke="#ffd396" stroke-width="2"/>
+</g>
+<!-- Sealed oil pouch -->
+<g transform="translate(385 271) rotate(-26)" stroke-width="2.8">
+ <path d="M-50 -68H50L46 2L51 68H-50L-46 -11Z" fill="url(#metal)" stroke-width="4"/>
+ <path d="M-47 -55H48M-48 54H48"/>
+ <path d="M-40 -48H41L38 -1L42 46H-41L-37 0Z" fill="url(#oil)"/>
+ <path d="M-35 34H36M-32 -39H35" stroke="#6edcec" stroke-width="2"/>
+ <path d="M-44 -61H44M-43 61H45" stroke="#47537a" stroke-dasharray="2 4" stroke-width="7" stroke-linecap="butt"/>
+ <path d="M0 -32Q-8 -20 -18 -6C-41 37 37 40 19 -4Q11 -18 0 -32Z" fill="url(#metal)" stroke-width="2.5"/>
+ <path d="M-10 0Q-14 10 -3 14" stroke="#fff" stroke-width="5" fill="none"/>
+ <path d="M-44 -51L-31 -35L-34 -10L-43 2M42 48L33 27L42 6" fill="#a5e5ff" opacity=".45" stroke="none"/>
+</g>
+</g>
+</svg>

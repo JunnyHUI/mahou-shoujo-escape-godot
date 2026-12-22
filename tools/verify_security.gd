@@ -58,15 +58,19 @@ func _counts():
 
 func _shutdown():
 	var unit = e.units[0]
+	var history = stage.get_node("Overlay/Location").event_log
 	unit.stock = 0
 	unit.reload_left = 8
 	unit.global_position = stage.player.global_position+Vector2(26,0)
 	unit.take_hit(999,false)
+	var notice = history.entries.back()
+	check(notice.compact() and notice.icon.get_width() == notice.icon.get_height() and "停机" in notice.words and "警戒" in notice.words, "shutdown reports exact alert and one sprite frame")
 	var count: int = stage.get_node("GroundItems").get_child_count()
 	check(unit.health==0 and unit.bonus_claimed and unit.repair_left==60,"security: down and bonus")
 	s.advance(59.9)
 	check(unit.health==0 and unit.boot_left==0,"security: no early wake")
 	s.advance(0.11)
+	check("重启" in history.entries.back().words and history.entries.back().icon == notice.icon, "nearby restart warning")
 	check(unit.health==0 and unit.boot_left==3 and unit.repair_count==0,"security: warning does not count as restart")
 	s.advance(2.99)
 	check(unit.health==0,"security: delay")

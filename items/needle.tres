@@ -1,0 +1,15 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1"]
+[ext_resource type="Texture2D" path="res://items/needle.svg" id="2"]
+
+[resource]
+script = ExtResource("1")
+display_name = "锐利的针"
+icon = ExtResource("2")
+inspection_note = "可固定在墙缝。对Ⅱ型拘束衣覆盖的任意部位使用，即可刺破整件衣服。"
+is_needle = true
+rarity = 3
+tier = 3
+reusable = true
+pixel_inspection = true

@@ -45,6 +45,8 @@ var pickup_list := ItemList.new()
 var pickup_swipe := ListSwipe.new()
 var listed_pickups: Array[Factory.Pickup] = []
 var _prompt_slot := -1
+var _prompt_stops := false
+signal prompt_resolved(target: Node2D)
 var prompt_target: Node2D:
 	get:
 		return prompt_target if is_instance_valid(prompt_target) and not prompt_target.is_queued_for_deletion() else null
@@ -52,12 +54,9 @@ var nudge_prompt := Prompt.new(true)
 var info_panel := PanelContainer.new()
 var info_title := Label.new()
 var _shown_info: Array = []
-var info_art:Variant
 var info_summary := Label.new()
 var height_badge := preload("res://factory/height_badge.gd").new()
 var fixture_marks := preload("res://factory/fixture_marks.gd").new()
-var info_picture := content_icon()
-var facility_preview := preload("res://factory/facility_preview.gd").new()
 var info_door_type := Label.new()
 var crevice_actions := VBoxContainer.new()
 
@@ -88,34 +87,31 @@ func _ready() -> void:
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lines.add_theme_constant_override("separation", 5)
 	info_title.add_theme_font_size_override("font_size", 18)
-	info_title.add_theme_color_override("font_color", Color("#adc4ee"))
+	info_title.add_theme_color_override("font_color", Color("#edf1f7"))
+	info_title.mouse_filter = Control.MOUSE_FILTER_STOP
+	info_title.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	info_title.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			info_title.accept_event()
+			_inspect_nearby()
+	)
 	var heading := HBoxContainer.new()
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	heading.add_theme_constant_override("separation", 8)
+	heading.add_theme_constant_override("separation", 10)
 	info_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info_door_type.add_theme_font_size_override("font_size", 15)
 	info_door_type.add_theme_color_override("font_color", Color("#bdc8df"))
 	heading.add_child(info_title)
 	heading.add_child(info_door_type)
+	heading.add_child(height_badge)
 	lines.add_child(heading)
 	var summary_row := HBoxContainer.new()
 	summary_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lines.add_child(summary_row)
-	info_picture.custom_minimum_size=Vector2(78,54)
-	summary_row.add_child(info_picture)
-	facility_preview.custom_minimum_size = Vector2(86,62)
-	facility_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	summary_row.add_child(facility_preview)
-	info_summary.custom_minimum_size.x=140
-	info_summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	info_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	info_summary.custom_minimum_size.x = 232
+	info_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_summary.add_theme_font_size_override("font_size",16)
-	var summary_column := VBoxContainer.new()
-	summary_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	summary_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	summary_row.add_child(summary_column)
-	summary_column.add_child(info_summary)
-	summary_column.add_child(height_badge)
+	lines.add_child(info_summary)
 	fixture_marks.mount(summary_row, lines)
 	crevice_actions.add_theme_constant_override("separation", 6)
 	lines.add_child(crevice_actions)
@@ -146,7 +142,6 @@ func _ready() -> void:
 	add_child(action_feed)
 	move_child(action_feed,$BodyInspector.get_index())
 	factory.hold_notice_changed.connect(event_log.attempt)
-	player.action_reported.connect(event_log.record)
 	player.action_reported.connect(action_feed.report)
 	player.posture_changed.connect(_report_posture)
 	player.spell_cast.connect(func(_spell: Actor.Spell, result: int, _method: int):
@@ -172,7 +167,7 @@ func _ready() -> void:
 		player.pleasure.decay_paused = trial.live and trial.shade.visible
 		if trial.shade.visible:
 			value_feedback.move_to(trial.portrait)
-			if trial.live: event_log.show_over_trial(trial.shade, 14.0)
+			if trial.live: event_log.show_over_trial(trial.shade, console.map_header.size.y + trial.Head + 8.0, console.dock)
 		else:
 			event_log.restore_from_trial(trial.shade)
 			value_feedback.move_to(self)
@@ -219,7 +214,7 @@ func _ready() -> void:
 	player.escape.manual_effort.connect(hero_voice.effort)
 	trial.effort_spent.connect(hero_voice.effort)
 	console.pause_button.pressed.connect(pause_menu.open_menu)
-	action_feed.configure(player, console.portrait, console.dock, [$BodyInspector.backdrop, trial.shade, detail_window, pause_menu])
+	action_feed.configure(player, console.portrait, console, [$BodyInspector.backdrop, trial.shade, detail_window, pause_menu])
 
 func gate_accepted() -> void:
 	if hero_voice.moment(&"gate_open"):
@@ -268,7 +263,7 @@ func _report_posture(pose: Actor.Posture) -> void:
 		return
 	match pose:
 		Actor.Posture.STANDING: player.action_reported.emit("你站了起来", &"stand")
-		Actor.Posture.CROUCHING: player.action_reported.emit("你蹲了下来", &"info")
+		Actor.Posture.CROUCHING: player.report_action("你蹲了下来", &"info", CommandFace.symbol_texture(&"crouch"), "蹲下")
 		Actor.Posture.SITTING:
 			var line := "你坐在了床上" if player.bed and player.bed.on_surface else "你坐了下来"
 			player.action_reported.emit("你坐在了圆凳上" if player.on_stool else line, &"sit")
@@ -449,10 +444,16 @@ func _pickup_wheel(event: InputEvent, control: Control) -> void:
 	if event is InputEventMouseButton and factory.cycle_pickup_wheel(event, prompt_target):
 		control.accept_event()
 
+func _is_stop_action(target: Node2D) -> bool:
+	if target is Factory.ManaSpring: return factory.channel == target
+	return target is Factory.Openable and target.is_gripped()
+
 # A tap on a row and its action can arrive before the next HUD frame.
 func _prompt_action_target() -> Node2D:
 	if not pickup_list.visible:
-		# A second tap can arrive before the same hook's prompt switches actions.
+		# Repeated taps must not trigger the inverse action before its label appears.
+		if _prompt_stops != _is_stop_action(prompt_target):
+			return null
 		if prompt_target is HookTrial.Hook and factory.interaction_slot(prompt_target) != _prompt_slot:
 			return null
 		return prompt_target
@@ -470,7 +471,8 @@ func _nudge_input(event: InputEvent) -> void:
 
 func _prompt_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
-		if not factory.try_interact(_prompt_action_target(), &"move_to_pointer"):
+		var target := _prompt_action_target()
+		if target and not factory.try_interact(target, &"move_to_pointer"):
 			ui_sounds.result(false)
 		door_prompt.accept_event()
 
@@ -479,10 +481,7 @@ func detail_texture(tile: Variant) -> Texture2D:
 	if tile < 0:
 		return null
 	if tile in [Factory.Detail.DRONE, Factory.Detail.BOX]:
-		var image := AtlasTexture.new()
-		image.atlas = Factory.Patrol.DroneArt if tile == Factory.Detail.DRONE else Factory.Patrol.BoxArt
-		image.region = Rect2(0, 0, image.atlas.get_height(), image.atlas.get_height())
-		return image
+		return Factory.Patrol.portrait(Factory.Patrol.Kind.DRONE if tile == Factory.Detail.DRONE else Factory.Patrol.Kind.BOX)
 	if tile == Factory.Detail.RACK:
 		return preload("res://factory/art/rack.webp")
 	if tile == Factory.Detail.CRATE:
@@ -531,7 +530,8 @@ func _prompt_bounds(avoid_contents := false) -> Rect2:
 	if avoid_contents:
 		var contents: Control = factory.get("contents_panel")
 		if contents and contents.visible: width = contents.position.x
-	return Rect2(0, top, width, console.dock.position.y - top).grow(-10)
+	var bottom := console.field_corner().y if avoid_contents else console.dock.position.y
+	return Rect2(0, top, width, bottom - top).grow(-10)
 
 func _place_prompts(anchor: Vector2, above: bool, actor_screen: Vector2, upper_gap := 23.0) -> void:
 	var extra := nudge_prompt.size.y + 4.0 if nudge_prompt.visible else 0.0
@@ -566,6 +566,7 @@ func _process(_delta: float) -> void:
 		return
 	prompt_target = factory.interaction_target()
 	var target := prompt_target
+	prompt_resolved.emit(target)
 	_sync_pickup_list(target)
 	var in_detail: bool = target is Factory.WallCrevice and not pickup_list.visible
 	if in_detail != crevice_actions.visible:
@@ -607,23 +608,22 @@ func _present_fixture(info: Array) -> void:
 	var compact := fixture_marks.present(info)
 	info_title.text = info.back().title if compact else info[0]
 	height_badge.present([] if compact else info)
-	info_summary.get_parent().visible = not compact
 	info_summary.text = info[1]
-	if not is_same(info_art,info[2]):
-		info_art = info[2]
-		info_picture.texture = detail_texture(info_art)
-	info_picture.visible = not facility_preview.present(info) and info_picture.texture != null
+	# Keep install instructions beside the action. Other descriptions live in the inspection window.
+	info_summary.visible = crevice_actions.visible
+	info_title.tooltip_text = info[1]
+	fixture_marks.get_parent().visible = compact
 	info_door_type.text = info[3] if info.size() > 3 else ""
 	info_door_type.visible = not compact and not info_door_type.text.is_empty()
 	nearby_lens.accessibility_name = "查看" + info_title.text
 
 func _spring_prompt(source: Factory.ManaSpring) -> void:
-	var absorbing := factory.channel == source
+	var absorbing := _prompt_stops
 	var full := not absorbing and player.mana_room <= 0.000001
-	var action := "魔力已满" if full else ("停止吸收" if absorbing else "吸收魔力")
+	var action := "已满" if full else ("停止" if absorbing else "吸收")
 	var capacity: float = source.CAPACITIES[source.grade]
-	var amount := "漩涡 %d / %d" % [ceili(source.remaining), int(capacity)]
-	door_prompt.present(input_device,action,false,not full,source.Wisp,amount,Prompt.Water,112)
+	var amount := "%d / %d" % [ceili(source.remaining), int(capacity)]
+	door_prompt.present(input_device,action,false,not full,source.Wisp,amount,Prompt.Water,80)
 	door_prompt.progress = source.remaining / capacity
 	door_prompt.tooltip_text = source.title()
 
@@ -639,20 +639,16 @@ func _alternate_prompt(target: Node2D, slot: int, locked: bool) -> void:
 	elif locked and target.allows_magic and not factory.hold_target:
 		var spell := player.unlock_spell()
 		var readout: SpellReadout = $MagicHUD.spell_readout(spell)
-		if readout.method != Actor.Spell.Method.NONE:
-			var left := player.cooldown_left(spell)
-			var icon := CommandFace.symbol_texture(&"hands" if readout.method == Actor.Spell.Method.HANDS else &"mouth")
-			var detail := "冷却 " + SpellReadout.time_text(left) if left > 0 else readout.summary_text
-			nudge_prompt.present(input_device,spell.resource_name,false,left <= 0,icon,detail,Prompt.Style.Highlight)
-			nudge_prompt.tooltip_text = readout.parts_hint(spell)
-			nudge_prompt.show()
-			return
+		nudge_prompt.present_unlock(input_device,spell,readout,player.mana,player.cooldown_left(spell))
+		nudge_prompt.show()
+		return
 	nudge_prompt.hide()
 
 func _update_prompt(target: Node2D, in_detail: bool) -> void:
 	if target:
 		var slot := factory.interaction_slot(target)
 		_prompt_slot = slot
+		_prompt_stops = _is_stop_action(target)
 		var locked_fixture := target is Factory.Openable and bool(target.has_lock)
 		var cabinet := (target if target is SearchFixture else target.get_parent()) as SearchFixture
 		var lock_only := locked_fixture and slot < 0
@@ -666,20 +662,19 @@ func _update_prompt(target: Node2D, in_detail: bool) -> void:
 			if lock_only:
 				door_prompt.present(input_device,action,false,false,Prompt.Style.LockIcon)
 			else:
-				var gripped: bool = target is Factory.Openable and target.is_gripped()
 				var icon: Texture2D = Prompt.Style.stack_face(target.item).icon if pickup_list.visible and target is Factory.Pickup and target.item else null
 				if target is SearchFixture:
 					var item := factory._interaction_item(target, slot)
 					if item: icon = item.icon
 				var inspectable: bool = target is Factory.GroundPickup and not target.concealed()
 				var detail := ""
-				var tint := Prompt.Style.Mint
+				var pocket := false
 				var stack := player.inventory.stack_slot(target.item) if inspectable and slot >= 0 else -1
 				if stack >= 0 and not target.relocates(player, slot):
-					var pocket := stack >= Actor.Inventory.Slot.size()
+					pocket = stack >= Actor.Inventory.Slot.size()
 					detail = Prompt.Style.merge_hint(player.inventory.drag_item(stack), target.item, Actor.POCKET_COST if pocket else 0)
-					if pocket: tint = Prompt.Style.Highlight
-				door_prompt.present(input_device,action,not gripped and factory.needs_hold(target, slot),true,icon,detail,tint,0.0,inspectable)
+				var tint := Prompt.Style.Highlight if pocket else Prompt.Style.Mint
+				door_prompt.present(input_device,action,not _prompt_stops and factory.needs_hold(target, slot),true,icon,detail,tint,0.0,inspectable,pocket)
 		_alternate_prompt(target,slot,locked_fixture)
 		var holding := target == factory.hold_target
 		var secondary := holding and factory._nudging and nudge_prompt.visible

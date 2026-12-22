@@ -42,6 +42,12 @@ func _cost(source: Variant) -> int:
 	return maxi(1, ceili(actor.global_position.distance_to(source.interaction_point()) / UNITS_PER_MANA))
 
 func _tool_error(item: Actor.Item, point: StringName) -> String:
+	if actor.body.suit_hand(point):
+		var suit := actor.body.binding_at(Actor.Body.Binding.SUIT_FRONT)
+		if item.can_use_on(suit,point): return ""
+		return "需要切割道具" if suit.leaking else "先用锐利的针刺破手部"
+	if item.is_needle or (actor.body.sealed_suit and point == Actor.Body.Binding.SUIT_FRONT):
+		return "请选择手部" if actor.body.sealed_suit else "仅可刺破Ⅱ型拘束衣"
 	var binding := actor.body.binding_at(point)
 	if not binding: return "该部位没有装备"
 	if actor.body.covered_by_suit(point): return "先脱下拘束衣"
@@ -63,7 +69,7 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 	if destination is StringName:
 		reason = _tool_error(item, destination)
 		match item.use_method:
-			Actor.Body.Binding.Method.CUT: label = "切割"
+			Actor.Body.Binding.Method.CUT: label = "刺破" if item.is_needle else "切割"
 			Actor.Body.Binding.Method.OIL: label = "润滑"
 			_: label = "开锁"
 	elif destination is WallCrevice:
@@ -93,7 +99,7 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 	else:
 		return {}
 	if reason.is_empty() and actor.mana < cost + extra: reason = "魔力不足"
-	return {"reason":reason, "cost":cost, "label":"%s · %d 魔力" % [label, cost + extra]}
+	return {"reason":reason, "cost":cost, "total":cost + extra, "label":"%s · %d 魔力" % [label, cost + extra]}
 
 func use(source: Variant, item: Actor.Item, destination: Variant) -> bool:
 	var action := offer(source, item, destination)
@@ -121,7 +127,9 @@ func use(source: Variant, item: Actor.Item, destination: Variant) -> bool:
 		stage.spell_fx.transfer(source.interaction_point(), actor.global_position)
 		_remove(source, item)
 	if not source is Fixture:
-		actor.action_reported.emit("控物 · " + item.inventory_label(), &"info")
+		var action_name := "安装" if destination is WallCrevice else ("换位" if source is int else "取回")
+		var brief := action_name + " " + item.inventory_label()
+		actor.report_action("控物 · %s · 消耗 %d 魔力" % [brief, action.total], &"info", item, brief)
 	actor.start_control_cooldown()
 	actor.mana -= action.cost
 	actor.voluntary_action.emit()

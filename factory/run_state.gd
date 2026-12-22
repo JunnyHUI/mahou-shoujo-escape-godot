@@ -14,6 +14,7 @@ const Track := preload("res://cabinet_track.gd")
 const Pickup := preload("res://factory/item_pickup.gd")
 const Openable := preload("res://factory/openable.gd")
 const ReaderDoor := preload("res://factory/access_door.gd")
+const CapsuleFlight := preload("res://factory/capsule_flight.gd")
 const Bolt := preload("res://factory/magic_bolt.gd")
 const FLIGHT := ["wave","windup","global_position","direction","charge","damage","_remaining","_trail"]
 const Survey := preload("res://factory/save_survey.gd")
@@ -35,8 +36,8 @@ const WEAR := ["navy","dildo_gag","has_lock","max_durability","durability","slip
 const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
 	"spotted_for","memory_left","last_seen","sound_origin","_look_time","_blocked_time","attack_wait","_box_remote",
 	"down_left","down_duration","_tilt","_distance","flight_height"]
-const SHIFT := ["_cards_issued","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
-	"_last_count","_last_locks","_recovering","_resumed_while_exhausted"]
+const SHIFT := ["_cards_issued","_dispatch_origin","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
+	"_last_count","_last_locks","_recovering"]
 
 static func _take(obj, names: Array) -> Dictionary:
 	var result := {}
@@ -109,6 +110,7 @@ static func capture(stage) -> Dictionary:
 			data.action.sheet = true
 		if p.escape._tool:
 			data.action.tool = book.ids[p.escape._tool]
+			if p.escape.suit_hand_site: data.action.suit_hand_site = p.escape.suit_hand_site
 	if p.inventory.handle_slot >= 0:
 		data.grip = {"door":stage.openables.find(stage._gripped_fixture()),"slot":p.inventory.handle_slot,
 			"offset":p._contact_offset,"aim":p._grip_aim_rotation,"drag":p._drag_goal.is_valid()}
@@ -264,6 +266,7 @@ static func restore(stage) -> void:
 			if hook.attach(stage.player, latch.get("slot", &"armbinder"), true):
 				hook.initial_height = latch.height
 				hook.pull_origin = latch.origin
+				hook.bead_start = latch.get("bead_start",hook.bead_start)
 	_restore_shift(stage,data.shift,book)
 	_restore_actions(stage,data,book)
 	# The camera is a player child. Keep its local offset for the side panel and dock.
@@ -285,7 +288,8 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	var sheet = stage.get_node("Overlay/Location/BodyInspector")
 	if data.has("action"):
 		var action: Dictionary = data.action
-		sheet._select(action.slot)
+		p.escape.suit_hand_site = action.get("suit_hand_site",&"")
+		sheet._select(action.get("suit_hand_site",action.slot))
 		_put(p.escape,FIELD_ACTION,action)
 		p.escape.target = p.body.binding_at(action.slot)
 		p.escape._tool = book.pool[action.get("tool",0)]
@@ -341,6 +345,7 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	# Never synthesize a held key when loading from the title screen.
 	if data.has("hold"):
 		_restore_hold(stage,book,data.hold)
+	p.bells.restore(actor.get("bell_hand", -1))
 	if data.has("trial"):
 		_restore_trial(stage,sheet,data.trial)
 	if data.has("pick"):
@@ -365,6 +370,7 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 		p._cast_target = stage.get_node("PatrolEncounter").enemies[cast.target]
 	elif p._cast_slot != &"":
 		p._cast_target = p.body.binding_at(p._cast_slot)
+	stage.spell_fx.sync_cast()
 
 # Reconnect scoring before the board listens. Restoring never starts or settles a new attempt.
 static func _restore_trial(stage, sheet, saved: Dictionary) -> void:
@@ -426,6 +432,7 @@ static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 	if item.upper_rope and not section.has("upper_rope"):
 		var rope := item.upper_rope
 		section.upper_rope = Vector3i(rope.front,rope.back,rope.grade)
+	if item.leaking: row.leaking = true
 	if item.zipper_open: row.zipper_open = true
 	if item.kind == Binding.Kind.LATEX_SUIT: row.suit_locks = item.suit_locks
 	if item.kind == Binding.Kind.VIBRATION_EGG: row.egg_site = item.egg_site
@@ -456,6 +463,11 @@ static func _upper_rope(section: Dictionary) -> Upper:
 static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
 	var item := Binding.new(row.kind,row.level,row.advanced)
 	if item.kind == Binding.Kind.UPPER_ROPE: item.upper_rope = rope
+	if item.kind == Binding.Kind.LATEX_SUIT_II:
+		if row.get("leaking",false):
+			item.puncture()
+			item.durability = row.durability
+		return item
 	if item.kind == Binding.Kind.LATEX_SUIT:
 		# Old saves had one garment-wide lock and mutable wear.
 		item.suit_locks = row.get("suit_locks", 3 if row.has_lock else 0)
@@ -479,9 +491,10 @@ static func _actor(p) -> Dictionary:
 		"balance":_take(p.balance,BALANCE),
 		"cooldowns":_take(p.techniques,TECHNIQUES),"step":_take(p.step,STEP),"motion":_take(p,MOTION),
 		"rng":[p.spell_rng.state,p.pleasure.rng.state,p.balance.rng.state]}
+	if p.bells.hand >= 0: data.bell_hand = p.bells.hand
 	data.wear = _bindings(p.body._worn,data,p.body.active_gear)
 	if p.zipper_hook:
-		data.zipper = {"slot":p.zipper_hook._slot, "index":p.hook_sources.find(p.zipper_hook), "height":p.zipper_hook.initial_height, "origin":p.zipper_hook.pull_origin}
+		data.zipper = {"slot":p.zipper_hook._slot, "index":p.hook_sources.find(p.zipper_hook), "height":p.zipper_hook.initial_height, "origin":p.zipper_hook.pull_origin,"bead_start":p.zipper_hook.bead_start}
 	for point in Binding.HOOK_ASSISTS:
 		var strap = p.body.binding_at(point)
 		if strap and strap.hook_assisted:
@@ -498,7 +511,17 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	body.active_gear.clear()
 	body._timed_gear.clear()
 	var rope := _upper_rope(data)
-	for slot in data.wear:
+	var sites: Array = data.wear.keys()
+	if sites.has(Binding.PLUG_CORE):
+		sites.erase(Binding.PLUG_CORE)
+		sites.append(Binding.PLUG_CORE)
+	if sites.has(Binding.MUZZLE):
+		sites.erase(Binding.MUZZLE)
+		sites.append(Binding.MUZZLE)
+	if sites.has(Binding.WAND):
+		sites.erase(Binding.WAND)
+		sites.append(Binding.WAND)
+	for slot in sites:
 		var row: Dictionary = data.wear[slot]
 		var item := _binding(row,rope)
 		body._install_binding(slot,item)
@@ -655,7 +678,7 @@ static func _shift(stage,book: Items) -> Dictionary:
 	var units := targets.filter(func(unit): return unit.kind != unit.Kind.TURRET)
 	var data := {"alert":e.alert.value,"timers":_take(e,SHIFT),"rng":e.rng.state,
 		"visitor":units.find(e._visitor),
-		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[]}
+		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[]}
 	for mount in e.turrets:
 		data.turrets.append(_take(mount, mount.SAVE_FIELDS))
 	data.security = _take(e.security,e.security.SAVE_FIELDS)
@@ -680,6 +703,8 @@ static func _shift(stage,book: Items) -> Dictionary:
 			var shot := _take(node,FLIGHT)
 			shot.target = targets.find(node.target) if is_instance_valid(node.target) else -1
 			data.bolts.append(shot)
+		elif node is CapsuleFlight and not node.landed and not node.is_queued_for_deletion():
+			data.capsules.append({"start":node.global_position - node.travel,"at":node.global_position,"progress":node.progress})
 	if e._carrier:
 		var escort := {"carrier":units.find(e._carrier),"phase":e._stage,"trail":e._trail,
 			"fitting":e._fitting_slots,"passages":[],"route":[]}
@@ -780,6 +805,8 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 				waypoint.door = stage.openables[step.door]
 			e._route.append(waypoint)
 		e.queue_redraw()
+	for shot in data.get("capsules",[]):
+		stage._launch_capsule(shot.start, shot.at, shot.progress)
 	for shot in data.get("bolts",[]):
 		var bolt := Bolt.new()
 		stage.add_child(bolt)

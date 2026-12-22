@@ -93,6 +93,113 @@ func crossing(pair: Array, center: Vector2) -> void:
 	lead.position -= Vector2(4000,4000)
 	p.advance_condition(30.0)
 
+func delayed_backup(e) -> void:
+	var report: Vector2 = p.global_position
+	for unit in e.units:
+		if unit.kind==unit.Kind.BOX:
+			unit.down_left = 1.
+	e.call_box()
+	check(e._summon_left>0. and not e._dispatch,"all boxes down defers backup")
+	p.global_position += Vector2.RIGHT*8
+	var snap = current_scene.RunState.capture(current_scene)
+	var timers: Dictionary = snap.shift.timers
+	check(timers.get("_dispatch_origin")==report,"save the call site")
+	timers.erase("_dispatch_origin")
+	check(Slots._can_restore(snap),"legacy save without a report")
+	timers._dispatch_origin = Vector2.INF
+	check(not Slots._can_restore(snap),"reject non-finite report")
+	timers._dispatch_origin = report
+	await reload_run(snap)
+	e = current_scene.get_node("PatrolEncounter")
+	e.set_physics_process(false)
+	for unit in e.units: unit.down_left = 0.
+	e._advance_dispatch(5.)
+	var backup = e._dispatch
+	e._advance_dispatch(.01)
+	check(backup and not e._dispatch and backup.mode==backup.Mode.INVESTIGATE and backup.sound_origin==report,"delayed backup checks saved location, never follows a mobile target")
+
+func voluntary_exhaustion(e, center: Vector2) -> void:
+	p.global_position = center
+	for kind in [e.Patrol.Kind.DRONE,e.Patrol.Kind.BOX]:
+		var unit = e.units.filter(func(u): return u.kind==kind).front()
+		unit.global_position = center - Vector2.RIGHT*50
+		unit.rotation = 0.
+		unit.disengage()
+		p.stamina = p.stamina_limit
+		unit._update_behavior(.3)
+		check(is_equal_approx(unit.spotted_for,.3),"visible before voluntary expenditure")
+		p.spend_stamina(p.stamina_limit*2.)
+		check(p.exhausted and not e._recovering and e._pending_defeat.is_empty(),"no defeat before being spotted")
+		unit._update_behavior(.49)
+		check(is_equal_approx(unit.spotted_for,.79) and unit.mode!=unit.Mode.CHASE,"exhaustion preserves partial sighting")
+		unit._update_behavior(.01)
+		check(unit.mode==unit.Mode.CHASE and not p.being_escorted,"normal chase at 0.8 seconds")
+		unit.disengage()
+		p.recover_stamina(.1)
+		unit.rotation = PI
+		unit._update_behavior(.1)
+		check(unit.spotted_for==0.,"exhausted target behind patrol stays unseen")
+		unit.rotation = 0.
+		unit._update_behavior(.8)
+		check(p.exhausted and unit.mode==unit.Mode.CHASE,"new sighting during passive recovery")
+		unit.disengage()
+		unit.position -= Vector2(4000,4000)
+	p.stamina = p.stamina_limit
+
+func dispatch_after_hit(e, center: Vector2) -> void:
+	e.set_physics_process(false)
+	e.decoy_left = 0.0
+	var drone = e.units.filter(func(u): return u.kind==u.Kind.DRONE).front()
+	var box = e.units.filter(func(u): return u.kind==u.Kind.BOX).front()
+	p.global_position = center
+	drone.global_position = center + Vector2.RIGHT*23
+	box.global_position = center - Vector2.RIGHT*62
+	drone.begin_chase(false)
+	p.stamina = 5
+	e.damage_player(drone.DRONE_HIT_DAMAGE)
+	check(not e.can_engage(),"pending combat defeat still blocks engagement")
+	e._physics_process(0.0)
+	check(not e.can_engage(),"defeat recovery still blocks engagement")
+	check(e._dispatch==box and p.exhausted and e._recovering,"drone defeat calls nearby box")
+	p.stamina = p.stamina_limit*.5
+	e._advance_dispatch(.01)
+	check(e._dispatch==box and p.exhausted,"exact half still exhausted")
+	p.recover_stamina(.1)
+	p.voluntary_action.emit()
+	p.global_position += Vector2.RIGHT*10
+	e._advance_dispatch(.01)
+	check(not p.exhausted and not e._dispatch and not e._carrier and box.mode==box.Mode.INVESTIGATE and box.sound_origin==center,"recovered target leaves only original report")
+	box.global_position = p.global_position + Vector2.RIGHT*5
+	e._advance_dispatch(.01)
+	check(not p.being_escorted,"no automatic pickup after movement")
+	if p.being_escorted: return
+	box.disengage()
+	drone.begin_chase(false)
+	box.global_position = center - Vector2.RIGHT*62
+	e.damage_player(p.stamina+1.)
+	e._physics_process(0.)
+	p.mana = 100
+	check(p.cast_spell(Cloak)==Spell.Result.STARTED,"cast while awaiting collection")
+	p._advance_cast(10)
+	check(p.invisible_left>0. and not e._dispatch,"cloak clears the order immediately")
+	box.global_position = p.global_position + Vector2.RIGHT*5
+	e._advance_dispatch(.01)
+	check(not e._dispatch and not e._carrier and not p.being_escorted,"cloak releases dispatch")
+	p.advance_condition(15.)
+	e._advance_dispatch(.01)
+	check(not p.being_escorted,"expiry never revives the order")
+	if p.being_escorted: return
+	p.stamina = p.stamina_limit
+	p.voluntary_action.emit()
+	drone.begin_chase(false)
+	e.damage_player(p.stamina+1.)
+	e._physics_process(0.)
+	e._advance_escort(0.)
+	check(e.is_towing() and p.being_escorted,"fresh visible defeat still leads to pickup")
+	p.recover_stamina(60.)
+	e._physics_process(.01)
+	check(e.is_towing(),"recovery after pickup keeps active tow")
+
 func run() -> void:
 	var stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 	p = stage.get_node("Player")
@@ -119,6 +226,8 @@ func run() -> void:
 	p.body.equip_binding(&"mouth", p.body.Binding.Kind.BALL_GAG, true)
 	check(p.cast_spell(Cloak) == Spell.Result.NO_METHOD and p.mana == 80, "hands alone insufficient")
 	check(hud.spell_readout(Cloak).mouth.blocked and not hud.spell_readout(Cloak).hands.blocked, "only mouth unavailable")
+	var badge = hud.spell_readout(Cloak)
+	check(badge.require_both and badge.mouth.required and badge.hands.required and badge.parts_box.has_area(), "cloak requires both icons")
 	p.body.take_off(&"mouth")
 	var encounter = current_scene.get_node("PatrolEncounter")
 	encounter._place_decoy()
@@ -149,7 +258,8 @@ func run() -> void:
 	check(not fx.is_processing() and fx.flashes.is_empty(), "cooldown has no active effect")
 	blocked("cooldown")
 	check(p.invisible_left == 0 and p.invisible_cooldown == 30 and p.modulate.a == 1, "cooldown starts upon becoming visible")
-	check(hud.spell_readout(Cloak).clock.text == "冷却 30s", "cooldown shown")
+	var timer = hud.spell_readout(Cloak)
+	check(timer.last_clock.y == timer.Phase.COOLDOWN and timer.clock.visible and timer.clock.text == "30s", "cooldown shown")
 	p.advance_condition(11)
 	var cooldown = current_scene.RunState.capture(current_scene)
 	await reload_run(cooldown)
@@ -179,6 +289,7 @@ func run() -> void:
 	for frame in 1800:
 		p.advance_condition(1.0 / 60)
 	check(p.invisible_cooldown == 0, "60 Hz ready")
+	await delayed_backup(current_scene.get_node("PatrolEncounter"))
 	encounter = current_scene.get_node("PatrolEncounter")
 	encounter._scheduled_patrols = false
 	encounter.decoy_left = 0.0
@@ -191,6 +302,8 @@ func run() -> void:
 	await crossing([encounter.units[0],encounter.units[1]],center)
 	await crossing([encounter.units[1],encounter.units[2]],center)
 	await crossing([encounter.units[0],encounter.units[1],encounter.units[3]],center)
+	voluntary_exhaustion(encounter,center)
+	dispatch_after_hit(encounter,center)
 	unload_current_scene()
 	await create_timer(0.4).timeout
 	print("INVISIBILITY ", checks, " checks ", errors, " errors")
