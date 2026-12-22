@@ -138,6 +138,13 @@ for(const [name,[base,tw,th]] of Object.entries(floors)){
     }
     if(wood){
       for(let n=0;n<2;n++)dot(x+3,y+3+n*6,dark)
+      if((y/th)%3===1){
+        rect(x+33,y+1,1,th-1,dark);rect(x+34,y+1,1,th-1,shade(c,12))
+      }
+      if((x/tw+y/th)%4===0){
+        path(shade(c,-10),1,x+42,y+5,x+51,y+5,x+56,y+7,x+61,y+7,x+67,y+5)
+        rect(x+56,y+5,5,1,shade(c,-14));rect(x+55,y+8,6,1,shade(c,9))
+      }
     } else if(metal) {
       for(let u of [x+3,x+tw-4])for(let v of [y+3,y+th-4]){
         rect(u,v,2,3,shade(c,17));rect(u,v,2,2,dark)
@@ -152,6 +159,13 @@ for(const [name,[base,tw,th]] of Object.entries(floors)){
       if(name==='hallway'){
         rect(x+1,y+th-4,tw-1,2,shade(c,-5))
         rect(x+8,y+th-5,tw-16,1,shade(c,14))
+        if((x/tw*7+y/th*5)%11===0){
+          rect(x+8,y+th-14,24,7,shade(c,-16))
+          for(let t=0;t<7;t++){
+            rect(x+10+t*3,y+th-13,2,5,shade(c,-3))
+            rect(x+10+t*3,y+th-13,2,1,shade(c,12))
+          }
+        }
       }
     }else if(!rand(5)){
       const a=x+4+rand(tw-13)
@@ -218,8 +232,9 @@ png('hatch')
 
 // Storage has a dark sill and a bright latch. Moving handles are separate sprites.
 function chest(x,y,w,h,c) {
-  plate(x,y+2,w,h-2,shadow,3)
-  plate(x,y,w,h-5,c,3)
+  plate(x,y,w,h,c,3)
+  rect(x+3,y+h-6,w-6,3,mix(c,ink,.28))
+  rect(x+4,y+h-7,w-8,1,shade(c,21))
   rect(x+3,y+3,w-6,1,shade(c,58))
   rect(x+4,y+h-11,w-8,2,mix(c,ink,.38))
   for(let a of [x+3,x+w-8]){
@@ -243,6 +258,8 @@ pipe(16,5,12,5,iron)
 rect(16,10,12,6,0x843830)
 for(let i=0;i<3;i++)line(17+i*4,14,19+i*4,11,lemon,2)
 rect(10,3,1,7,0xe97c41);rect(33,3,1,7,rust)
+rect(14,4,2,5,steel);rect(28,4,2,5,steel)
+for(let x of [10,29]){rect(x,17,5,2,0x793437);rect(x,17,4,1,0xe98653)}
 png('toolbox')
 start(108,40)
 chest(0,0,W,H,0x416488)
@@ -250,6 +267,10 @@ for(let x of [10,59]){
   plate(x,6,39,22,0x395472)
   louver(x+4,9,31,10,iron)
   rect(x+4,22,18,2,steel)
+}
+for(let x of [11,61]){
+  rect(x,27,33,1,0x496380)
+  for(let i=0;i<3;i++)rect(x+i*4,30,3,2,0x7190a0)
 }
 tag(83,21);light(51,8,6,sea)
 png('locker-low')
@@ -266,6 +287,8 @@ for(let x=10;x<56;x+=8) {
 for(let a of [1,-1]){
   line(11,a>0?5:28,50,a>0?28:5,ink,5)
   line(11,a>0?5:28,50,a>0?28:5,0xbd7544,3)
+  line(11,a>0?5:28,50,a>0?28:5,0xe49b64)
+  bolt(13,a>0?7:28);bolt(50,a>0?28:7)
 }
 tag(42,6)
 png('crate')
@@ -331,13 +354,24 @@ function wood(x,y,w,h,c){
   }
 }
 function bench(w,h,c=0xa96440) {
-  plate(2,7,w-4,h-7,iron,3)
-  for(let x=6;x<w-12;x+=20)plate(x,h-12,17,10,shadow)
-  wood(0,0,w,h-6,c)
+  wood(0,0,w,h,c)
   for(let x of [1,w-7]){
-    rect(x,2,6,h-10,iron)
-    bolt(x+2,4)
-    bolt(x+2,h-12)
+    pipe(x,1,h-2,6,iron,true)
+    for(let y of [2,h-9]){
+      plate(x-1,y,8,8,iron,1);bolt(x+3,y+3)
+    }
+  }
+  for(let i=11;i<w-9;i+=6)rect(i,h-6,1,i%12===5?3:2,0xe4a761)
+  rect(9,h-3,w-18,1,0x713a34)
+}
+function mat(x,y,w,h) {
+  rect(x-1,y-1,w+2,h+3,deep)
+  rect(x,y,w,h,0x204150)
+  for(let u=1;u<w;u+=6)rect(x+u,y,1,h,0x2b5662)
+  for(let v=2;v<h;v+=6)rect(x,y+v,w,1,0x2a5660)
+  for(let u=2;u<w-1;u+=4)rect(x+u,y+1,1,u%8===2?2:1,0x77b3a0)
+  for(let n of [1,w-2]){
+    dot(x+n,y+1,silver);dot(x+n,y+h-2,silver)
   }
 }
 function paper(x,y,w=14,h=17) {
@@ -347,15 +381,50 @@ function paper(x,y,w=14,h=17) {
   rect(x+2,y+2,w-7,2,rust)
   for(let i=6;i<h-2;i+=3) rect(x+2,y+i,w-4-rand(3),1,0xa77359)
 }
-function spool(x,y,r){
-  disc(x,y+4,r,ink);disc(x,y+2,r,0x5f3741)
-  disc(x,y,r,ink);disc(x,y,r-1,0xb47047)
-  for(let i=r-3;i>4;i-=3){
-    disc(x,y,i,0x8e4835);disc(x,y,i-1,0xe59d57)
-    rect(x-3,y-i,6,1,lemon)
+// Work at pixel centres so a 24 px seat has its pivot exactly between pixels.
+// The collision body uses the same radius. Only the board and its rim are visible.
+function seat() {
+  const r=W/2
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const u=x+.5-r,v=y+.5-r, d=Math.hypot(u,v)
+    if(d>r-.12)continue
+    const shine=u*.72+v, bevel=shine< -3
+    let c=ink
+    if(d<r-1)c=bevel?0x8596a4:0x3a4159
+    if(d<r-2)c=bevel?0xffcd79:0x884337
+    if(d<r-3){
+      const grain=[0xe4a15a,0xf2b465,0xe8a35a,0xe3a05c,0xd68a49,0x924634,0xf4b968]
+      c=shade(grain[(y+3)%7], -Math.round(shine/4)*5)
+      if(d>r-4 && shine>2)c=mix(c,rust,.28)
+    }
+    dot(x,y,c)
   }
-  disc(x,y,Math.round(r*.36),iron);disc(x,y,Math.round(r*.26),ink)
-  for(let i of [-1,1])for(let j of [-1,1])bolt(x+i*r*.59,y+j*r*.59,gold)
+  rect(8,6,5,1,0xffcf83);rect(12,8,4,1,0xd38a4a)
+  rect(5,13,4,1,0xffc675);rect(9,14,6,1,0xf8b962);rect(12,17,4,1,0xf5ac62)
+  for(let x of [6,16])for(let y of [6,16]){
+    rect(x,y,2,2,0x633d39);dot(x,y,0xffe2af);dot(x+1,y,0xac7550)
+  }
+}
+function spool(x,y,r){
+  const large=r>15
+  for(let v=-r;v<=r;v++)for(let u=-r;u<=r;u++){
+    const d=Math.hypot(u,v)
+    if(d>r+.2)continue
+    const a=Math.atan2(v,u),sh=Math.cos(a+2.28)
+    let c=ink
+    if(d<r-.9)c=shade(iron,Math.round(sh*3)*15)
+    if(d<r-2)c=deep
+    if(d<=r-3){
+      const coil=Math.floor(d+.5*a/Math.PI+1)%3
+      c=shade([0x8e4231,0xc76835,0xf5964a][coil],Math.round(Math.cos(3*a+.9)*3)*10)
+    }
+    if(d<r*.42)c=ink
+    else if(large&&d<r-1 && Math.abs(Math.cos(2*a))*d<2.9)c=shade(iron,Math.round(sh*2)*10)
+    if(d<r*.34)c=shade(steel,Math.round(sh*3)*13)
+    if(d<r*.25)c=ink
+    dot(x+u,y+v,c)
+  }
+  if(large)for(let i of [-1,1])for(let j of [-1,1])bolt(x+i*11,y+j*11,0x90969a)
 }
 function flasks(x,y,c=teal) {
   plate(x,y,10,14,c)
@@ -364,14 +433,16 @@ function flasks(x,y,c=teal) {
   rect(x+2,y+2,1,5,silver)
 }
 function lamp(x,y){
-  disc(x,y+1,6,ink,4);disc(x,y,5,copper,3)
-  pipe(x-2,y-16,16,5,iron,true)
-  line(x,y-13,x+8,y-20,ink,3);line(x,y-13,x+8,y-20,steel)
-  disc(x+10,y-14,6,lemon,4)
-  disc(x+10,y-14,4,white,3)
-  disc(x+10,y-17,8,ink,5)
-  disc(x+10,y-18,7,teal,4);rect(x+7,y-21,6,2,sea)
-  rect(x+1,y-16,18,3,0x123749)
+  disc(x,y,6,ink);disc(x,y,5,iron);disc(x,y,3,copper)
+  path(ink,4,x-1,y-2,x-2,y-14,x+10,y-19)
+  path(steel,2,x-1,y-1,x-1,y-13,x+10,y-18)
+  bolt(x-1,y-12,gold)
+  const a=x+11,b=y-15
+  disc(a,b+3,7,ink,5)
+  disc(a,b+2,6,lemon,5);disc(a,b+3,4,white,4)
+  disc(a,b-1,8,ink,5);disc(a,b-2,7,0x14626e,4)
+  disc(a-2,b-3,4,0x279697,2);rect(a-4,b-4,4,1,mint)
+  rect(a-7,b+1,15,1,teal)
 }
 function terminal(x,y,w,h,c=mint) {
   plate(x,y,w,h,iron)
@@ -390,42 +461,45 @@ function terminal(x,y,w,h,c=mint) {
   rect(x+w-8,y+h-4,2,1,gold)
 }
 function motor(cx,cy,r,c=sea) {
-  disc(cx,cy+3,r+3,ink)
-  disc(cx,cy+1,r+2,iron)
-  disc(cx,cy,r+1,silver)
+  // Concentric housings and windings viewed from above.
+  disc(cx,cy,r+3,ink)
+  disc(cx,cy,r+2,steel)
+  disc(cx,cy,r+1,iron)
   disc(cx,cy,r,deep)
   for(let i=0;i<12;i++){
-    let a=i*Math.PI/6,b=a+.4,d=Math.round(r*.80)
-    line(cx+d*Math.sin(a),cy+d*Math.cos(a),cx+d*Math.sin(b),cy+d*Math.cos(b),c,2)
+    const a=i*Math.PI/6,b=a+.36
+    for(let d=r-5;d<=r-3;d++){
+      line(cx+d*Math.sin(a),cy+d*Math.cos(a),cx+d*Math.sin(b),cy+d*Math.cos(b),
+           d===r-4?c:mix(c,deep,.43))
+    }
+    if(i%2===0)bolt(cx+r*Math.sin(a+.22),cy+r*Math.cos(a+.22),silver)
   }
-  disc(cx,cy,r*.61|0,ink)
-  disc(cx,cy,r*.52|0,steel)
-  disc(cx,cy,r*.43|0,deep)
-  disc(cx,cy,r*.32|0,c)
-  disc(cx-1,cy-1,r*.20|0,white)
+  disc(cx,cy,Math.floor(r*.61),ink)
+  disc(cx,cy,Math.floor(r*.54),steel)
+  disc(cx,cy,Math.floor(r*.48),deep)
+  disc(cx,cy,Math.floor(r*.38),mix(c,ink,.4))
+  disc(cx,cy,Math.floor(r*.32),c)
+  disc(cx-1,cy-1,Math.floor(r*.19),white)
+  rect(cx+2,cy+1,2,1,white)
 }
-
 
 const furniture=JSON.parse(fs.readFileSync("layout.json")).furniture_sizes
 Object.assign(furniture,{cart:[28,14],rack:[28,15],divider:[28,13],'sorting-table':[32,20]})
 for(const [id,[sx,sy]] of Object.entries(furniture)) {
+  // Editing one prop's grain must leave the other props unchanged.
+  seed=z.crc32(id)
   start(sx*3,sy*3)
   const cx=Math.floor(W*.5),cy=Math.floor(H*.5)
   switch(id){
-    case 'stool':
-      for(const x of [4,17])rect(x,10,4,13,deep)
-      disc(12,12,11,ink,9);disc(12,10,11,iron,9);disc(12,9,10,rust,8)
-      disc(12,8,10,0xc67344,7);disc(12,8,8,0xe9a35c,5)
-      rect(6,5,7,1,lemon);rect(9,10,10,1,0xcb7141)
-      for(let x of [6,16]){rect(x,14,3,6,ink);rect(x,15,2,4,steel);dot(x,15,lemon)}
-      break
+    case 'stool':seat();break
     case 'nightstand':
       wood(0,0,W,H,0xa75e40)
-      disc(14,18,11,0x632e2c,8);disc(14,17,9,copper,7)
-      disc(14,15,8,rust,6);disc(14,14,7,lemon,6);disc(14,14,5,0xfffbe6,4)
-      for(let i of [-1,1])rect(14+i*5,10,1,10,0x985038)
-      disc(14,9,6,0x803c2e,3);disc(14,8,5,copper,2)
-      rect(12,5,4,2,lemon);rect(6,23,16,1,0xe69849);break
+      rect(4,10,12,15,deep);rect(4,9,11,14,0xe0b989)
+      rect(4,8,11,14,0x407278);rect(5,8,1,14,0x80ada3);rect(8,11,5,2,lemon)
+      disc(21,20,5,ink);rect(23,19,5,3,0xe5b884)
+      disc(21,19,5,lemon);disc(21,19,3,0x6f3933);rect(19,18,2,1,copper)
+      disc(20,8,6,ink);disc(20,8,5,copper);disc(20,8,4,lemon)
+      disc(20,8,3,white);dot(20,8,gold);break
     case 'cot':
       plate(1,0,W-2,H,steel)
       plate(4,4,W-8,H-10,0xd8986b)
@@ -435,38 +509,61 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
       chamfer(4,23,W-8,65,0x285569,3)
       chamfer(5,23,W-13,60,0x318890,3)
       for(let y of [28,73])rect(6,y,32,3,0x73beb0)
-      for(let i=0;i<7;i++){
-        let x=i%2?38:5, y=33+6*i, end=i%2?x-12:x+8
-        line(x,y,end,y+4,0x2c737b,2);line(x,y-1,end,y+4,0x449891)
+      for(let x of [7,35])rect(x,30,1,43,0x63b1a6)
+      for(let y of [34,47,62]){
+        path(0x276476,1,6,y+1,12,y+4,16,y+4,21,y+5)
+        path(0x52a69d,1,6,y,12,y+3,16,y+3,21,y+5)
+        path(0x236777,1,37,y+1,33,y+5,27,y+6)
+        path(0x529c95,1,37,y,33,y+4,27,y+6)
       }
-      for(let x of [6,9,35])rect(x,30,1,43,0x63b1a6)
       rect(6,78,30,2,0x297782)
+      path(0xfff9e0,1,8,9,10,7,15,7);path(0xd4a776,1,33,7,32,11,30,12)
+      for(let x of [10,31])line(x,20,x+1,16,0xeab983)
+      for(let x=8;x<36;x+=4)rect(x,71,2,1,0x8ac6aa)
       rect(4,22,W-9,6,0x9ed5bb);rect(6,23,W-15,2,white)
       pipe(1,85,W-2,7,steel);studs(3,4,38,85,gold);break
-    case 'wire-spool':spool(cx,cy-2,21);break
+    case 'wire-spool':
+      path(ink,3,42,27,43,35,39,42,32,44,17,44,9,41,4,42)
+      path(copper,1,43,28,44,35,40,43,33,45,18,45,10,42,5,43)
+      rect(2,42,4,3,gold);rect(5,42,3,3,iron)
+      spool(cx,cy-1,21);break
     case 'workbench':case 'sorting-table':
       bench(W,H)
-      rect(17,4,W-38,H-16,deep)
-      rect(18,5,W-40,H-18,0x245262)
-      for(let i=20;i<W-24;i+=5)rect(i,6,1,2,0x66a588)
-      if(id==='sorting-table'){paper(W-19,7,10,18);light(7,H-8,15);break}
-      { // socket wrench and screwdriver
-        const x=27
-        line(x,24,x+10,13,ink,6);line(x,24,x+10,13,steel,5);line(x,24,x+10,13,silver,2)
-        disc(x+12,15,5,silver);disc(x+14,13,3,0x245262)
-        disc(x+1,26,4,iron);disc(x+1,26,2,deep)
+      mat(18,5,W-40,H-15)
+      if(id==='sorting-table'){
+        paper(W-19,7,10,18);light(7,H-8,15)
+        for(let n=0;n<3;n++){pipe(9,6+n*9,6,6,steel);dot(11,8+n*9,gold)}
+        break
       }
-      line(40,10,56,25,ink,3);line(40,10,56,25,silver)
-      line(47,17,54,24,ink,5);line(47,17,54,24,red,4);line(48,17,55,24,0xff9d58)
-      for(let x of [43,60,78])bolt(x,27,steel)
-      spool(69,18,10);flasks(87,8,red)
-      rect(11,36,80,2,0x6c3335)
-      for(let x of [12,40,68]){plate(x,37,24,8,iron);rect(x+7,39,10,2,copper)}
-      lamp(9,24);break
+      // Ring spanner and screwdriver, with the jaws open towards the top right.
+      line(28,26,38,15,ink,5);line(28,24,38,13,steel,4);line(28,24,38,13,silver,2)
+      disc(39,17,5,ink);disc(39,15,5,silver)
+      line(38,14,42,10,0x204150,4);rect(35,13,2,2,white)
+      disc(28,27,4,iron);disc(28,26,4,silver);disc(28,26,2,deep)
+      line(47,10,55,26,ink,3);line(47,10,55,26,silver)
+      line(50,18,54,26,ink,5);line(50,17,54,25,red,4);line(51,17,55,25,0xff9d58)
+      bolt(43,27,steel);bolt(60,30,steel)
+      for(let x of [65,77]){
+        disc(x,16,5,ink);disc(x,15,4,steel);disc(x,15,2,deep)
+        rect(x-2,12,4,1,silver)
+      }
+      pipe(65,23,15,4,copper);pipe(75,29,10,3,steel)
+      // Bench vise with cross handle, sliding jaw and fixed jaw.
+      plate(85,6,15,29,iron);plate(87,8,11,23,0x225775)
+      pipe(85,11,15,5,silver);pipe(85,18,15,5,silver)
+      pipe(90,22,13,5,steel,true);pipe(83,31,17,4,steel)
+      bolt(84,32);bolt(99,32)
+      lamp(10,25);break
     case 'tea-table':case 'reader-desk':case 'packing-bench':
       bench(W,H);paper(cx-6,7,15,19)
       if(id==='reader-desk') {
-        paper(cx+10,5,16,20)
+        rect(25,8,34,29,ink);rect(25,7,33,28,0x538195)
+        for(let n=0;n<5;n++)rect(26,9+n*5,31,1,0x4c738d)
+        rect(28,10,26,1,0xa9d4c8);rect(28,31,26,1,0xa9d4c8)
+        disc(38,21,8,silver);disc(38,21,7,0x538195)
+        rect(29,21,18,1,white);rect(38,13,1,18,white)
+        for(let n=0;n<4;n++)rect(48,14+n*4,6,1,0xc2ded7)
+        line(29,39,52,36,rust,2);line(29,39,52,36,gold)
         for(let i=0;i<3;i++)plate(W-20,6+i*6,10,6,[teal,copper,rust][i],1)
         lamp(9,26)
       }else if(id==='tea-table'){
@@ -474,20 +571,48 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
         rect(22,13,4,3,lemon);flasks(W-20,12,sea)
       }else {spool(21,15,11);chest(58,3,27,29,copper)}
       break
-    case 'monitor-console':case 'scope':
+    case 'scope':
+      plate(0,0,W,H,steel,4);plate(2,2,W-4,H-4,iron,3)
+      plate(4,5,42,36,shadow);rect(7,8,36,29,0x0d3845)
+      for(let i=9;i<42;i+=5)rect(i,9,1,27,0x195661)
+      for(let j=11;j<37;j+=5)rect(8,j,34,1,0x195661)
+      for(let i=8;i<42;i++){
+        const y=Math.round(22+Math.sin(i*.42)*Math.cos(i*.15)*10)
+        rect(i,y,1,3,sea);dot(i,y,mint)
+      }
+      for(let x of [51,60])for(let y of [11,22,33]){
+        disc(x,y,4,ink);disc(x,y,3,y===33?copper:steel)
+        line(x,y,x+(x===51?-1:1),y-2,lemon)
+      }
+      light(12,40,7);light(24,40,7,gold);break
+    case 'monitor-console':
       plate(0,7,W,H-7,iron,4)
       for(let i=0;i<3;i++){
         let w=Math.floor((W-12)/3)
         terminal(4+i*(w+2),1,w,cy+2,i===1?mint:0x53adf4)
       }
       plate(4,cy+4,W-8,cy-6,shadow)
-      for(let x=11;x<cx;x+=5)for(let j=0;j<2;j++)rect(x,cy+9+j*4,3,2,silver)
-      for(let i=0;i<(W>80?4:2);i++)light(cx+5+i*10,cy+10,6,i%2?gold:mint)
+      rect(7,cy+7,cx-9,H-cy-13,ink)
+      for(let x=9;x<cx-3;x+=5)for(let j=0;j<3;j++){
+        rect(x,cy+9+j*4,3,3,iron);rect(x,cy+9+j*4,3,2,j===1?steel:silver)
+      }
+      rect(cx/2-4,cy+17,14,2,silver)
+      for(let i=0;i<3;i++){
+        const x=cx+4+i*10
+        light(x,cy+9,6,i%2?gold:mint)
+        pipe(x,cy+15,6,4,steel)
+      }
+      louver(W-31,cy+7,21,14,iron)
+      bolt(W-27,cy+14,gold);bolt(W-15,cy+14)
       break
     case 'test-platform':case 'robot-jig':case 'motor-stand':case 'prototype':
-      plate(0,4,W,H-4,steel,6)
-      plate(4,3,W-8,H-8,iron,6)
+      plate(0,0,W,H,steel,6)
+      plate(4,3,W-8,H-7,iron,6)
       for(let i=0;i<4;i++)pipe(8,cy-18+i*9,W-16,7,shadow)
+      for(let x of [12,W-32]){
+        louver(x,7,20,6,iron)
+        pipe(x,H-9,20,5,steel)
+      }
       studs(6,8,W-13,H-18)
       stripes(10,H-15,W-20,5,copper)
       for(const i of [-1,1]){
@@ -498,35 +623,58 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
       }
       if(id==='test-platform'){
         motor(cx,cy-3,26,0x62deff);terminal(6,7,25,18)
+        for(let n=0;n<3;n++)light(W-29+6*n,17,4,n===2?gold:mint)
       }else if(id==='robot-jig'){
         motor(cx,cy-1,21)
-        for(let x of [cx-36,cx+17]){
-          pipe(x,cy-4,20,9,gold);bolt(x+9,cy)
+        for(let x of [cx-38,cx+20]){
+          pipe(x,cy-4,18,9,gold);bolt(x+9,cy)
+          pipe(x+2,cy-4,3,9,copper);pipe(x+13,cy-4,3,9,copper)
         }
       }else if(id==='motor-stand'){
         motor(cx,cy-4,17,gold);pipe(7,H-14,W-14,6,rust)
       }else {
         plate(cx-16,4,32,H-10,0x5396a6,7);terminal(cx-12,7,24,17)
         cog(cx,36,9,copper)
+        for(let s of [-1,1]){
+          const points=[cx+15*s,18,cx+20*s,18,cx+25*s,10,cx+30*s,10,cx+32*s,15]
+          path(ink,3,...points);path(s<0?red:gold,1,...points)
+        }
       }
       break
     case 'rotor-tray':case 'parts-bins':case 'offcut-basket':case 'salvage':
       plate(0,1,W,H-1,0x456075)
-      for(let i=5;i<W-17;i+=22){
-        rect(i,5,20,H-12,deep)
-        for(let y=13;y<H-14;y+=15){
-          if(id==='offcut-basket')pipe(i+3,y-7,15,13,pick([red,gold,teal]),true)
-          else cog(i+10,y,id==='rotor-tray'?9:6,pick([steel,copper,steel,gold]))
+      const bins=Math.max(2,Math.round((W-8)/22))
+      for(let n=0;n<bins;n++){
+        let w=Math.floor((W-8)/bins),x=4+n*w,u=x+Math.floor(w/2)
+        rect(x,5,w-1,H-11,ink)
+        rect(x+1,6,w-3,H-14,deep)
+        if(id==='offcut-basket'){
+          pipe(x+3,6,H-14,w-7,n===0?teal:rust,true)
+          for(let y of [11,H-15])rect(x+3,y,w-7,2,gold)
+        }else{
+          const c=pick([steel,copper,silver,gold])
+          if(id==='rotor-tray'){
+            for(let y of [13,30])cog(u,y,7,y===13?c:steel)
+          }else{
+            cog(u,13,6,c)
+            for(let j=0;j<3;j++){
+              const a=x+3+j*5
+              pipe(a,24,9,4,steel,true);rect(a,24,4,2,silver)
+            }
+          }
         }
       }
       if(id==='salvage'){pipe(4,5,W-8,6,copper);spool(W-24,26,13)}
       break
     case 'wash-sink':
-      plate(1,5,W-2,H-5,silver);plate(8,9,W-16,H-17,iron)
-      rect(12,14,W-24,11,teal)
-      rect(14,16,18,2,sea);disc(cx,22,4,deep)
-      pipe(cx-3,0,15,7,steel,true);pipe(cx-18,1,36,7,steel)
-      for(let x of [cx-16,cx+15])disc(x,5,3,x<cx?red:sea)
+      plate(1,2,W-2,H-2,silver)
+      for(let x of [5,36]){
+        plate(x,9,28,H-16,iron,3);chamfer(x+3,12,22,H-23,0x236978,3)
+        rect(x+6,13,13,2,0x69b2ad);rect(x+4,16,2,3,0x4196a3)
+        disc(x+14,25,4,steel);disc(x+14,25,3,ink);dot(x+14,25,silver)
+      }
+      pipe(cx-4,5,16,7,steel,true);pipe(cx-17,3,34,6,steel)
+      for(let x of [cx-15,cx+14]){disc(x,6,4,ink);disc(x,6,3,x<cx?red:sea)}
       break
     case 'clean-stores':case 'mop-cart':
       plate(2,6,W-4,H-7,teal)
@@ -537,11 +685,20 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
       }else{chest(5,26,41,22,steel)}
       break
     case 'sewing-bench':
-      bench(W,H);plate(14,3,49,31,0x637b86)
-      plate(22,6,36,14,0xe0b688)
-      plate(43,8,15,21,0xba8a67)
-      rect(25,18,2,8,lemon);pipe(21,24,17,5,steel)
-      for(const x of [65,73])pipe(x,6,23,8,x===65?red:teal,true)
+      bench(W,H)
+      plate(13,4,48,33,0x667d90);rect(16,23,42,10,0x38475b)
+      chamfer(16,19,29,14,0x234555,2);rect(17,21,22,12,0x329198)
+      for(let x=18;x<37;x+=3)rect(x,29,2,1,0xb0e5c3)
+      pipe(23,20,10,5,steel,true);rect(25,23,1,6,white)
+      pipe(47,10,12,8,0x344463)
+      plate(19,8,33,14,0xf2c995,3);plate(39,7,16,24,0xc88b66,3)
+      rect(23,10,13,2,0xffefb1);bolt(23,16,rust)
+      disc(47,22,5,deep);disc(47,22,4,steel);bolt(47,22)
+      for(let x of [68,78]){
+        disc(x,13,5,ink);disc(x,13,4,x===68?red:teal);bolt(x,13)
+      }
+      line(66,28,79,34,silver,2);line(66,35,79,27,iron,2)
+      for(let v of [28,35]){disc(66,v,3,ink);disc(66,v,2,red);dot(66,v,deep)}
       break
     case 'file-rack':case 'rack':case 'roll-rack':case 'pipe-bundle':case 'flat-cartons':
       plate(0,1,W,H-1,iron)
@@ -583,13 +740,23 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
       for(let i=6;i<W-7;i+=11){rect(i,4,4,H-9,deep);rect(i+4,4,1,H-10,0xf7aa5a)}
       if(id==='divider')stripes(4,8,W-8,H-16)
       break
-    case 'carton-stack':case 'stack':case 'return-cage':case 'cart':case 'scrap-stack':
+    case 'scrap-stack':case 'return-cage':
+      plate(0,1,W,H-1,iron)
+      for(let x=4;x<W-10;x+=12)pipe(x,6,H-13,10,pick([rust,steel,copper]),true)
+      cog(17,18,10,copper);spool(W-20,21,12)
+      if(id==='return-cage'){
+        for(let x=6;x<W-4;x+=8)rect(x,4,2,H-10,iron)
+        for(let y=6;y<H-6;y+=8)rect(4,y,W-8,2,iron)
+        pipe(3,H-10,W-6,6,steel);tag(W-15,6)
+      }
+      break
+    case 'carton-stack':case 'stack':case 'cart':
       plate(1,4,W-2,H-4,iron)
       for(let i=3;i<W-16;i+=23){
         const x=i,y=2+rand(6)
         plate(x,y,22,H-10,0xc37c4f);rect(x+8,y+1,6,H-15,lemon);tag(x+3,y+9)
       }
-      if(id==='return-cage'||id==='cart'){
+      if(id==='cart'){
         for(let x=1;x<W-5;x+=14)pipe(x,8,H-10,6,iron,true)
         pipe(0,H-13,W,7,steel);pipe(0,6,W,6,steel)
       }
@@ -599,6 +766,7 @@ for(const [id,[sx,sy]] of Object.entries(furniture)) {
   png(id)
 }
 
+seed=24126
 
 // Light masks are tinted and added in world space, below the sight layer.
 start(192,192)
@@ -613,6 +781,13 @@ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
   if(d<1)dot(x,y,0x03071e,Math.round(161*(1-d*d)**2))
 }
 png('shade')
+start(64,64)
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const d=Math.hypot(x+.5-W/2,y+.5-H/2)/(W/2)
+  const t=Math.max(0,Math.min(1,(1-d)/.4))
+  if(t>0)dot(x,y,0x060721,Math.round(164*t*t*(3-2*t)))
+}
+png('round-shadow')
 start(96,24)
 for(let i=0;i<28;i++){
   let x=rand(87),y=rand(18),v=rand(7)+2
@@ -631,7 +806,7 @@ for(let i=0;i<3;i++)path(0xd99c52,3,3+i*11,3,11+i*11,12,3+i*11,21)
 const chars=['111101101101111','010110010010111','111001111100111','111001111001111','101101111001001','111100111001111','111100111101111','111001001001001','111101111101111','111101111001111']
 for(let i=0;i<2;i++)for(let k=0;k<15;k++)if(chars[i][k]==='1')rect(43+i*19+k%3*4,3+Math.floor(k/3)*4,4,4,0xe7c392)
 for(let i=0;i<5;i++)rect(88+i*3,4,1,17,0xc0ccbb)
-for(let i=0;i<90;i++)rect(rand(W),rand(H),rand(5)+1,1,ink,0)
+for(let i=0;i<64;i++)rect(rand(W),rand(H),rand(3)+1,1,ink,0)
 png('number')
 
 // Worn floor paint, kept under the heavy machinery and its shadow.
