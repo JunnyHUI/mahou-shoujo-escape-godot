@@ -116,7 +116,7 @@ func _enter_tree()->void:
 			cot.position=MapFloor.world(furnishing[1],furnishing[2])
 			var dims:Array=floor_plan.active_plan.furniture_sizes.cot
 			cot.footprint=Vector2(dims[0],dims[1])*MapFloor.PLAN_SCALE
-			cot.custom_art=preload("res://pixel_top/furniture/cot.png")
+			cot.custom_art=preload("res://pixel_top/foundry/cot.png")
 			cot.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	for path in ["Equipment/CellOneLocker","Equipment/StorageRack","Equipment/StorageCrate","GroundItems/StorageKey"]:
 		get_node(path).free()

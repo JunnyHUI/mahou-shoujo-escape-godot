@@ -1,7 +1,7 @@
 extends StaticBody2D
 
 const Furnishing := preload("res://pixel_top/furnishing.gd")
-const TableArt := preload("res://pixel_top/furniture/sorting-table.svg")
+const TableArt := preload("res://pixel_top/foundry/sorting-table.png")
 const Shadow:=preload("res://factory/ground_shadow.gd")
 const FRAMES:={"locker-low":Vector2(2.37,1.02),"locker-tall":Vector2(.98,.86),"crate":Vector2(1.45,1.04),"toolbox":Vector2(1.02,.64),"safe":Vector2(1.12,1.21),"cart":Vector2(1.82,1),"rack":Vector2(1.78,.91),"divider":Vector2(1.82,.80)}
 const SOLIDS:={"locker-low":Vector2(2.28,.86),"locker-tall":Vector2(.89,.72),"crate":Vector2(1.38,.98),"toolbox":Vector2(.94,.53),"safe":Vector2(1.02,1.03),"cart":Vector2(1.72,.90),"rack":Vector2(1.63,.80),"divider":Vector2(1.70,.68)}
