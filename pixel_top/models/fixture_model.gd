@@ -123,29 +123,47 @@ func _crack() -> void:
 			_rod(Vector3(a.x,a.y,.181),Vector3(b.x,b.y,.181),.021-i*.006,"#37404a",6)
 
 func _hook() -> void:
-	_box(Vector3(0,0,-.31),Vector3(.54,1.46,.12),DARK)
-	_box(Vector3(0,0,-.225),Vector3(.48,1.40,.066),PAINT)
-	for y in [-.54,.54]:
-		_screw(Vector3(0,y,-.192))
-	_rod(Vector3(0,.24,-.20),Vector3(0,.24,-.08),.14,STEEL)
-	_rod(Vector3(0,.24,-.081),Vector3(0,.24,-.034),.112,BRASS)
-	var path := PackedVector3Array([Vector3(0,.24,-.04)])
-	for i in 10:
-		var t := i*PI/18
-		path.append(Vector3(0,.077+.163*cos(t),.163*sin(t)))
+	# Broad socket plate, with the two fasteners visible along the top edge.
+	_box(Vector3(0,0,-.41),Vector3(1.14,1.04,.12),DARK)
+	_box(Vector3(0,0,-.34),Vector3(1.08,.98,.085),PAINT)
+	_box(Vector3(0,.19,-.284),Vector3(.94,.4,.045),DARK)
+	for side in [-1,1]:
+		_screw(Vector3(.381*side,.19,-.262))
+		_screw(Vector3(.381*side,-.35,-.299))
+		_box(Vector3(.381*side,.505,-.359),Vector3(.14,.036,.15),STEEL)
+		_rod(Vector3(.381*side,.523,-.36),Vector3(.381*side,.536,-.36),.045,EDGE,6)
+		_box(Vector3(.484*side,-.075,-.288),Vector3(.027,.25,.025),BRASS)
+	for ring in [[-.27,-.188,.211,STEEL],[-.188,-.15,.174,DARK],[-.15,-.064,.157,BRASS],[-.064,-.04,.12,DARK]]:
+		_rod(Vector3(0,.19,ring[0]),Vector3(0,.19,ring[1]),ring[2],ring[3],24)
+	# Sweep one continuous steel shaft around the bend in the vertical plane.
+	var path := PackedVector3Array([Vector3(0,.19,-.05)])
+	for i in 9:
+		var a := i*PI/16
+		path.append(Vector3(0,.04+.15*cos(a),.15*sin(a)))
 	for i in 21:
-		var t := i*PI/20
-		path.append(Vector3(0,-.22-.30*sin(t),.463-.30*cos(t)))
-	path.append(Vector3(0,.09,.763))
-	for i in path.size()-1:
-		_rod(path[i],path[i+1],.058,EDGE)
-		var joint := SphereMesh.new()
-		joint.radius = .058
-		joint.height = .116
-		joint.radial_segments = 16
-		joint.rings = 7
-		_part(joint,path[i+1],EDGE)
-	_rod(Vector3(0,.015,.763),Vector3(0,.074,.763),.061,BRASS)
+		var a := i*PI/20
+		path.append(Vector3(0,-.198-.298*sin(a),.448-.298*cos(a)))
+	path.append(Vector3(0,.032,.746))
+	var shaft := SurfaceTool.new()
+	shaft.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const SIDES := 16
+	for i in path.size():
+		var tangent := path[mini(i+1,path.size()-1)] - path[maxi(0,i-1)]
+		var radial := tangent.normalized().cross(Vector3.RIGHT)
+		for j in SIDES:
+			var a := TAU*j/SIDES
+			var n := Vector3.RIGHT*cos(a) + radial*sin(a)
+			shaft.set_normal(n)
+			shaft.add_vertex(path[i]+n*.068)
+			if i>0:
+				var p := (i-1)*SIDES+j
+				var q := (i-1)*SIDES+(j+1)%SIDES
+				for index in [p,p+SIDES,q,q,p+SIDES,q+SIDES]:
+					shaft.add_index(index)
+	_part(shaft.commit(),Vector3.ZERO,EDGE)
+	_rod(Vector3(0,.01,.746),Vector3(0,.043,.746),.083,DARK)
+	_rod(Vector3(0,.042,.746),Vector3(0,.13,.746),.095,BRASS,24)
+	_rod(Vector3(0,.13,.746),Vector3(0,.15,.746),.078,"#ffe19a",24)
 
 func _cart() -> void:
 	_box(Vector3(0,-.48,0),Vector3(2.02,.14,1.74),PAINT)
@@ -200,14 +218,25 @@ func _console() -> void:
 			_box(Vector3(x-.22+col*.22,.49+h*.5,-.31),Vector3(.17,h,.02),"#64b5b3")
 		_box(Vector3(x-.30,.82,-.31),Vector3(.065,.035,.02),"#ec8664")
 		_box(Vector3(x+.29,.406,-.33),Vector3(.06,.024,.02),"#97ebbf")
-	_box(Vector3(0,.25,.27),Vector3(.98,.04,.34),DARK)
+		_box(Vector3(x,.252,-.34),Vector3(.41,.05,.29),DARK)
+		_box(Vector3(x,.925,-.36),Vector3(.72,.015,.04),"#5ecdda")
+		for vent in 9:
+			_box(Vector3(x-.32+vent*.08,.931,-.425),Vector3(.026,.022,.058),STEEL)
+	_box(Vector3(0,.244,.264),Vector3(1.82,.02,.46),"#22515e")
+	_box(Vector3(-.245,.275,.27),Vector3(1.17,.04,.35),DARK)
 	for row in 3:
-		for col in 9:
-			_box(Vector3(-.41+.102*col,.282,.17+.1*row),Vector3(.086,.03,.079),EDGE)
-	for side in [-1,1]:
-		_box(Vector3(side,.25,.26),Vector3(.46,.04,.36),DARK)
-		for i in 3:
-			_rod(Vector3(side-.14+i*.14,.27,.26),Vector3(side-.14+i*.14,.34,.26),.049,BRASS if i==1 else STEEL,8)
+		for col in 12:
+			_box(Vector3(-.753+.092*col,.307,.164+.085*row),Vector3(.076,.028,.067),STEEL if row==1 else EDGE)
+	_box(Vector3(-.26,.31,.415),Vector3(.39,.024,.053),EDGE)
+	_box(Vector3(.64,.288,.28),Vector3(.193,.066,.255),STEEL)
+	_box(Vector3(.64,.328,.218),Vector3(.022,.018,.083),DARK)
+	_rod(Vector3(.64,.28,.16),Vector3(.64,.256,-.031),.009,DARK)
+	_rod(Vector3(.64,.256,-.031),Vector3(.88,.256,-.23),.009,DARK)
+	for i in 3:
+		_box(Vector3(-1.136,.27,.12+i*.15),Vector3(.22,.055,.09),DARK)
+		_box(Vector3(-1.136,.301,.12+i*.15),Vector3(.163,.012,.043),BRASS if i==2 else "#67ffed")
+	for i in 6:
+		_box(Vector3(1.139,.24,.096+.068*i),Vector3(.24,.022,.032),DARK)
 
 func _electronic_safe(opened: bool) -> void:
 	var shell := "#4f6878"

@@ -506,7 +506,12 @@ def cart(m):
             m.disc(x, 7, z, 1.5, 7, BRASS, "z", 6)
             b(x, 12, z, 4, 8, 4, PLATE)
     b(0, 16, 0, 100, 6, 53, PLATE, 1, 4)
-    b(0, 19, 0, 98, 3, 51, TEAL, .6, 3)
+    b(0, 19, 0, 98, 3, 51, NAVY, .6, 3)
+    for x in [-43,43]:
+        for z in [-25,25]:
+            b(x,17,z,11,8,5,RUBBER,.65,1)
+            cap(m,x,21,z)
+    for i in range(8):b(-35+i*10,20,0,4,.6,47,IRON)
     for z in [-26.5, 26.5]:
         b(0, 16, z, 69, 2, 1, AMBER)
     for z in [-20, 20]:
@@ -520,7 +525,7 @@ def cart(m):
         b(x, y, z, 6, h+.65, d+.7, PAPER)
         b(x, y+h/2+.2, z, w-.5, .5, 1, "825535")
         label(m, x+w*.28, y+h*.1, z+d/2, 11)
-        label(m, x-w*.27, y+h*.5+.25, z-d*.22, 11, True)
+        label(m, x+w*.27, y+h*.5+.25, z-d*.22, 11, True)
 
 def drone(m):
     b = m.box
@@ -647,7 +652,7 @@ def scope(m):
 def jig(m):
     b = m.box
     b(0, 4, 0, 93, 8, 64, RUBBER, 1, 4)
-    b(0, 15, 0, 98, 19, 66, TEAL, 1.5, 3)
+    b(0, 15, 0, 98, 19, 66, "34546b", 1.5, 3)
     b(0, 24, 0, 101, 6, 69, PLATE, 1, 4)
     b(0, 27, 0, 96, 2, 64, IRON, .65, 3)
     for x in [-42, 42]:
@@ -662,21 +667,25 @@ def jig(m):
         b(0, 28, z, 85, 2, 6, INK)
         b(0, 29, z, 83, 2, 2, PLATE)
     for r, y, h, c in [(21, 30, 4, NAVY), (18, 34, 5, IRON), (15, 39, 8, TEAL), (16, 44, 3, PLATE), 
-                    (13, 46, 2, SILVER), (11, 47, 1.5, INK), (7, 48, 4, BRASS), (4, 50, 3, IRON)]:
+                    (13, 46, 2, SILVER), (11, 47, 1.5, INK), (7, 48, 4, BLUE), (4, 50, 3, MINT)]:
         m.disc(0, y, 0, r, h, c, sides=16, bevel=.6)
     for i in range(8):
         with m.turn((0, 0, 0), 45*i):
             b(0, 48, 9, 2.3, 2, 5, IRON, .45)
-            cap(m, 0, 33, 19)
+            cap(m, 0, 32, 19)
+            b(0,45.6,14,6,.35,1.2,MINT)
     for sign in [-1, 1]:
         x, z = 32*sign, 14*sign
-        b(x, 32, z, 14, 7, 13, PLATE, .75, 2)
+        b(x, 32, z, 14, 7, 13, RED, .75, 2)
         b(x, 39, z, 10, 12, 9, BRASS, .8)
-        b(x-sign*6, 44, z, 22, 5, 8, AMBER, .8)
+        b(x-sign*5, 44, z, 20, 5, 7, AMBER, .8)
         b(x-sign*16, 43, z, 4, 9, 8, RUBBER, .6)
-        cap(m, x, 47, z)
-    b(30, 38, -23, 4, 20, 5, PLATE)
+        cap(m, x, 46.5, z)
+    b(30, 30, -23, 15, 4, 10, RUBBER, .5)
+    b(30, 38, -23, 7, 20, 5, IRON, .4)
+    b(30, 38, -20.4, 3, 14, .4, BRASS)
     b(30, 52, -23, 24, 16, 5, NAVY, 1, 2)
+    b(30,60,-22,18,.65,1.5,MINT)
     b(30, 52, -20, 20, 12, 1, INK)
     for i in range(4):
         b(23+i*4.4, 50, -19, 2.5, 3+i*1.6, 1, MINT)

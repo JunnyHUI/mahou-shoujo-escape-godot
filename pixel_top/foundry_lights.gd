@@ -62,8 +62,10 @@ func dress(stage: Node2D, floor_node: Node2D) -> void:
 				"motor-stand", "robot-jig", "test-platform", "prototype":
 					_mark_base(floor_node, bounds)
 					var c := Brass if item.kind=="motor-stand" else Ice
-					pool(item.position,Vector2(29,29),c,.54)
-					pool(item.position,Vector2(91,84),c,.27)
+					var source: Vector2 = item.position
+					if item.kind=="prototype": source += Vector2(-9,-1)
+					pool(source,Vector2(29,29),c,.46)
+					pool(source,Vector2(91,84),c,.23)
 		elif item is Fixture:
 			bounds = item.survey_bounds().abs()
 			if item.passcode: pool(item.position,Vector2(39,43),Ice,.28)

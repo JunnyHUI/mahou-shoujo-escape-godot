@@ -1,4 +1,6 @@
 """Room-specific furnishings, fittings and door exhibits. Units match build_pixel_props."""
+import math
+
 from build_pixel_props import (
     Model, cap, label, stripes, pull, INK, RUBBER, PLATE, IRON, SILVER, WHITE,
     MINT, AMBER, BRASS, RUST, RED, CORAL, JADE, TEAL, FOAM, OAK, WOOD, PAPER, NAVY, BLUE,
@@ -64,7 +66,7 @@ def bearing(m,x,y,z,r,base=IRON):
 
 def benches(m,k):
     b=m.box
-    table(m)
+    table(m,106,58 if k not in ("packing-bench","salvage","prototype") else 64)
     if k=="reader-desk":
         with m.turn((-7,40,0),6):
             b(-7,40.4,0,61,.8,40,WHITE)
@@ -101,33 +103,45 @@ def benches(m,k):
     elif k=="packing-bench":
         carton(m,-26,40,-1,38,34,24)
         paper(m,32,40,4,7)
-        bearing(m,6,40,-10,8,BRASS)
+        # Roll of packing tape and a serrated hand dispenser.
+        for radius,y,height,color in [(10,43,6,BRASS),(9,46,1,AMBER),(6,46.4,1,WHITE),(4.8,46.7,1,OAK)]:
+            m.disc(6,y,-10,radius,height,color,sides=24,bevel=.25)
+        for i in range(5):b(14,44,8+2*i,2,.8,1,IRON)
         b(5,43,12,12,6,9,RED,1)
         b(12,42,12,4,4,10,SILVER,.4)
         b(26,41,-17,25,2,3,PLATE,.6)
     else:
-        b(0,41,0,96,2,49,JADE,.6,3)
+        b(0,41,0,92,2,51,"214458",.6,3)
+        for x in range(-40,41,8):b(x,42,0,.45,.25,47,"386777")
+        for z in range(-16,17,8):b(0,42,z,88,.25,.45,"386777")
         for x in range(-42,43,4):b(x,42.2,21,1,.5,2+x%3,FOAM)
         if k=="salvage":
-            for x,z,r in [(-25,-4,16),(22,8,8),(33,-8,10),(-4,10,5)]:
-                bearing(m,x,42,z,r)
-            for x in [4,11,18]:
+            for x,z,r in [(-24,-4,17),(22,9,10),(-2,12,7)]:
+                bearing(m,x,42,z,r,BRASS if x<0 else IRON)
+                for i in range(8):
+                    with m.turn((x,42,z),45*i):m.disc(x+r*.74,47,z,r*.082,1.5,RUBBER,sides=8)
+            for x in [7,17,27]:
                 m.disc(x,46,-10,3,12,BRASS,"z")
                 m.disc(x,46,-4,4,3,IRON,"z",6)
         else:
-            for dx,dz in [(-12,-11),(-12,11),(12,-11),(12,11)]:
-                with m.turn((-20,44,0),42 if dx*dz<0 else -42):
-                    b(-20+dx,45,0,23,4,4,IRON,.6)
-                bearing(m,-20+dx,46,dz,7)
-            b(-20,49,0,21,10,16,PLATE,2,4)
-            b(-20,54,0,12,2,9,AMBER,.7)
-            for z,c in [(2,CORAL),(8,INK)]:
-                b(9,43,z,37,2,2,c)
-                b(27,43,z-9,2,2,19,c)
-            b(28,48,-13,27,12,14,RUBBER,1)
-            b(25,54,-13,14,1,8,TEAL)
-            for i in range(4):b(20+i*3,55,-13,1,1,2+i,MINT)
-            for x in [29,35]:m.disc(x,49,-5,2.2,3,CORAL,"z")
+            for dx in [-14,14]:
+                for dz in [-14,14]:
+                    with m.turn((-20,44,0),-45 if dx*dz>0 else 45):
+                        b(-20+dx*.68,46,0,21,5,4,IRON,.6)
+                    bearing(m,-20+dx,42,dz,7,BRASS)
+                    m.disc(-20+dx,47.9,dz,2.4,1,MINT)
+            b(-20,48,0,22,12,17,NAVY,2,4)
+            b(-20,54,0,14,1,7,INK,.35,2)
+            b(-20,54.7,0,10,1,2,MINT)
+            for x,z,c in [(20,4,RED),(30,7,AMBER)]:
+                b((x-10)/2,43.4,z,x+10,2,2,c,.45)
+                b(x,43.4,(z-4)/2,2,2,z+5,c,.45)
+                m.disc(x,45,-2.5,1.15,5,c)
+            b(25,47,-13,33,10,20,RUBBER,1,2)
+            b(25,52,-13,27,1,14,"1c4f63")
+            for i,h in enumerate([2,4,9,5,7,3,4,8]):
+                b(15+i*3,52.6,-9-h/2,1.5,.4,h,MINT)
+            for x in [20,30]:m.disc(x,47,-2,2.1,3,IRON,"z")
 
 
 def machine(m,k):
@@ -138,30 +152,43 @@ def machine(m,k):
                 b(x,15,z,6,29,6,PLATE,.75)
                 b(x,2,z,8,4,8,INK,.6)
         for z in [-21,21]:
-            b(0,30,z,114,10,5,JADE,.7)
+            b(0,30,z,114,10,5,NAVY,.7)
+            for x in [-43,43]:stripes(m,x,35.2,z,5,True)
             for x in [-40,40]:stripes(m,x,30,z+2.6,5)
         for x in range(-50,51,8):
-            m.disc(x,32,0,3.8,40,IRON,"z",12,.55)
+            m.disc(x,32,0,3.8,40,IRON if x%16==6 else BLUE,"z",16,.55)
             for z in [-24,24]:m.disc(x,32,z,1.6,1,PLATE,"z")
         carton(m,15,36,-2,30,26,23)
-        b(-42,39,-21,5,14,6,RUBBER,.6)
-        b(-42,47,-21,5,3,5,MINT,.6)
+        for x in [-30,30]:
+            for z in [-21,21]:cap(m,x,35,z)
+        b(-18,36,-21,11,3,6,RUBBER,.6)
+        b(-18,38,-21,8,1,3,MINT,.35)
         return
-    w,d=(110,66) if k=="test-platform" else (73,62)
+    w,d=(126,76) if k=="test-platform" else (73,62)
     b(0,3,0,w-3,6,d-3,RUBBER,1,3)
     b(0,8,0,w,8,d,PLATE,.9,3)
-    b(0,12,0,w-3,2,d-3,IRON,.5,3)
+    b(0,12,0,w-3,2,d-3,IRON if k=="scale" else NAVY,.5,3)
     for s in [-1,1]:
         for z in [-d/2+5,d/2-5]:cap(m,s*(w/2-5),13,z)
         for i in range(6):b(s*w/2,8,i*4-10,.6,4,2,INK)
     if k=="test-platform":
-        for x in [-37,37]:
-            for z in [-20,20]:
-                b(x,14,z,22,3,10,PLATE,.6,1)
-                for dx in [-6,0,6]:m.disc(x+dx,15.6,z,2,.6,INK,sides=8)
-        for i in range(12):b(0,13.3,i*5-27,1.5,.65,3,AMBER)
-        for x in [-25,25]:stripes(m,x,13.4,26,6,True)
-        bearing(m,0,13,0,10)
+        for x in [-40,40]:
+            for z in [-22,22]:
+                b(x,14,z,24,3,12,PLATE,.6,1)
+                for dx in [-7,0,7]:
+                    m.disc(x+dx,15.5,z,3.1,1.3,IRON,sides=8)
+                    m.disc(x+dx,16.2,z,2,.5,INK,sides=8)
+            m.disc(x,17,0,4,32,SILVER,"x",16,.4)
+            b(x,19,0,13,13,24,RED,1,1)
+            for z in [-6,-2,2,6]:b(x,25.6,z,9,.6,2,RUST)
+            stripes(m,x*.46,13.4,28,3,True)
+        for y,r,h,c in [(15,28,4,INK),(17,27,2,IRON),(18,24,3,PLATE),(20,16,3,RUBBER),
+                        (22,14,3,IRON),(24,10,2,INK),(25,6,1.5,"62deff")]:
+            m.disc(0,y,0,r,h,c,sides=32,bevel=.4)
+        for i in range(12):
+            with m.turn((0,0,0),30*i):
+                b(0,19.6,21,8,.55,2,"53c4ee",.2)
+                if i%2==0:cap(m,0,18,26)
     if k=="scale":
         b(0,14,-6,59,4,39,RUBBER,.6,3)
         b(0,17,-6,57,4,37,SILVER,.9,3)
@@ -178,7 +205,13 @@ def machine(m,k):
             b(x,24,0,6,14,21,BRASS,.8)
         for x,r,wid,c in [(0,3.8,67,SILVER),(0,14,35,RUBBER),(-17,15,4,IRON),(17,15,4,IRON)]:
             m.disc(x,31,0,r,wid,c,"x",20,.8)
-        for x in range(-13,14,4):m.disc(x,31,0,15,3,CORAL,"x",20,.6)
+        for x in range(-12,13,4):
+            m.disc(x,31,0,15,3.6,"cf6435","x",24,.42)
+            m.disc(x,31,0,15.1,.7,CORAL,"x",24)
+        for sign in [-1,1]:
+            m.disc(25*sign,31,0,7,9,BRASS,"x",12,.7)
+            m.disc(30*sign,31,0,5,2,RUBBER,"x",12)
+            for z in [-17,17]:cap(m,sign*25,19,z)
         b(0,15,24,23,5,9,PLATE,1)
         for x in [-6,0,6]:m.disc(x,18,24,1.8,2,MINT if x==0 else AMBER)
 
@@ -194,7 +227,15 @@ def house(m,k):
             b(0,9,x,24,3,3,TEAL)
         for y,r,c in [(27,21,RUBBER),(30,22,OAK),(32,21,WOOD)]:
             m.disc(0,y,0,r,4,c,sides=24,bevel=1)
-        for z in [-9,0,9]:b(0,34,z,38-abs(z)*.4,.3,1.18,OAK)
+        for z in [-9,0,9]:
+            length=2*math.sqrt(20**2-z**2)-1.5
+            b(0,34,z,length,.3,.84,OAK)
+            b(0,34,z-.65,length,.3,.46,PAPER)
+        for x in [-10,10]:
+            for z in [-13,13]:
+                m.disc(x,34,z,1.25,.45,RUST,sides=8)
+                m.disc(x,34.3,z,.81,.32,BRASS,sides=6)
+        m.disc(0,27,0,21.5,1.8,PLATE,sides=32,bevel=.4)
     if k=="tea-table":
         table(m,93,52,24)
         mug(m,-31,24,-9)
@@ -208,15 +249,18 @@ def house(m,k):
         for y in [12,31]:
             b(0,y,22,45,16,3,WOOD,.7)
             pull(m,0,y+3,24,14)
-        mug(m,-12,44,-9)
-        with m.turn((9,44,7),-13):
-            b(9,46,7,20,4,24,JADE,.5)
-            b(9,46,7,20,2.2,24.6,PAPER)
-            b(7,48.4,2,13,.6,4,WHITE)
-            b(15,48,7,2,1,24,BRASS)
+        mug(m,9,44,10)
+        b(-11,46,0,19,4,23,JADE,.6)
+        b(-11,46,0,18,2.4,23.3,PAPER)
+        b(-11,48.2,-4,10,.6,3,PAPER)
+        b(-18,48,0,1.5,1,23,FOAM)
+        for y,r,h,c in [(45,8,2,PLATE),(47,6,2,BRASS),(52,2,10,IRON),(58,7,4,WHITE),(61,9,4,AMBER),(64,6,2,PAPER)]:
+            m.disc(10,y,-10,r,h,c,sides=16,bevel=.6)
+        for x in [-22,22]:
+            for z in [-19,19]:cap(m,x,44,z)
     if k=="wash-sink":
         for x in [-38,38]:
-            for z in [-18,18]:b(x,19,z,5,38,5,JADE,.6)
+            for z in [-18,18]:b(x,15,z,5,30,5,JADE,.6)
             b(x,10,0,4,3,36,IRON)
         for x in [-21,21]:
             b(x,30,1,42,3,40,IRON,.6)
@@ -230,10 +274,13 @@ def house(m,k):
         b(0,39,-25,88,7,10,IRON,.6)
         m.disc(0,52,-22,2.5,20,PLATE)
         m.disc(0,61,-13,2.4,23,SILVER,"z")
-        m.disc(0,59,-3,2.6,7,IRON)
-        for x in [-10,10]:
+        m.disc(7,61,-3,2.4,15,SILVER,"x")
+        m.disc(14,58,-3,2.6,9,IRON)
+        m.disc(14,54,-3,2.9,2,SILVER)
+        for x in [-16,16]:
             m.disc(x,45,-22,4,6,PLATE)
-            m.disc(x,48,-22,3,2,RED if x<0 else BLUEPRINT)
+            m.disc(x,48,-22,3,2,RED if x<0 else MINT)
+            b(x,49,-22,4,.7,.8,WHITE)
 
 def stores(m,k):
     b=m.box
@@ -243,8 +290,12 @@ def stores(m,k):
         for z in [-26,0,26]:b(0,1.5,z,82,3,8,WOOD,.5)
         for i in range(6):
             z=i*10-25
-            b(0,12,z,82,4,9,WOOD,.6)
-            for x in [-34,34]:m.disc(x,14,z,.9,.45,PLATE)
+            b(0,12,z,82,4,9,["ac6f45","c87f50","bc784a"][i%3],.6)
+            for x in [-34,0,34]:
+                m.disc(x,14,z,.94,.45,PLATE)
+                b(x,14.27,z,.93,.11,.21,SILVER)
+            for j in range(4):
+                b(-29+17*j+i%3,14.04,z-2+(i+j)%4,5+(3*i+j)%6,.11,.42,OAK)
     if k in ["stack","carton-stack"]:
         y=14 if k=="stack" else 0
         for x,z,h,w,c in [(-18,0,25,36,OAK),(18,-14,32,33,WOOD),(18,14,21,33,"b89166")]:
@@ -267,6 +318,9 @@ def stores(m,k):
             for x in [-29,30]:
                 b(x,9,0,5,19,47,PAPER)
                 b(x,19,0,5,1,6,BRASS)
+            label(m,11,18.52,-5,14,True)
+            for x in [-21,0,21]:
+                for z in [-17,17]:b(x,18.38,z,1.25,.22,7,RUST)
     if k=="record-bundles":
         for j in range(3):
             x=29*(j-1)
@@ -283,21 +337,31 @@ def stores(m,k):
             for i in range(n):
                 x=2*((i*5)%4)
                 z=(i-(n-1)/2)*10
-                m.disc(x,y,z,5,85,IRON if i%2 else TEAL,"x",12,.4)
-                for s in [-1,1]:m.disc(x+42.5*s,y,z,3.6,.6,INK,"x")
+                m.disc(x,y,z,5,85,BLUE if i%2 else "287b85","x",16,.4)
+                for s in [-1,1]:
+                    m.disc(x+42.5*s,y,z,4.6,.6,SILVER,"x")
+                    m.disc(x+42.9*s,y,z,3.6,.5,INK,"x")
         for x in [-24,26]:
-            for y,w in [(1,50),(28,30)]:b(x,y,0,5,2,w,BRASS,.4)
+            for y,w in [(1,50),(28,30)]:b(x,y,0,5,2,w,AMBER,.4)
+            b(x,29,0,7,2,9,PLATE,.35)
+            b(x,30,0,4,1,5,IRON)
             for s in [-1,1]:
                 with m.turn((x,14,20*s),-20*s,"x"):b(x,14,20*s,5,29,2,BRASS)
     if k=="wire-spool":
-        for y in [2,33]:
-            m.disc(0,y,0,28,4,WOOD,sides=28,bevel=.7)
-        for y in range(5,32,3):m.disc(0,y,0,24,3.1,RUST if y%2 else RED,sides=24,bevel=.7)
-        for r,c in [(23,OAK),(21,WOOD),(15,OAK),(13,WOOD),(9,IRON),(6,INK)]:
-            m.disc(0,35+(24-r)*.06,0,r,.55,c,sides=24)
-        for x in [-13,13]:
-            for z in [-12,12]:cap(m,x,35.6,z)
-        label(m,0,36,-18,13,True)
+        m.disc(0,2,0,28,4,NAVY,sides=32,bevel=.7)
+        for y in range(5,32,3):
+            m.disc(0,y,0,25,3.1,BRASS if y%2 else RED,sides=32,bevel=.6)
+        for r in range(24,9,-3):
+            m.disc(0,31+(24-r)*.09,0,r,2,"dd7839" if r%2 else "ae552d",sides=32,bevel=.5)
+        for i in range(32):
+            with m.turn((0,0,0),i*11.25):
+                b(0,33,26,5.6,4,3,PLATE,.35)
+        for a in [45,-45]:
+            with m.turn((0,0,0),a):
+                b(0,35,0,52,3.5,6,PLATE,.55)
+                for x in [-19,19]:cap(m,x,37,0)
+        for y,r,h,c in [(35,11,5,NAVY),(38,9,2,IRON),(39,7,1,INK)]:
+            m.disc(0,y,0,r,h,c,sides=24,bevel=.35)
     if k=="clean-stores":
         b(0,2,0,70,4,53,PLATE,.8,3)
         for x,z,c in [(-22,-10,FOAM),(-1,-10,PALE),(20,-10,CORAL),(-22,12,TEAL)]:
@@ -322,10 +386,11 @@ def tray(m,k):
             with m.turn((0,0,0),[7,-5,0,-16,13][i]):
                 b(0,5+3*i,0,65-3*i,3,46-i*2,[TEAL,IRON,PLATE,OAK,JADE][i],.6,2)
                 b(-12,6.6+3*i,-8,26,.4,4,BRASS)
-        bearing(m,14,19,4,11)
+        for j in range(4):b(-19+j*5,19.4,-10,3,.6,6,AMBER)
+        bearing(m,14,19,4,11,IRON)
         bearing(m,-9,19,6,6)
         return
-    b(0,4,0,w-2,2,d-2,JADE,.4)
+    b(0,4,0,w-2,2,d-2,INK,.4)
     for s in [-1,1]:
         if cage:
             for x in range(-36,37,9):b(x,19,s*28,1.3,34,1.3,IRON)
@@ -339,13 +404,14 @@ def tray(m,k):
         for x in [-24,0,24]:b(x,9,0,2,9,41,PLATE)
         for j in range(8):
             x,z=(j%4-1.5)*24,(-1 if j<4 else 1)*10
-            for dx,dz in [(-5,-3),(4,-3),(0,4)]:
+            for dx,dz in ([(-6,0),(0,1),(6,-1)] if j%3==0 else [(-5,-3),(4,-3),(0,4)]):
                 if j%3:
                     m.disc(x+dx,9,z+dz,3.6,7,BRASS if j%2 else IRON,sides=6,bevel=.5)
                     m.disc(x+dx,12.6,z+dz,1.6,.4,INK,sides=8)
+                    m.disc(x+dx,5.6,z+dz,4.5,1.1,PLATE,sides=10)
                 else:
-                    m.disc(x+dx,8,z+dz,1.3,7,SILVER,"z")
-                    m.disc(x+dx,8,z+dz-3,2.7,2,IRON,"z",6)
+                    m.disc(x+dx,7.65,z+dz,1.3,11,SILVER,"z")
+                    m.disc(x+dx,7.65,z+dz-5,2.7,2,IRON,"z",6)
             if j>=4:label(m,x,8,d/2+.1,12)
     if k=="rotor-tray":
         for x,z,r in [(-15,-4,16),(14,9,11),(20,-12,8),(-19,17,5)]:
@@ -353,7 +419,10 @@ def tray(m,k):
             if r>=11:
                 for a in [0,60,120]:
                     with m.turn((x,12,z),a):b(x,11,z,r*1.7,2,3,BRASS,.5)
+                for a in range(0,360,45):
+                    with m.turn((x,12,z),a):b(x+r*.66,12,z,4,2.4,3,AMBER,.4)
                 m.disc(x,14,z,r/4,7,IRON)
+                m.disc(x,17.6,z,r/7,.5,INK)
     if k=="offcut-basket" or cage:
         for i in range(10):
             x,z=(i*19%43)-21,(i*13%28)-14
@@ -363,9 +432,16 @@ def tray(m,k):
                     b(x,y,z,26,5,8,PLATE if i%2 else RUST,.7)
                     bearing(m,x+4,y+2,z,5)
                 else:
-                    b(x,y,z,24,1.2,13,[RED,OAK,BRASS,RUST,INK][i%5],.3,3)
+                    b(x,y,z,24,1.2,13,[RED,OAK,BRASS,RUST,JADE][i%5],.3,3)
+                    for j in [-7,0,7]:m.disc(x+j,y+.65,z+3,1,.2,INK,sides=8)
                     b(x,y+.7,z-4,17,.2,1,PAPER)
-        if cage:label(m,0,29,d/2+1,18)
+        if cage:
+            label(m,0,29,d/2+1,18)
+            bearing(m,6,30,-3,12,BRASS)
+            for i in range(10):
+                with m.turn((6,30,-3),36*i):b(6,33,9,4,5,4,AMBER,.4)
+            for x in [-36,36]:
+                for z in [-26,26]:cap(m,x,36,z)
 
 
 def shelf(m,k):
@@ -382,6 +458,7 @@ def shelf(m,k):
             for y in [36,70]:b(x,y,0,45,3,6,PLATE,.5)
         b(0,74,0,105,5,8,TEAL,.65)
         stripes(m,0,76.7,0,9,True)
+        for x in [-43,43]:cap(m,x,76.6,0)
         stripes(m,0,70,3.2,8)
         return
     for x in [-49,49]:
@@ -399,11 +476,12 @@ def shelf(m,k):
             else:
                 r=13
                 b(x,y+2.7,0,26,1.7,29,OAK,.3)
-                m.disc(x,y+16,0,r,29,[CORAL,BLUE,PAPER][i],"z",20,.5)
+                m.disc(x,y+16,0,r,29,[CORAL,"427887","c59464"][i],"z",20,.5)
                 for s in [-1,1]:
                     for a,c in [(12,RUST),(11,OAK),(9,PAPER),(6,WOOD),(4,INK)]:
                         m.disc(x,y+16,s*(14.7+(12-a)*.11),a,.6,c,"z",16)
-                b(x,y+29,0,6,1,26,WHITE)
+                b(x,y+29,0,6,1,26,PAPER)
+                b(x,y+29.6,-6,3,.4,6,RUST)
         label(m,0,y,20.6,14)
 
 
