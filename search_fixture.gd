@@ -1,7 +1,11 @@
 extends StaticBody2D
 
 const Furnishing := preload("res://pixel_top/furnishing.gd")
+const Options := preload("res://factory/display_options.gd")
 const TableArt := preload("res://pixel_top/foundry/sorting-table.png")
+const ClassicTable := preload("res://pixel_top/furniture/sorting-table.svg")
+const SafeLid := preload("res://pixel_top/storage/electronic-safe.svg")
+const ClassicSafe := preload("res://pixel_top/storage/classic-safe.svg")
 const Shadow:=preload("res://factory/ground_shadow.gd")
 const FRAMES:={"locker-low":Vector2(2.37,1.02),"locker-tall":Vector2(.98,.86),"crate":Vector2(1.45,1.04),"toolbox":Vector2(1.02,.64),"safe":Vector2(1.12,1.21),"cart":Vector2(1.82,1),"rack":Vector2(1.78,.91),"divider":Vector2(1.82,.80)}
 const SOLIDS:={"locker-low":Vector2(2.28,.86),"locker-tall":Vector2(.89,.72),"crate":Vector2(1.38,.98),"toolbox":Vector2(.94,.53),"safe":Vector2(1.02,1.03),"cart":Vector2(1.72,.90),"rack":Vector2(1.63,.80),"divider":Vector2(1.70,.68)}
@@ -102,7 +106,7 @@ func title()->String:
 func prepare(id:String,can_search:bool,fit:=Vector2.ONE,table_size:=Vector2.ZERO)->void:
 	kind=id
 	searchable=can_search
-	picture=preload("res://pixel_top/storage/electronic-safe.svg") if passcode else load("res://prop-art/"+id+".png")
+	picture=(SafeLid if Options.foundry else ClassicSafe) if passcode else load("res://prop-art/"+id+".png")
 	var visual:Vector2=FRAMES[id]*40.0*fit
 	var size:Vector2=SOLIDS[id]*40.0*fit
 	footprint=Rect2(-size*.5,size)
@@ -186,7 +190,7 @@ func survey_bounds()->Rect2:
 
 func _draw()->void:
 	if table:
-		draw_texture_rect(TableArt,solid_bounds,false)
+		draw_texture_rect(TableArt if Options.foundry else ClassicTable,solid_bounds,false)
 		draw_rect(Rect2(footprint.position+Vector2(.8,.6),footprint.size),Color("#34261955"))
 	elif not overhead and kind in ["crate","locker-low","rack"]:
 		var outline:=footprint.grow(3.5)
@@ -195,14 +199,21 @@ func _draw()->void:
 				var p:=outline.size*.5*Vector2(x,y)
 				draw_polyline(PackedVector2Array([p-Vector2(x*4,0),p,p-Vector2(0,y*3)]),Color("#c8bd94a8"),.65,true)
 	if not overhead and not table:Shadow.paint(self,footprint.grow(-.8),HEIGHT[kind])
-	var area := footprint if passcode else frame
-	draw_texture_rect(picture,area,false)
-	if passcode:
-		# The indicator strip sits on the lid next to the sliding door.
+	if not passcode:
+		draw_texture_rect(picture,frame,false)
+	else:
 		var led := Color("#77ffcd") if door.opened else Color("#ffbe63")
-		var unit := area.size / picture.get_size()
-		for i in 4:
-			draw_rect(Rect2(area.position + Vector2(33+i*8,78)*unit,Vector2(6,4)*unit),led)
+		if Options.foundry:
+			draw_texture_rect(picture,footprint,false)
+			var unit := footprint.size / picture.get_size()
+			for i in 4:
+				draw_rect(Rect2(footprint.position + Vector2(33+i*8,78)*unit,Vector2(6,4)*unit),led)
+		else:
+			draw_set_transform(Vector2.ZERO,-global_rotation,footprint.size/picture.get_size())
+			draw_texture(picture,Vector2(-48,-48))
+			for i in 4:
+				draw_rect(Rect2(-15+i*8,-21,6,4),led)
+			draw_set_transform(Vector2.ZERO)
 	if not overhead and door and door.opened:
 		var depth:=footprint.size.y*.30 if door is HingedCabinet else 4.0
 		var lip:=Rect2(footprint.position.x+2,footprint.end.y-depth-1,footprint.size.x-4,depth)

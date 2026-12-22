@@ -7,6 +7,7 @@ static var settings_path := "user://display.cfg":
 		_pending.clear()
 		pearl = _saved_fabric()
 		marker_style = _saved_marker()
+		foundry = _saved_foundry()
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
 
@@ -46,6 +47,12 @@ enum MarkerStyle { ORIGINAL, PR4, REDRAWN, ARROW }
 const MARKER_VALUES := [true, "pr4", "redrawn", false]
 static var marker_style := _saved_marker()
 
+static var foundry := _saved_foundry()
+
+static func _saved_foundry() -> bool:
+	var cfg := ConfigFile.new()
+	return cfg.load(settings_path) == OK and cfg.get_value("map", "foundry", false) == true
+
 static func _saved_marker() -> int:
 	var cfg := ConfigFile.new()
 	cfg.load(settings_path)
@@ -61,6 +68,8 @@ static func store_option(section: String, key: String, value: Variant) -> bool:
 	# Keep session changes across scenes and retry them together on the next write.
 	if section == "map" and key == "pixel_actor":
 		marker_style = maxi(0, MARKER_VALUES.find(value))
+	elif section == "map" and key == "foundry":
+		foundry = value
 	_pending.set_value(section, key, value)
 	var cfg := ConfigFile.new()
 	var result := cfg.load(settings_path)

@@ -27,6 +27,7 @@ func run() -> void:
 		push_error("Supply an absolute output directory after -- and use a graphical renderer.")
 		quit(2)
 		return
+	preload("res://factory/display_options.gd").foundry = "classic" not in args
 	out = args[0]
 	if DirAccess.make_dir_recursive_absolute(out)!=OK:
 		quit(2)

@@ -58,6 +58,7 @@ func _ready() -> void:
 	switch.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	$Menu.add_child(switch)
 	_add_fabric_switch()
+	_add_scene_switch()
 	var load_button := Button.new()
 	load_button.name = "Load"
 	load_button.text = "读档"
@@ -252,17 +253,33 @@ func _notification(what: int) -> void:
 		else:
 			Device.navigate_back(get_viewport())
 
-func _add_fabric_switch() -> void:
+func _appearance_button(id: String, width: float, inset: float) -> Button:
 	var button := Button.new()
-	button.name = "Outfit"
-	button.size = Vector2(148, 50)
+	button.name = id
+	button.size = Vector2(width, 50)
 	button.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
 	button.add_theme_font_size_override("font_size", 21)
 	_style_button(button, false)
 	$Menu.add_child(button)
-	var place := func(): button.position = Vector2(size.x-178, 30) - $Menu.position
+	var place := func(): button.position = Vector2(size.x-inset-width, 30) - $Menu.position
 	resized.connect(place)
 	place.call()
+	return button
+
+func _add_scene_switch() -> void:
+	var button := _appearance_button("SceneStyle", 216, 190)
+	var refresh := func():
+		button.text = "优化场景测试版  ⇄" if DisplayOptions.foundry else "原版场景  ⇄"
+		button.tooltip_text = "切换到原版场景" if DisplayOptions.foundry else "切换到优化场景测试版"
+	button.pressed.connect(func():
+		var saved := DisplayOptions.store_option("map", "foundry", not DisplayOptions.foundry)
+		refresh.call()
+		if not saved: button.tooltip_text = "场景选择尚未保存"
+	)
+	refresh.call()
+
+func _add_fabric_switch() -> void:
+	var button := _appearance_button("Outfit", 148, 30)
 	var refresh := func():
 		button.text = "白色衣装  ⇄" if DisplayOptions.pearl else "黑色衣装  ⇄"
 		button.tooltip_text = "换成黑色" if DisplayOptions.pearl else "换成白色"

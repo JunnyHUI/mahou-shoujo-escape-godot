@@ -2,6 +2,7 @@ extends Node2D
 
 const Feedback := preload("res://pixel_top/hook_fx.gd")
 const Icon := preload("res://pixel_top/thin_hook.svg")
+const Options := preload("res://factory/display_options.gd")
 const Overhead := preload("res://pixel_top/foundry/thin-hook.png")
 const Height := preload("res://items/item.gd").Height
 const ROOMS := ["清洁杂物间", "包装杂物间", "员工休息室"]
@@ -32,7 +33,7 @@ func _ready() -> void:
 	set_physics_process(false)
 
 func _draw() -> void:
-	draw_texture_rect(Overhead, ART_RECT, false)
+	draw_texture_rect(Overhead if Options.foundry else Icon, ART_RECT, false)
 
 func survey_bounds() -> Rect2:
 	return global_transform * ART_RECT
