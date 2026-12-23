@@ -52,13 +52,13 @@ text = "又白给了"
 
 [node name="Actions" type="Control" parent="Menu"]
 offset_left = 76.0
-offset_top = 570.0
+offset_top = 476.0
 offset_right = 704.0
-offset_bottom = 642.0
+offset_bottom = 548.0
 mouse_filter = 2
 
 [node name="Start" type="Button" parent="Menu/Actions"]
-offset_right = 206.0
+offset_right = 308.0
 offset_bottom = 72.0
 mouse_default_cursor_shape = 2
 theme_override_fonts/font = ExtResource("3")
@@ -82,18 +82,19 @@ horizontal_alignment = 2
 vertical_alignment = 1
 
 [node name="Debug" type="Button" parent="Menu/Actions"]
-offset_left = 364.0
-offset_right = 476.0
-offset_bottom = 72.0
+offset_left = 488.0
+offset_right = 628.0
+offset_bottom = 50.0
 mouse_default_cursor_shape = 2
 theme_override_fonts/font = ExtResource("3")
 theme_override_font_sizes/font_size = 20
 text = "调试模式"
 
 [node name="Abilities" type="Button" parent="Menu/Actions"]
-offset_left = 488.0
-offset_right = 628.0
-offset_bottom = 72.0
+offset_left = 138.0
+offset_top = 96.0
+offset_right = 296.0
+offset_bottom = 168.0
 mouse_default_cursor_shape = 2
 theme_override_fonts/font = ExtResource("3")
 theme_override_font_sizes/font_size = 22

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Terms := preload("res://factory/terms.gd")
+
 const Body := preload("res://player/body_parts.gd")
 const Binding := Body.Binding
 const Balance := preload("res://player/balance_struggle.gd")
@@ -328,6 +330,7 @@ func advance(delta: float) -> void:
 	if actor.locked or body.covered_by_suit(slot) or body.binding_at(slot) != target or ((target.gear or balance) and not body.allows_active(target, method, actor.dexterity_at(slot))):
 		cancel()
 		return
+	if method==Binding.Method.STRUGGLE and actor.spell_cooldowns.has("terms_fatigue"): delta *= 1.0-Terms.factor("arms")
 	if slip_round:
 		if not body.allows_active(target, Binding.Method.SLIP, actor.dexterity_at(slot)):
 			cancel()
@@ -341,7 +344,7 @@ func advance(delta: float) -> void:
 		slip_round.refresh_stage()
 		slip_round.hold_factor = actor.attribute_time_factor(slip_round.dexterity)
 		if slip_round.needs_frame():
-			_pay_qte(slip_round.advance(delta, actor.stamina_budget()))
+			_pay_qte(slip_round.advance(delta, actor.stamina_budget()/(1.0+Terms.factor("effort"))))
 		return
 	if balance:
 		var force: int = actor.struggle_strength_at(slot)
@@ -354,7 +357,7 @@ func advance(delta: float) -> void:
 		balance.hold_factor = actor.attribute_time_factor(actor.personal_strength_at(slot))
 		if balance.held[0] or balance.held[1]:
 			_use_muscle()
-		_pay_qte(balance.advance(delta, actor.stamina_budget()))
+		_pay_qte(balance.advance(delta, actor.stamina_budget()/(1.0+Terms.factor("effort"))))
 		if not balance:
 			return
 		if actor.stamina <= 0.0:
@@ -399,13 +402,14 @@ func advance(delta: float) -> void:
 	var item := target
 	var point := slot
 	var time_factor: float = actor.attribute_time_factor(target.action_dexterity(actor.dexterity_at(point))) if method == Binding.Method.SLIP else actor.attribute_time_factor(actor.personal_strength_at(slot))
-	var funded := minf(delta, actor.stamina_budget() / FINISH_DRAIN)
+	var drain := FINISH_DRAIN*(1.0+Terms.factor("effort"))
+	var funded := minf(delta, actor.stamina_budget() / drain)
 	if funded > 0.0:
 		_use_muscle()
 	var used := body.advance_loose_escape(point, method, actor.struggle_strength_at, actor.dexterity_at,
 			funded / time_factor, _channel_oiled, not _channel_started)
 	_channel_started = target == item and used > 0.0
-	actor.spend_stamina(used * time_factor * FINISH_DRAIN)
+	actor.spend_stamina(used * time_factor * drain)
 	if body.binding_at(point) != item:
 		if target == item:
 			cancel()
@@ -464,7 +468,7 @@ func _finish_tool() -> void:
 		actor.action_resolved.emit(body.pierce_suit(point))
 		return
 	if way in [Binding.Method.KEY, Binding.Method.PICK]:
-		body.unlock(point)
+		if body.unlock(point): actor.manual_unlock.emit()
 	else:
 		body.apply_tool(point, way, fraction)
 	actor.action_resolved.emit(true)
@@ -487,7 +491,7 @@ func _resolve_escape(point: StringName, way: Binding.Method, result: Balance = n
 func _pay_qte(cost: float) -> void:
 	# Resource changes from this payment are emitted synchronously, including interruptions.
 	paying_qte_stamina = true
-	var paid: float = actor.spend_stamina(cost)
+	var paid: float = actor.spend_stamina(cost*(1.0+Terms.factor("effort")))
 	paying_qte_stamina = false
 	if paid > 0.0:
 		qte_stamina_spent.emit(paid)

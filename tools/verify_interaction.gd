@@ -126,6 +126,12 @@ func check_patrol_labels(stage) -> void:
 	await process_frame
 	check(draws[0] > 0, "initial tag draw")
 	draws[0] = 0
+	var pulses := [0]
+	survey._focus.draw.connect(func(): pulses[0] += 1)
+	survey._focus_tween.custom_step(0.12)
+	await process_frame
+	check(pulses[0] == 1 and survey._focus_glow > 0, "selection pulse drawn")
+	check(draws[0] == 0, "selection pulse redrew unrelated tags")
 	unit.global_position.x += 350
 	survey._process(0.0)
 	await process_frame

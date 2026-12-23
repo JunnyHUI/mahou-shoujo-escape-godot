@@ -98,7 +98,50 @@ func generate(source: Dictionary, run_seed: int) -> Dictionary:
 	for i in PATROL_ROOMS.size():
 		plan.circuits[i] = room_paths[PATROL_ROOMS[i]]
 	_outline()
+	# A dedicated stream keeps emplacement rolls independent of loot and patrols.
+	rng.seed = run_seed ^ 0x54555252
+	plan.turret_candidates = _turret_candidates()
 	return plan
+
+# Candidate coordinates are in plan units. Keep both flanks until the clearance pass.
+func _turret_candidates() -> Array:
+	var doors := []
+	var corners := []
+	var flanks := []
+	var junctions := []
+	for d in plan.doors:
+		var room: String = d[3]
+		if room == "旧工具间" or branches.has(room): continue
+		var p := Vector2(d[0],d[1])
+		var normal: Vector2 = -plan.exit_direction
+		if rooms.has(room):
+			var delta: Vector2 = p - (rooms[room].get_center() + plan.shifts[room])
+			normal = Vector2(signf(delta.x),0) if d[2] else Vector2(0,signf(delta.y))
+		for side in [-1,1]:
+			doors.append(p + normal * rng.randf_range(32,52) + normal.orthogonal() * side * 10)
+	for path: Array in plan.branches.values():
+		for i in range(1,path.size()-1):
+			var bend: Vector2 = path[i]
+			var incoming: Vector2 = path[i-1].direction_to(bend)
+			var outgoing := bend.direction_to(path[i+1])
+			if absf(incoming.dot(outgoing)) > 0.01: continue
+			corners.append(bend - incoming * 2 + outgoing * rng.randf_range(6,24))
+			corners.append(bend - outgoing * 2 - incoming * 6)
+	for cover in plan.cover:
+		var box := Rect2(cover[0],cover[1],cover[2],cover[3])
+		var axis := Vector2.RIGHT if box.size.x > box.size.y else Vector2.DOWN
+		for side in [-1,1]:
+			flanks.append(box.get_center() + axis * side * rng.randf_range(30,46))
+	for lane in lanes:
+		for i in 2:
+			var along: Vector2 = lane[i].direction_to(lane[1-i])
+			junctions.append(lane[i] + along * rng.randf_range(26,62) + along.orthogonal() * rng.randf_range(-16,16))
+	var groups := [doors,corners,flanks,junctions]
+	for group in groups: shuffle(group)
+	# Two draws per category allow a run to skip a type, or favour it.
+	groups.append_array(groups.duplicate())
+	shuffle(groups)
+	return groups
 
 # Each wing has an independent outline. Crossings join staggered levels through doglegs.
 func _wings(main: Array, ends: Array) -> void:

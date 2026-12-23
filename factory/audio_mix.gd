@@ -3,7 +3,7 @@ extends RefCounted
 const Options := preload("res://factory/display_options.gd")
 const CHANNELS := {
 	&"Master": "总音量", &"Voice": "角色语音", &"Motor": "震动音效",
-	&"Effects": "其他音效", &"Interface": "界面音效"
+	&"Speaker": "自带音响", &"Effects": "其他音效", &"Interface": "界面音效"
 }
 
 static var levels := {}
@@ -23,6 +23,8 @@ static func route(channel: StringName) -> StringName:
 				AudioServer.set_bus_name(index, key)
 				AudioServer.set_bus_send(index, &"Master")
 			var pair = saved.get(String(key)) if saved is Dictionary else null
+			if key == &"Speaker" and pair == null and saved is Dictionary:
+				pair = saved.get("Effects")
 			if pair is Array and pair.size() == 2 and pair[0] is int and pair[1] is bool:
 				adjust(key, pair[0], pair[1])
 			else:

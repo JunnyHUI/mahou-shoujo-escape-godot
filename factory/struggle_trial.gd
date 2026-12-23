@@ -708,12 +708,12 @@ func _refresh_slip_result(slip: Slip) -> void:
 		if slip.exhausted:
 			_show_result("体力不足")
 		elif slip.binding.slip_floor_ratio() > 0.0 and slip.binding.slip_room() <= 0.000001:
-			_show_result("先松开加固带，再脱下单手套")
+			_show_result("需先松开加固带")
 		elif stage >= Binding.State.LOOSE:
 			_show_drain(inspector.actor.escape.FINISH_DRAIN)
 			_show_result(Binding.STATE_NAMES[stage])
 		else:
-			_show_result("挣扎或滑脱耐久 ≤ %d%%" % roundi(100 * Binding.slip_threshold(slip.dexterity)))
+			_show_result("任一耐久 ≤ %d%% 可滑脱" % roundi(100 * Binding.slip_threshold(slip.dexterity)))
 		result.add_theme_color_override("font_color", Board.MINT if stage >= Binding.State.LOOSE else Board.CORAL)
 	else:
 		_show_drain(Slip.STAMINA_RATE)
@@ -820,17 +820,13 @@ func _reset_boards() -> void:
 func _labels() -> void:
 	var pad: bool = device.using_gamepad
 	again.text = "继续挣扎" if live else "重试　%s" % ("Y" if pad else Keys.label(&"retry"))
-	board.keys = PackedStringArray(["LT","RT"] if pad else (["左键","右键"] if mouse_keys else [Keys.label(&"move_west"),Keys.label(&"move_east")]))
-	board.accessibility_description = "LT / RT 分别控制左右两侧。" if pad else "%s / %s 或鼠标左右键分别控制左右两侧。" % [Keys.label(&"move_west"),Keys.label(&"move_east")]
+	board.set_controls(device.using_touch, pad, mouse_keys)
 	if device.using_touch:
-		board.keys = PackedStringArray(["向左","向右"])
-		board.accessibility_description = "按住亮起的一侧，或向那一侧拖动。两侧都亮时，用双指同时按住。"
 		again.text = "继续挣扎" if live else "重试"
 	pause_button.tooltip_text = "暂停" if device.using_touch else "暂停　" + Keys.label(&"trial_pause")
 	slip_board.keys = board.keys
 	slip_board.accessibility_description = board.accessibility_description
 	slip_board.queue_redraw()
-	board.queue_redraw()
 
 func _set_input(side: int, source: StringName, down: bool) -> void:
 	if suspended or (not round_state and not slip_board.trial):

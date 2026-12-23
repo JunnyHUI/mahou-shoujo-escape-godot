@@ -69,25 +69,26 @@ func _start_intro() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
+	var checking := actor.balance.checking()
 	if intro.visible:
 		var duration := intro.last_frame / intro.fps
 		elapsed += delta
-		if elapsed >= duration or not actor.balance.checking():
+		if elapsed >= duration or not checking:
 			intro.hide()
 			hud.action_feed.z_index = 0
 			hud.event_log.z_index = 0
-			if actor.balance.checking():
+			if checking:
 				actor.balance.start_input_window()
 			get_tree().paused = false
 			process_mode = Node.PROCESS_MODE_INHERIT
 		else:
 			intro.seek(elapsed * intro.fps)
 			intro.modulate.a = smoothstep(0.0, 0.12, elapsed) * smoothstep(0.0, 0.12, duration - elapsed)
-	if anticipating and not actor.balance.checking():
+	if anticipating and not checking:
 		stick.clear()
 	anticipating = actor.balance.remaining > 0.0
-	result_left = 0.0 if actor.balance.checking() else maxf(0.0, result_left - delta)
-	visible = actor.in_jump() or actor.balance.checking() or result_left > 0.0
+	result_left = 0.0 if checking else maxf(0.0, result_left - delta)
+	visible = actor.in_jump() or checking or result_left > 0.0
 	if visible:
 		queue_redraw()
 
@@ -246,7 +247,7 @@ func _draw_direction(center: Vector2, code: int, tint: Color) -> void:
 		draw_polyline(PackedVector2Array([center + side, center + dir * 10, center - side]), tint, 3.5, true)
 	else:
 		var caption := Keys.fall_label(code)
-		var points := 25 if caption.length() < 3 else maxi(10, 60 / caption.length())
+		var points := Keys.fit_key(hud.ui_font, caption, 42, 25)
 		draw_string(hud.ui_font, center + Vector2(-23, points * .36), caption, HORIZONTAL_ALIGNMENT_CENTER, 46, points, tint)
 
 func _draw_check(center: Vector2, tint: Color) -> void:

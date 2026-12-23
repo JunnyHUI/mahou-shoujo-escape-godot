@@ -30,14 +30,10 @@ static var NavyLegs: Texture2D:
 	get: return StandingLayer.Options.fabric("res://factory/art/portrait_legs_navy.png")
 static var NavyAnkles: Texture2D:
 	get: return StandingLayer.Options.fabric("res://factory/art/portrait_ankle_cuffs_navy.png")
-static var NavyHeels: Texture2D:
-	get: return StandingLayer.Options.fabric("res://factory/art/portrait_high_heels_navy.png")
 static var ToeCuffs: Texture2D:
 	get: return StandingLayer.Options.fabric("res://factory/art/portrait_toe_cuffs.png")
 static var SpreadFeet: Texture2D:
 	get: return StandingLayer.Options.fabric("res://factory/art/portrait_spread_feet.png")
-static var HighHeels: Texture2D:
-	get: return StandingLayer.Options.fabric("res://factory/art/portrait_high_heels.png")
 static var AnkleCuffs: Texture2D:
 	get: return StandingLayer.Options.fabric("res://factory/art/portrait_ankle_cuffs.png")
 static var AnkleShackles: Texture2D:
@@ -64,6 +60,7 @@ var suit_frame := 0.0
 var suit_weight := 0.0
 static var suit_idle: PackedVector4Array = SuitFrontField.get_meta(&"idle")
 var unbound_back: PortraitMotion
+var prayer_back: TextureRect
 var armbinder_motion: PortraitMotion
 var armbinder_clip: ArrayMesh = preload("res://factory/art/qte/armbinder_idle.res")
 var figure := StandingLayer.new()
@@ -76,6 +73,7 @@ var rings := StandingLayer.new()
 var belt := StandingLayer.new()
 var chastity_belt := StandingLayer.new()
 var garter := StandingLayer.new()
+var ankle_stocks := StandingLayer.new()
 # Both reference plates are full portraits. Only the strap region shares the standing mesh.
 static var garter_frames := {}
 
@@ -113,6 +111,8 @@ var egg_lead := StandingLayer.new()
 var egg_layers: Array[StandingLayer] = [StandingLayer.new(), StandingLayer.new(), StandingLayer.new()]
 var egg_motors: Array[Body.Binding.Motor] = [null,null,null]
 const BellArt := preload("res://factory/art/portrait_bell_ring.tres")
+const BellCollar := preload("res://factory/art/portrait_bell_collar.tres")
+var collar_material := ShaderMaterial.new()
 var bell_angle := 0.0
 var bell_speed := 0.0
 var ring_material := ShaderMaterial.new()
@@ -122,7 +122,7 @@ var trimmed_harness: ShaderMaterial
 var eyes_material := ShaderMaterial.new()
 var belt_material := ShaderMaterial.new()
 var garter_material := ShaderMaterial.new()
-var front_materials: Array[ShaderMaterial] = [leg_material, cloth_material, eyes_material, ring_material, egg_material, belt_material, garter_material, insert_material, wand_material, wave_material]
+var front_materials: Array[ShaderMaterial] = [leg_material, cloth_material, eyes_material, ring_material, collar_material, egg_material, belt_material, garter_material, insert_material, wand_material, wave_material]
 var idle_time := 0.0
 var chest_position := Vector2.ZERO
 var chest_velocity := Vector2.ZERO
@@ -146,6 +146,7 @@ func _ready() -> void:
 	wave_material.shader = StandingLayer.shader_for(preload("res://factory/covered_wave.gdshader"))
 	egg_material.shader = StandingLayer.shader_for(preload("res://factory/egg_layer.gdshader"))
 	ring_material.shader = StandingLayer.shader_for(LayerShader, "RING_LAYER")
+	collar_material.shader = StandingLayer.shader_for(LayerShader, "COLLAR_LAYER")
 	cloth_material.shader = StandingLayer.shader_for(LayerShader)
 	eyes_material.shader = StandingLayer.shader_for(LayerShader)
 	belt_material.shader = StandingLayer.shader_for(LayerShader, "WAIST_LAYER")
@@ -176,7 +177,7 @@ func _ready() -> void:
 	collar.hide()
 	gag.hide()
 	blindfold.hide()
-	for layer in [mark, garter, arms, chest, rings, egg_lead, egg_layers[2], egg_layers[1], egg_layers[0], insert_layer, wand, belt, chastity_belt, armbinder_front, eye_expression, mouth_expression, gag, blindfold, collar]:
+	for layer in [mark, ankle_stocks, garter, arms, chest, rings, egg_lead, egg_layers[2], egg_layers[1], egg_layers[0], insert_layer, wand, belt, chastity_belt, armbinder_front, eye_expression, mouth_expression, gag, blindfold, collar]:
 		layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		layer.stretch_mode = figure.stretch_mode
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -201,13 +202,14 @@ func _ready() -> void:
 	_sync_eyes()
 
 static func _uses_unbound_art(body: Body) -> bool:
-	return body.get_parent().portrait_expression_tier() < 0
+	return body.get_parent().portrait_expression_tier() < 0 if body.get_parent() else not body.has_bindings()
 
 static func back_slot(body: Body, rope: UpperRope = null) -> StringName:
 	if body.sealed_suit: return &""
 	if body.is_worn(&"suit"): return &"suit"
 	# Only a fitting replaces the sleeve. A worn straight-arm set stays underneath it.
 	if rope and not rope.from_equipment: return &"rope_upper"
+	if body.wearing_jacket(): return &""
 	if body.is_worn(&"armbinder"): return &"armbinder"
 	if body.upper_rope: return &"rope_upper"
 	if _uses_unbound_art(body): return &"unbound"
@@ -262,7 +264,18 @@ func show_facing(body: Body, point: StringName, facing := Facing.AUTO, back_targ
 				StandingLayer.Options.fabric("res://factory/art/qte/unbound_atlas.png"), Rect2(386, 58, 836, 2310))
 	if unbound_back:
 		unbound_back.visible = back == &"unbound"
-	var enabled := back == &"armbinder"
+	var prayer := back == &"armbinder" and body.wearing_prayer_sleeve()
+	if prayer and not prayer_back:
+		prayer_back = TextureRect.new()
+		prayer_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		prayer_back.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		prayer_back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		add_child(prayer_back)
+		prayer_back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if prayer_back:
+		prayer_back.visible = prayer
+		if prayer: prayer_back.texture = StandingLayer.Options.fabric("res://factory/art/prayer_armbinder.png")
+	var enabled := back == &"armbinder" and not prayer
 	if enabled and not armbinder_motion:
 		armbinder_motion = _back_motion(armbinder_clip,
 				StandingLayer.Options.fabric("res://factory/art/qte/armbinder_atlas.webp"), Rect2(435, 30, 640, 2274))
@@ -381,18 +394,19 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	blindfold.surface.material = null if body.sealed_suit else cloth_material
 	gag.visible = not body.sealed_suit and mouth != null and mouth.kind in Body.Binding.MOUTH_KINDS
 	blindfold.visible = eyes != null and eyes.kind == Body.Binding.Kind.BLINDFOLD
-	collar.visible = not suited and neck != null and neck.kind == Body.Binding.Kind.COLLAR
+	collar.visible = body.shows_collar()
 	eye_expression.visible = not body.sealed_suit and not blindfold.visible
 	mouth_expression.visible = not body.sealed_suit and not gag.visible
 	refresh_expression(body)
 	var worn := 0
+	ankle_stocks.texture = preload("res://factory/art/ankle_stocks.tres") if body.wearing_stocks else null
 	var rope_slots := 0
 	var advanced_slots := 0
 	var navy_slots := 0
 	for i in Body.LIMBS[1].size():
 		var point: StringName = Body.LIMBS[1][i]
 		var leg := body.binding_at(point)
-		if leg and leg.kind != Body.Binding.Kind.GARTER and not body.covered_by_suit(point):
+		if leg and leg.kind not in [Body.Binding.Kind.GARTER, Body.Binding.Kind.ANKLE_STOCKS] and not body.covered_by_suit(point):
 			worn |= 1 << i
 			if leg.family == Body.Binding.Family.ROPE: rope_slots |= 1 << i
 			if leg.navy: navy_slots |= 1 << i
@@ -428,12 +442,18 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	leg_material.set_shader_parameter("cuff_pose", pose)
 	leg_material.set_shader_parameter("cuff_level", ankle.level if pose and ankle else 0)
 	leg_material.set_shader_parameter("wearing_heels", body.wearing_heels)
-	collar.texture = _belt_frame(Face, &"collar", 0, neck)
+	var has_bell := collar.visible and neck.kind == Body.Binding.Kind.BELL_COLLAR
+	collar.texture = BellCollar if has_bell else _belt_frame(Face, &"collar", 0, neck)
+	collar.surface.material = collar_material if has_bell else cloth_material
 	var full := body.active_effects.has(Body.Status.Id.ARMS_BOUND)
 	var grade := 3 if full else body.arm_impairment
-	var sleeve_on := body.is_worn(&"armbinder")
+	var sleeve_on := body.is_worn(&"armbinder") or body.jacket_upper()
 	# The shoulder straps come off together. Inner rope uses its own slots while the sleeve is on.
 	armbinder_front.texture = ArmbinderFront if sleeve_on and body.is_worn(&"shoulder_left") and not suited else null
+	if body.wearing_jacket() and not suited:
+		if not body.jacket_upper(): armbinder_front.texture = preload("res://factory/art/jacket_light.tres")
+		elif not body.jacket_wrist(): armbinder_front.texture = preload("res://factory/art/jacket_open.tres")
+		else: armbinder_front.texture = preload("res://factory/art/jacket.tres")
 	if sleeve_on:
 		# Only the upper arm belt remains visible under a sleeve.
 		grade = int(body.is_worn(&"mid_upper_arm"))
@@ -476,25 +496,29 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 		if chest.texture:
 			ring_frame = RingFrame.FULL_BELT if full else RingFrame.BELT
 		rings.texture = ChestLayers.get_frame_texture(&"rings" if ring_motor else &"tension_rings", ring_frame)
-	if rings.texture != BellArt:
+	if not _visible_bell():
 		bell_speed = 0.0
 		bell_angle = 0.0
 		ring_material.set_shader_parameter(&"bell_angle", 0.0)
+		collar_material.set_shader_parameter(&"bell_angle", 0.0)
 	var gear := body.binding_at(&"vagina_outer")
 	var worn_rope := gear != null and gear.kind == Body.Binding.Kind.CROTCH_ROPE
-	var chastity := gear != null and gear.kind == Body.Binding.Kind.CHASTITY_BELT and Body.BuildMode.allows_tools()
+	var chastity := body.is_worn(Body.Binding.CHASTITY)
 	# Keep the plate above the belt atlas even when the rope moves behind the leads.
 	chastity_belt.texture = load("res://factory/art/portrait_chastity_belt.tres") if chastity and figure.texture != UnboundArt else null
 	leg_material.set_shader_parameter(&"fitted_waist", chastity and figure.texture == BaseArt)
 	belt_material.set_shader_parameter(&"waist_y_only", worn_rope and upper_rope == null)
 	arms.surface.material = trimmed_harness if chastity and full else cloth_material
+	# External motor sits above the plate. Restore the usual order when the plate comes off.
+	if chastity != (wand.get_index() > chastity_belt.get_index()):
+		figure.move_child(wand,chastity_belt.get_index())
 	if worn_rope or (upper_rope and upper_rope.crotch):
 		# The rope passes over the mark but under the egg leads.
 		if belt.get_index() > rings.get_index():
 			figure.move_child(belt, rings.get_index())
 		belt.texture = UpperRope.crotch_frame(gear.level if worn_rope else upper_rope.grade)
 	else:
-		if belt.get_index() < wand.get_index() and not device:
+		if not chastity and belt.get_index() < wand.get_index() and not device:
 			figure.move_child(belt, wand.get_index())
 		belt.texture = _belt_frame(Layers, &"belt", int(full), gear) if gear and gear.kind == Body.Binding.Kind.CROTCH_BELT else null
 
@@ -503,11 +527,11 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 		patch = "rope_%d" % (gear.level if worn_rope else upper_rope.grade)
 	elif belt.texture:
 		patch = "belt_%d" % gear.level
-	_sync_insert(device if not suited else null,patch)
+	_sync_insert(device if not suited and not chastity else null,patch)
 	var front_hands := figure.texture == UnboundArt
 	garter.texture = _garter_frame(front_hands) if body.wears_garter() and not suited and not body.is_worn(Body.Binding.WAND) else null
 	garter_material.set_shader_parameter(&"garter_pose", 2 if front_hands else 1)
-	for layer: StandingLayer in [figure, mark, arms, chest, rings, belt, chastity_belt, armbinder_front, garter, blindfold, collar]:
+	for layer: StandingLayer in [figure, mark, ankle_stocks, arms, chest, rings, belt, chastity_belt, armbinder_front, garter, blindfold, collar]:
 		layer.sync_art()
 	if previous_art != figure.texture:
 		# Type II changes the fitted canvas even when the panel size stays fixed.
@@ -647,8 +671,8 @@ func _belt_frame(sheet: SpriteFrames, animation: StringName, frame: int, binding
 
 func refresh_expression(body: Body) -> void:
 	var actor := body.get_parent()
-	mark.visible = figure.texture not in [SuitArt,SuitIIArt] and actor.pleasure.mark_left > 0.0
-	var next := maxi(0, actor.portrait_expression_tier())
+	mark.visible = actor != null and figure.texture not in [SuitArt,SuitIIArt] and actor.pleasure.marked
+	var next := maxi(0, actor.portrait_expression_tier()) if actor else clampi(body.restraint_count / 3,0,4)
 	if next == expression_tier:
 		return
 	expression_tier = next
@@ -766,8 +790,11 @@ func _advance_suit(delta: float) -> void:
 			mat.set_shader_parameter(&"suit_pose", pose)
 			mat.set_shader_parameter(&"look", gaze)
 
+func _visible_bell() -> bool:
+	return rings.texture == BellArt or (collar.visible and collar.texture == BellCollar)
+
 func _bell_impulse(power: int) -> void:
-	if rings.texture != BellArt: return
+	if not _visible_bell(): return
 	bell_speed = clampf(bell_speed + (-1.0 if bell_speed < 0.0 else 1.0) * (4.0 + power * 3.5), -15.0, 15.0)
 
 func _process(delta: float) -> void:
@@ -777,7 +804,7 @@ func _process(delta: float) -> void:
 	if insert_motor: _sync_insert_light()
 	if wand_motor: _sync_wand_light()
 	if covered_ring or not covered_lower.is_empty(): _sync_covered_waves()
-	if rings.texture == BellArt and (bell_speed != 0.0 or bell_angle != 0.0):
+	if _visible_bell() and (bell_speed != 0.0 or bell_angle != 0.0):
 		var t := minf(delta, 0.1)
 		var old_angle := bell_angle
 		var wobble := (bell_speed + 5.0 * old_angle) / 24.0
@@ -786,7 +813,8 @@ func _process(delta: float) -> void:
 		if absf(bell_angle) + absf(bell_speed) < 0.001:
 			bell_angle = 0.0
 			bell_speed = 0.0
-		ring_material.set_shader_parameter(&"bell_angle", bell_angle)
+		ring_material.set_shader_parameter(&"bell_angle", bell_angle if rings.texture == BellArt else 0.0)
+		collar_material.set_shader_parameter(&"bell_angle", bell_angle)
 	if ring_motor and rings.surface.visible:
 		ring_material.set_shader_parameter(&"ring_light", ring_motor.light)
 	if figure.texture == SuitIIArt: return

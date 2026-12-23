@@ -1,14 +1,49 @@
 extends RefCounted
 
+const Terms := preload("res://factory/terms.gd")
+
 const SensitiveEquipment := preload("res://player/sensitive_equipment.gd")
 const Upper := preload("res://player/upper_rope_set.gd")
-enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND }
+enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND, JACKET, JACKET_BAND, BELL_COLLAR, ANAL_HOOK, PRAYER_ARMBINDER, ANKLE_STOCKS }
 # Neutral points on the 1488 x 2208 raised-leg canvas, including its 28 px border.
 const FOOT_HOOKS := {
 	&"toes": {"profile": &"foot", "back": false, "anchor": Vector2(1232,125), "radius": 16.0},
 	&"sole": {"profile": &"foot", "back": false, "anchor": Vector2(1166,272), "radius": 20.0},
 }
-const HOOK_ASSISTS := [&"toes", &"sole"] + Upper.SHOULDERS
+const JACKET_WRIST := &"armbinder"
+const REINFORCED_SLEEVES := [Kind.REINFORCED_ARMBINDER, Kind.PRAYER_ARMBINDER]
+const SLEEVES := [Kind.ARMBINDER] + REINFORCED_SLEEVES
+const JACKET_UPPER := &"armbinder_upper_band"
+const JACKET_PARTS := [Kind.JACKET, Kind.JACKET_BAND]
+const JACKET_PINS := [Vector2(217,485),Vector2(414,483),Vector2(185,613),Vector2(474,594)]
+const SLEEVE_BANDS := {
+	JACKET_UPPER: {"profile": &"upper_arm", "back": true, "anchor": Vector2(695,956), "radius": 20.0},
+	&"armbinder_wrist_band": {"profile": &"forearm", "back": true, "anchor": Vector2(759,1581), "radius": 18.0},
+}
+const ARM_HOOKS := [&"mid_upper_arm", &"above_elbow", &"below_elbow", &"mid_forearm", &"wrist", Upper.WRIST_SLOT]
+# Source coordinates before the title artwork is flipped. Both wrist slots share one point.
+const ARM_LEATHER := [Vector2(874,1040), Vector2(848,1210), Vector2(842,1375), Vector2(849,1572), Vector2(837,1680)]
+const ARM_ROPE := [
+	[Vector2(408,638), Vector2(433,743), Vector2.ZERO, Vector2(588,890), Vector2(565,823)],
+	[Vector2(423,724), Vector2(429,888), Vector2(559,967), Vector2(551,1068), Vector2(546,1192)],
+	[Vector2(340,743), Vector2(362,894), Vector2(616,936), Vector2(526,843), Vector2(548,772)],
+]
+const LEG_HOOKS := {
+	&"thigh_root": Vector2(331,1255),
+	&"mid_thigh": Vector2(331,1389),
+	&"above_knee": Vector2(331,1532),
+	&"below_knee": Vector2(331,1739),
+	&"mid_calf": Vector2(331,1868),
+}
+const FACE_HOOKS := [&"mouth", &"muzzle", &"eyes"]
+const FACE_PINS := {
+	Kind.BALL_GAG: Vector2(274,372), Kind.HARNESS_GAG: Vector2(274,372),
+	Kind.BIT_GAG: Vector2(277,376), Kind.CLOTH_GAG: Vector2(285,364),
+	Kind.X_GAG: Vector2(307,357), Kind.OPENER: Vector2(274,371),
+	Kind.MOUTH_PLUG: Vector2(337,381), Kind.MUZZLE: Vector2(274,374),
+	Kind.BLINDFOLD: Vector2(433,314),
+}
+const HOOK_ASSISTS := [JACKET_WRIST, JACKET_UPPER, &"toes", &"sole"] + Upper.SHOULDERS + [&"armbinder_wrist_band", &"thigh_root", &"mid_thigh", &"above_knee", &"below_knee", &"mid_calf"] + ARM_HOOKS + FACE_HOOKS
 const TAPE_HANDS := [&"tape_left", &"tape_right"]
 const TAPE_OUTER := &"tape_together"
 const TAPE_SLOTS := TAPE_HANDS + [TAPE_OUTER]
@@ -28,21 +63,26 @@ const LIGHT_GAGS := [Kind.BIT_GAG, Kind.CLOTH_GAG, Kind.X_GAG]
 const MOUTH_KINDS := [Kind.BALL_GAG, Kind.HARNESS_GAG, Kind.OPENER, Kind.CLOTH_WAD, Kind.MOUTH_PLUG] + LIGHT_GAGS
 const BIT_GAG_PENALTY_PERCENT := 20
 const METAL_CUFF_DURABILITY := 999.0
-const SHACKLES := [Kind.HANDCUFFS, Kind.FINGER_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES]
+const SHACKLES := [Kind.HANDCUFFS, Kind.FINGER_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES, Kind.ANKLE_STOCKS]
+const HEAVY_SHACKLES := [Kind.HANDCUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES]
 const CUFFS_BY_SLOT := {
 	&"wrist": [Kind.HANDCUFFS],
 	&"fingers": [Kind.FINGER_CUFFS],
-	&"ankle": [Kind.LEATHER_ANKLE_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES],
+	&"ankle": [Kind.LEATHER_ANKLE_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES, Kind.ANKLE_STOCKS],
 	&"toes": [Kind.TOE_CUFFS],
 }
 const BELT_GRADES := ["普通", "高级", "强化"]
 const BELT_NAMES := {Kind.BELT: "拘束皮带", Kind.FINE_BELT: "细拘束皮带"}
-const ROPE_COLORS := ["浅棕", "红色", "蓝色"]
+const ACCESSORY_NAMES := {Kind.CROTCH_BELT: "股间皮带", Kind.COLLAR: "皮革项圈", Kind.BELL_COLLAR: "铃铛项圈"}
 const ROPE_NAMES := {Kind.ROPE: "拘束绳", Kind.FINE_ROPE: "细拘束绳", Kind.UPPER_ROPE: "上身绳缚", Kind.CROTCH_ROPE: "股绳"}
-const CROTCH_KINDS := [Kind.CROTCH_BELT, Kind.CROTCH_ROPE, Kind.CHASTITY_BELT]
+const CROTCH_KINDS := [Kind.CROTCH_BELT, Kind.CROTCH_ROPE]
+const ChastityGear := preload("res://items/chastity_belt.tres")
+const CHASTITY := &"chastity_front"
+const CHASTITY_BACK := &"chastity_back"
 const CrotchGear := preload("res://items/crotch_belt.tres")
 const Motor := preload("res://player/vibration/motor.gd")
 const BEADS := &"anus_inner"
+const PULL_KINDS := [Kind.BEADS, Kind.ANAL_HOOK]
 const BEAD_SIZES := {
 	2: {"label":"小型","strength":7,"gain":3,"pulse":1.0},
 	3: {"label":"中型","strength":10,"gain":5,"pulse":1.5},
@@ -59,9 +99,11 @@ const EGG_SITES := {&"anus_inner":"后庭内", &"vagina_inner":"小穴内"}
 var egg_site := &""
 const RING_RELEASE_GAIN := {Kind.TENSION_RING: 2.0, Kind.BELL_RING: 2.0, Kind.VIBRATION_RING: Motor.RELEASE_GAIN}
 var motor: Motor
+const ACCESSORIES := RINGS + [Kind.VIBRATION_EGG, Kind.GARTER, Kind.WAND, Kind.INSERT_WAND] + PULL_KINDS
 var is_accessory: bool:
-	get: return kind in RINGS or kind in [Kind.VIBRATION_EGG, Kind.GARTER, Kind.WAND, Kind.INSERT_WAND, Kind.BEADS]
+	get: return kind in ACCESSORIES
 const TYPES := {
+	Kind.ANAL_HOOK: {"name":"肛钩", "level":3, "maximum":100.0, "ordinary_lock":false},
 	Kind.BEADS: {"name":"拉珠", "level":3, "maximum":100.0, "ordinary_lock":false},
 	Kind.INSERT_WAND: {"name":"插入式震动棒", "level":4, "maximum":1.0, "ordinary_lock":false},
 	Kind.WAND: {"name":"震动棒", "level":3, "maximum":1.0, "ordinary_lock":false},
@@ -90,33 +132,57 @@ const TYPES := {
 	Kind.BALL_GAG: {"name": "普通口球", "dildo_name": "普通假阳具口球", "level": 2, "maximum": 45.0},
 	Kind.BLINDFOLD: {"name": "皮革眼罩", "family": Family.LEATHER, "level": 2, "maximum": 60.0},
 	Kind.CROTCH_ROPE: {"name": BELT_GRADES[0] + ROPE_NAMES[Kind.CROTCH_ROPE], "family": Family.ROPE, "level": 2, "maximum": 60.0, "gear": CrotchGear},
-	Kind.CROTCH_BELT: {"name": "股间皮带", "family": Family.LEATHER, "ordinary_lock": true, "level": 2, "maximum": 60.0, "gear": CrotchGear},
-	Kind.CHASTITY_BELT: {"name": "贞操带", "family": Family.LEATHER, "ordinary_lock": true, "level": 2, "maximum": 60.0, "gear": CrotchGear},
+	Kind.CROTCH_BELT: {"name": BELT_GRADES[0] + ACCESSORY_NAMES[Kind.CROTCH_BELT], "family": Family.LEATHER, "ordinary_lock": true, "level": 2, "maximum": 60.0, "gear": CrotchGear},
+	Kind.CHASTITY_BELT: {"name": "贞操带", "family": Family.CUFF, "ordinary_lock": true, "level": 2, "maximum": METAL_CUFF_DURABILITY, "gear": ChastityGear},
 	Kind.FINGER_CUFFS: {"name": "手指铐", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
 	Kind.SHORT_ANKLE_SHACKLES: {"name": "踝短镣", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
+	Kind.ANKLE_STOCKS: {"name": "木枷", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
 	Kind.ANKLE_SHACKLES: {"name": "踝镣铐", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
 	Kind.HANDCUFFS: {"name": "手铐", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
+	Kind.JACKET: {"name": "拘束衣", "family": Family.LEATHER, "level": 4, "maximum": 240.0},
+	Kind.JACKET_BAND: {"name": "加固皮带", "family": Family.LEATHER, "level": 4, "maximum": 180.0},
 	Kind.ARMBINDER: {"name": "单手套", "family": Family.LEATHER, "level": 3, "maximum": 180.0},
+	Kind.PRAYER_ARMBINDER: {"name": "背祷式单手套", "family": Family.LEATHER, "level": 3, "maximum": 180.0},
 	Kind.REINFORCED_ARMBINDER: {"name": "加固单手套", "family": Family.LEATHER, "level": 3, "maximum": 180.0},
 	Kind.REINFORCEMENT_BELT: {"name": "加固拘束皮带", "family": Family.LEATHER, "level": 3, "maximum": 60.0},
 	Kind.SHOULDER_STRAP: {"name": "单手套肩带", "family": Family.LEATHER, "level": 2, "maximum": 45.0},
 	Kind.HIGH_HEELS: {"name": "高跟鞋", "level": 2, "maximum": 60.0},
 	Kind.TOE_CUFFS: {"name": "趾铐", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
 	Kind.HARNESS_GAG: {"name": "马具口球", "dildo_name": "马具假阳具口球", "level": 3, "maximum": 60.0},
-	Kind.COLLAR: {"name": "普通皮革项圈", "family": Family.COLLAR, "level": 2, "maximum": 60.0},
+	Kind.BELL_COLLAR: {"name": BELT_GRADES[0] + ACCESSORY_NAMES[Kind.BELL_COLLAR], "family": Family.COLLAR, "level": 2, "maximum": 60.0},
+	Kind.COLLAR: {"name": BELT_GRADES[0] + ACCESSORY_NAMES[Kind.COLLAR], "family": Family.COLLAR, "level": 2, "maximum": 60.0},
 	Kind.LEATHER_ANKLE_CUFFS: {"name": "皮革踝铐", "family": Family.LEATHER, "level": 2, "maximum": 90.0},
 }
 const SLIP_BASE_THRESHOLD := 0.50
 const SLIP_THRESHOLD_PER_DEX := 0.04
 const SLIP_PROGRESS_BONUS := 1.0
-const COLLAR_STAMINA_FACTORS := [1.5, 1.25, 1.0, 1.0]
+enum Charm { NONE, TIGHTEN, MANA, BREATH, GUARD, TRACK, MOTION, COST, SENSE, ALARM }
+const CHARM_TEXT := [
+	"", "自动收紧 · 每 60 秒恢复 5 耐久，最多至贴身",
+	"魔力抑制 · 自然回魔 −15%", "呼吸限制 · 体力恢复 −10%",
+	"防拆术式 · 切割效果 −15%", "追踪定位 · 每 60 秒向附近巡逻员报告位置",
+	"动作监测 · 奔跑时发出近距离声响", "魔力干扰 · 施法消耗 +10%",
+	"拘束感应 · 每解除一件其他拘束具恢复 5 耐久，最多至贴身",
+	"逃脱警报 · 取下或切断时发出中等响声",
+]
+const CHARM_CHANCE := {2:25, 3:50, 4:80}
+var charm := Charm.NONE
+var charm_elapsed := 0.0
+
+static func charm_limit(grade: int) -> int:
+	return Charm.GUARD if grade == 2 else Charm.ALARM
+
+func roll_charm(rng: RandomNumberGenerator) -> void:
+	if rng.randi_range(0,99) < CHARM_CHANCE.get(level,0):
+		charm = rng.randi_range(1,charm_limit(level)) as Charm
+
+const COLLAR_STAMINA_FACTORS := [1.25, 1.10, 1.0, 1.0]
 const STRUGGLE_SCALE := 2.0
 const LOCK_BREAK_STRENGTH := 10
 const MAX_TIGHTEN_RATIO := 2.0
 const FITTED_RATIO := 0.75
 const LOOSE_RATIO := 0.50
 const MAX_LEVEL := 5
-const ADVANCED_BELT_NAME := "高级皮革拘束带"
 const ADVANCED_BELT_LEVEL := 3
 
 var kind: Kind
@@ -131,7 +197,7 @@ var is_chest_rope := false:
 			oiled_slips = 0
 var upper_rope: Upper
 var is_sleeve: bool:
-	get: return kind in [Kind.ARMBINDER, Kind.REINFORCED_ARMBINDER]
+	get: return kind in SLEEVES
 var reinforcements: Array = []
 var navy := false:
 	set(value): navy = value and supports_advanced_belt(kind)
@@ -156,7 +222,7 @@ var display_name: String:
 		if kind == Kind.BEADS: return BEAD_SIZES[level].label + TYPES[kind].name
 		if upper_rope:
 			return BELT_GRADES[level - 2] + Upper.FRONT_LABELS[upper_rope.front] + "＋" + Upper.BACK_LABELS[upper_rope.back]
-		if BELT_NAMES.has(kind) or ROPE_NAMES.has(kind):
+		if BELT_NAMES.has(kind) or ROPE_NAMES.has(kind) or ACCESSORY_NAMES.has(kind):
 			return belt_name(kind, level == ADVANCED_BELT_LEVEL, level == 4, CHEST_SLOTS[0] if is_chest_rope else &"")
 		if navy or advanced: return belt_name(kind, advanced, navy)
 		return TYPES[kind].dildo_name if dildo_gag else TYPES[kind].name
@@ -225,9 +291,26 @@ func can_unzip(slot: StringName = SUIT_FRONT) -> bool:
 	return ZIPPERS.has(kind) and not has_lock and not zipper_open
 
 func hook_target(slot: StringName, rear := true) -> Dictionary:
+	if kind == Kind.JACKET_BAND:
+		return {"profile": &"upper_arm", "back": false, "anchor": JACKET_PINS[0], "anchors": JACKET_PINS, "radius": 16.0}
+	if kind == Kind.JACKET:
+		return {"profile": &"forearm", "back": false, "anchor": Vector2(348, 841), "radius": 18.0}
 	if kind == Kind.LATEX_SUIT: return SUIT_ZIPS.get(slot, {})
 	if ZIPPERS.has(kind):
 		return ZIPPERS[kind]
+	if kind == Kind.REINFORCEMENT_BELT: return SLEEVE_BANDS.get(slot, {})
+	if slot in FACE_HOOKS and FACE_PINS.has(kind):
+		return {"profile": &"head", "back": false, "anchor": FACE_PINS[kind], "radius": 13.0}
+	if slot in ARM_HOOKS and kind in [Kind.BELT, Kind.FINE_BELT, Kind.ROPE, Kind.FINE_ROPE, Kind.UPPER_ROPE]:
+		var index := mini(ARM_HOOKS.find(slot), ARM_LEATHER.size() - 1)
+		var anchor: Vector2 = ARM_LEATHER[index]
+		if upper_rope or family == Family.ROPE:
+			anchor = ARM_ROPE[upper_rope.back if upper_rope else Upper.Back.STRAIGHT][index]
+		if anchor == Vector2.ZERO: return {}
+		return {"profile": [&"upper_arm", &"upper_arm", &"forearm", &"forearm", &"hand"][index], "back": true, "anchor": anchor, "radius": 17.0}
+	if LEG_HOOKS.has(slot) and kind in [Kind.BELT, Kind.FINE_BELT, Kind.ROPE, Kind.FINE_ROPE]:
+		var profile := &"calf" if slot in [&"below_knee", &"mid_calf"] else &"thigh"
+		return {"profile": profile, "back": false, "anchor": LEG_HOOKS[slot] + (Vector2(48,0) if family == Family.ROPE else Vector2.ZERO), "radius": 14.0}
 	if FOOT_HOOKS.has(slot): return FOOT_HOOKS[slot]
 	var side := Upper.SHOULDERS.find(slot)
 	if side >= 0:
@@ -238,7 +321,7 @@ func hook_target(slot: StringName, rear := true) -> Dictionary:
 	return {}
 
 var is_shackle: bool:
-	get: return kind in SHACKLES
+	get: return kind in SHACKLES or kind == Kind.CHASTITY_BELT
 var has_lock := false:
 	get: return suit_locks != 0 if kind == Kind.LATEX_SUIT else has_lock
 	set(value):
@@ -254,35 +337,47 @@ var family: Family:
 var lockable: bool:
 	get: return family != Family.ROPE and TYPES[kind].get("ordinary_lock", gear == null)
 var has_hand_fastening: bool:
-	get: return not is_tape and kind not in [Kind.PLUG_CORE, Kind.SHOULDER_STRAP, Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] and family != Family.CUFF and (not gear or (gear.escape_methods & (1 << Method.UNTIE)) != 0)
+	get: return kind not in JACKET_PARTS and not is_tape and kind not in [Kind.PLUG_CORE, Kind.SHOULDER_STRAP, Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] and (family != Family.CUFF or kind == Kind.CHASTITY_BELT) and (not gear or (gear.escape_methods & (1 << Method.UNTIE)) != 0)
 var has_slip_track: bool:
-	get: return not is_chest_rope and not is_tape and kind not in [Kind.PLUG_CORE, Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] and not is_shackle and not upper_band and not is_accessory and not gear and family != Family.COLLAR and kind != Kind.LEATHER_ANKLE_CUFFS
+	get: return kind not in JACKET_PARTS and not is_chest_rope and not is_tape and kind not in [Kind.PLUG_CORE, Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] and not is_shackle and not upper_band and not is_accessory and not gear and family != Family.COLLAR and kind != Kind.LEATHER_ANKLE_CUFFS
 var difficulty: int:
 	get: return level if level > 0 else 2
 var _practice_level: int
 var level: int:
 	get:
-		if kind in MOUTH_KINDS: return TYPES[kind].level
+		if kind in MOUTH_KINDS or kind in JACKET_PARTS: return TYPES[kind].level
 		if navy: return 4
 		if _practice_level > 0: return _practice_level
 		return ADVANCED_BELT_LEVEL if advanced else TYPES[kind].level
-var original_durability: float:
-	get: return TYPES[kind].maximum
+var worn_fit := Vector2.ZERO
+var original_durability: float
+var _struggle_durability: float
 var max_durability: float
 var durability: float
 var slip_max_durability: float
 var slip_durability: float
 var oiled_slips := 0
 
+# Also converts absolute wear in pre-rebalance saves. X tape uses mouth rules.
+static func durability_scale(type: Kind) -> float:
+	if type in TAPE_KINDS or type == Kind.X_GAG: return 0.8
+	if type in ACCESSORIES or type in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] or TYPES[type].get("family") == Family.CUFF:
+		return 1.0
+	return 0.9
+
 func _init(type: Kind, practice_level := 0, advanced_belt := false) -> void:
 	kind = type
+	# Round each base cap once, before fit and wear are applied.
+	var base: float = TYPES[kind].maximum * durability_scale(kind) * (1.0+Terms.factor("tough") if not is_accessory else 1.0)
+	original_durability = roundf(base)
+	_struggle_durability = roundf(base * STRUGGLE_SCALE)
 	if kind == Kind.BELL_RING and practice_level not in BELL_PULL: practice_level = 3
-	if kind == Kind.BEADS and practice_level not in BEAD_SIZES: practice_level = 3
+	if kind in PULL_KINDS and practice_level not in BEAD_SIZES: practice_level = 3
 	advanced = advanced_belt
 	has_lock = family == Family.CUFF or type == Kind.LEATHER_ANKLE_CUFFS
 	if TYPES[kind].has("gear"):
 		gear = TYPES[kind].gear.duplicate()
-	_practice_level = 0 if is_tape or is_shackle or kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II, Kind.INSERT_WAND] else clampi(practice_level, 0, MAX_LEVEL)
+	_practice_level = 0 if is_tape or is_shackle or kind in JACKET_PARTS or kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II, Kind.INSERT_WAND] else clampi(practice_level, 0, MAX_LEVEL)
 	if kind in [Kind.VIBRATION_RING, Kind.VIBRATION_EGG, Kind.WAND, Kind.INSERT_WAND]: motor = Motor.new(level,kind in [Kind.WAND, Kind.INSERT_WAND])
 	max_durability = initial_for(Method.STRUGGLE)
 	durability = max_durability
@@ -292,20 +387,18 @@ func _init(type: Kind, practice_level := 0, advanced_belt := false) -> void:
 static func belt_name(type: Kind, high: bool, blue := false, slot := &"") -> String:
 	var grade: String = BELT_GRADES[2 if blue else (1 if high else 0)]
 	if is_chest_rope_at(slot, type): return grade + "胸绳"
-	if type == Kind.CHASTITY_BELT: return (grade if high or blue else "") + TYPES[type].name
+	if ACCESSORY_NAMES.has(type): return grade + ACCESSORY_NAMES[type]
 	if ROPE_NAMES.has(type):
 		return grade + ROPE_NAMES[type]
 	if BELT_NAMES.has(type):
 		return grade + BELT_NAMES[type]
-	if type == Kind.LEATHER_ANKLE_CUFFS:
-		return "深蓝皮革踝铐" if blue else ("高级皮革踝铐" if high else TYPES[type].name)
-	return "深蓝皮革拘束带" if blue else (ADVANCED_BELT_NAME if high else TYPES[type].name)
+	return TYPES[type].name
 
 static func is_ordinary(type: Kind) -> bool:
 	return BELT_NAMES.has(type) or (type in [Kind.ROPE, Kind.FINE_ROPE])
 
 static func supports_advanced_belt(type: Kind) -> bool:
-	return is_ordinary(type) or type in CROTCH_KINDS or type in [Kind.COLLAR, Kind.LEATHER_ANKLE_CUFFS]
+	return is_ordinary(type) or type in CROTCH_KINDS or type in [Kind.CHASTITY_BELT, Kind.COLLAR, Kind.BELL_COLLAR, Kind.LEATHER_ANKLE_CUFFS]
 
 static func is_chest_rope_at(slot: StringName, type: int) -> bool:
 	return type == Kind.ROPE and slot in CHEST_SLOTS
@@ -332,12 +425,14 @@ static func covered_by_tape(worn: Dictionary, slot: StringName) -> bool:
 
 static func hand_capacity(worn: Dictionary) -> int:
 	if worn.has(SUIT_FRONT) or worn.has(&"armbinder") or worn.has(TAPE_OUTER): return 0
+	if worn.has(JACKET_UPPER) and worn[JACKET_UPPER].kind == Kind.JACKET_BAND: return 1
 	if has_separate_tape(worn): return 1
 	return 2 - int(worn.has(&"palm")) - int(worn.has(&"fingers"))
 
 static func kind_for(slot: StringName, primary := Family.LEATHER) -> Kind:
 	if slot in TAPE_HANDS: return Kind.TAPE_SEPARATE
 	if slot == TAPE_OUTER: return Kind.TAPE_TOGETHER
+	if slot in [CHASTITY, CHASTITY_BACK]: return Kind.CHASTITY_BELT
 	if slot == WAND: return Kind.WAND
 	if slot in EGG_SLOTS or slot in EGG_SITES: return Kind.VIBRATION_EGG
 	match slot:
@@ -360,16 +455,18 @@ func remaining_for(method: Method) -> float:
 	return slip_durability if method == Method.SLIP else durability
 
 func bead_strength() -> int:
+	if kind == Kind.ANAL_HOOK: return ceili(durability * int(BEAD_SIZES[level].strength) / 100.0)
 	return ceili(bead_count() * int(BEAD_SIZES[level].strength) / 10.)
 
 func bead_count() -> int:
+	if kind == Kind.ANAL_HOOK: return int(durability > 0.0)
 	return clampi(ceili(durability / 10.0),0,10)
 
 func initial_for(method: Method) -> float:
-	if kind == Kind.BEADS: return 100.0
+	if kind in PULL_KINDS: return 100.0
 	if family == Family.CUFF or kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II]:
 		return original_durability
-	return original_durability if method in [Method.SLIP, Method.OIL] else original_durability * STRUGGLE_SCALE
+	return original_durability if method in [Method.SLIP, Method.OIL] else _struggle_durability
 
 func set_fit(ratio: float, keep_modifiers := false) -> void:
 	if kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II]: return
@@ -492,6 +589,7 @@ func apply_tool(method: Method, fraction: float) -> bool:
 	if method not in [Method.CUT, Method.OIL] or not allows(method):
 		return false
 	var loss := initial_for(method) * (6 - difficulty) * fraction
+	if charm == Charm.GUARD: loss *= 0.85
 	if leaking:
 		receive_escape_damage(loss,Method.STRUGGLE,true)
 		return durability <= 0.0
@@ -516,7 +614,7 @@ static func slip_threshold(dexterity: int) -> float:
 func allows(method: Method, dexterity := 0) -> bool:
 	if is_tape or kind == Kind.PLUG_CORE: return method == Method.STRUGGLE
 	if is_chest_rope: return method in CHEST_ROPE_METHODS
-	if kind == Kind.BEADS: return method in [Method.STRUGGLE, Method.UNTIE]
+	if kind in PULL_KINDS: return method in [Method.STRUGGLE, Method.UNTIE]
 	if kind == Kind.WAND: return false
 	if is_accessory: return method == Method.UNTIE
 	if method in [Method.KEY, Method.PICK]:

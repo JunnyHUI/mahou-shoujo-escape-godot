@@ -16,21 +16,29 @@ const FloorPlan := preload("res://factory/floor.gd")
 const Patrol := preload("res://factory/patrol.gd")
 const ManaSpring := preload("res://factory/mana_spring.gd")
 const MagicBolt := preload("res://factory/magic_bolt.gd")
+const CaptureArm := preload("res://factory/capture_arm.gd")
+var capture_arms: Array[CaptureArm] = []
+var arm_memory := {}
+const LineTraps := preload("res://factory/line_traps.gd")
+var lines: LineTraps
+var line_memory := {}
 const ShockCapsule := preload("res://items/shock_capsule.gd")
+const DAZZLE_RADIUS := 1.0 * Patrol.UNITS_PER_METRE
+const BLINK_RADIUS := 1.5 * Patrol.UNITS_PER_METRE
 const BURST_RADIUS := 48.0
 @onready var area_aim := preload("res://factory/area_aim.gd").new()
 @onready var throw_button: Button = $Overlay/Location/InventoryBar.throw_button
 var _aim_screen := Vector2.INF
 const INFO_RANGE := 20.0
 enum Detail { BED, WALL, DOOR, OPEN_DOOR, LOCKER, OPEN_LOCKER, KNOB, CREVICE, READER, DRONE, BOX, RACK, CRATE }
-const BED_INFO := ["单人床", "薄床垫搁在方形钢架上。", Detail.BED]
-const WALL_INFO := ["牢房墙壁", "浅灰色的混凝土墙面上留着细窄的模板接缝。", Detail.WALL]
+const BED_INFO := ["单人床", "", Detail.BED]
+const WALL_INFO := ["牢房墙壁", "", Detail.WALL]
 const DOOR_DETAILS := [
-	"门板正反两面各有一个把手，对面的门框里留有一道收门槽。",
-	"门板退入墙槽，露出了门槛上的导轨。",
+	"双面把手",
+	"已打开",
 ]
-const LOCKER_INFO := ["储物柜", "柜门嵌在柜框里，左上方有凹把手，右侧是铰链。", Detail.LOCKER, "转门"]
-const OPEN_LOCKER_INFO := ["储物柜", "柜门向外敞开。隔板将柜内分成两格，架上空着。", Detail.OPEN_LOCKER, "转门"]
+const LOCKER_INFO := ["储物柜", "左上把手", Detail.LOCKER, "转门"]
+const OPEN_LOCKER_INFO := ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
 const Actor := preload("res://player/player.gd")
 
 @onready var camera: Camera2D = $Player/Camera
@@ -92,6 +100,7 @@ var _tap_detail := -1
 var _tap_screen := Vector2.ZERO
 var _tap_time := 0.0
 var _camera_follow_started := false
+var _shot_kick: Tween
 const PickTrial = preload("res://factory/lockpick_trial.gd")
 var door_names: Dictionary
 var cell_bounds := Rect2(FloorPlan.START_CELL.position * FloorPlan.CELL, FloorPlan.START_CELL.size * FloorPlan.CELL)
@@ -110,6 +119,8 @@ func _ready() -> void:
 	player.actions_interrupted.connect(_interrupt_actions)
 	player.vibration_started.connect(_flash_vibration)
 	player.techniques.strike.connect(_melee_strike)
+	if player.techniques.gun_rank == Actor.Techniques.Firearm.SNIPER:
+		add_child(preload("res://factory/sniper_sight.gd").new())
 	player.bolt_fired.connect(_launch_bolt)
 	for unit: Patrol in $Patrols.get_children():
 		unit.status_changed.connect(_patrol_changed.bind(unit))
@@ -124,6 +135,7 @@ func _ready() -> void:
 	_register_contact_sources()
 	player.scene_lock_in_reach = spell_lock_in_reach
 	player.scene_lock_visible = lock_visible
+	player.dazzle_cast.connect(_dazzle)
 	player.burst_at.connect(_burst)
 	add_child(spell_fx)
 	spell_fx.bind(player)
@@ -195,15 +207,47 @@ func _launch_bolt(direction: Vector2, subject: Node2D, charge: float, damage: in
 	bolt.damage = damage
 	add_child(bolt)
 	var tip := Actor.Footprint.arrow_base(Actor.BODY_PROPORTIONS[player.posture]) + Actor.Footprint.ARROW_SHAPE[0]
-	bolt.launch(player, $Sight, player.marker.to_global(tip))
+	var muzzle := player.marker.to_global(tip)
+	if player.capture_arm:
+		bolt.target = null
+		var start := player.marker.global_position
+		bolt.direction = start.direction_to(player.capture_arm.global_position)
+		muzzle = start + bolt.direction*tip.length()
+	bolt.launch(player, $Sight, muzzle)
 
 func _patrol_changed(unit: Patrol) -> void:
 	if perception.selected >= 0 and perception.findings[perception.selected].key == unit:
 		perception.survey_changed.emit()
 
+func firearm_direction(origin: Vector2, facing: Vector2) -> Vector2:
+	var unit = perception.enemy_at(perception.selected)
+	if unit and not player.body.blindfold_level and $Sight.can_see(unit.global_position,false,true) and not origin.is_equal_approx(unit.global_position):
+		return origin.direction_to(unit.global_position)
+	return facing
+
 func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float, heights: int, damage: int) -> void:
 	var origin := player.marker.global_position
 	var moves := player.techniques
+	if move == Actor.Techniques.Move.PUNCH and moves.gun_rank:
+		var shot := MagicBolt.new()
+		shot.gun_rank = moves.gun_rank
+		shot.direction = firearm_direction(origin,direction)
+		shot.damage = damage
+		if moves.gun_rank == moves.Firearm.RIFLE:
+			shot.direction = shot.direction.rotated(deg_to_rad(moves.Firearm.SPRAY[moves.burst_index]))
+		moves.swing_angle = Vector2.UP.angle_to(shot.direction)
+		if _camera_follow_started:
+			if _shot_kick: _shot_kick.kill()
+			camera.offset = -shot.direction * moves.Firearm.RECOIL[moves.gun_rank]
+			_shot_kick = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			if moves.gun_rank == moves.Firearm.SNIPER:
+				_shot_kick.tween_property(camera,"offset",shot.direction * 0.8,0.14).set_trans(Tween.TRANS_QUAD)
+				_shot_kick.tween_property(camera,"offset",Vector2.ZERO,0.19).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			else:
+				_shot_kick.tween_property(camera,"offset",Vector2.ZERO,0.1 + moves.Firearm.RECOIL[moves.gun_rank] * 0.04)
+		add_child(shot)
+		shot.launch(player,$Sight,origin + shot.direction * 12.0)
+		return
 	if move == Actor.Techniques.Move.PUNCH and moves.swing_ranged:
 		var wave := MagicBolt.new()
 		wave.direction = direction
@@ -262,7 +306,24 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 func lock_visible(target: Node2D) -> bool:
 	return target in openables and target.allows_magic and target.has_lock and $Sight.can_see(target.handle_toward(player.global_position), false, true)
 
+func _dazzle() -> void:
+	var origin := player.global_position
+	var hits := 0
+	var immune := 0
+	for unit: Patrol in $PatrolEncounter.enemies:
+		if unit.health <= 0 or unit.is_queued_for_deletion(): continue
+		if unit.global_position.distance_to(origin) > DAZZLE_RADIUS: continue
+		if not $RoomSight.clear_between(origin, unit.global_position): continue
+		if unit.dazzle(): hits += 1
+		else: immune += 1
+	spell_fx.flash(Actor.Spell.Effect.DAZZLE, origin, DAZZLE_RADIUS)
+	var result := "击晕 %d 个目标" % hits if hits else ""
+	if immune: result += (" · " if hits else "") + "%d 个目标免疫" % immune
+	player.report_action("耀光 · " + (result if result else "未命中"), &"info", Actor.Talents.DAZZLE)
+
 func _burst(point: Vector2) -> void:
+	for arm in capture_arms:
+		if arm.global_position.distance_to(point)<=BURST_RADIUS:arm.take_hit(12)
 	for unit: Patrol in $PatrolEncounter.enemies:
 		if unit.global_position.distance_to(point) <= BURST_RADIUS:
 			unit.take_hit(12, false)
@@ -307,13 +368,19 @@ func _update_area_preview() -> void:
 		area_aim.present(player.global_position, player.casting_location(), 0.0, BURST_RADIUS, true, player.cast_progress)
 		return
 	var burst := aimed_spell == Actor.Talents.BURST
+	var blink := aimed_spell == Actor.Talents.BLINK
+	var projection := aimed_spell == Actor.Talents.DECOY
 	var touch: bool = $InputDevice.using_touch
 	var capsule := not aimed_spell and (not touch or throw_button.button_pressed) and _held_capsule() != null
-	if not (burst or capsule) or not is_processing_unhandled_input() or player.restraint_controls:
+	if not (burst or blink or projection or capsule) or not is_processing_unhandled_input() or player.restraint_controls:
 		area_aim.hide()
 		return
 	var at := _area_point(_aim_screen if touch else get_viewport().get_mouse_position())
-	if burst:
+	if projection:
+		area_aim.present(player.global_position,at,$PatrolEncounter.PLACE_RANGE,9.0,$PatrolEncounter.decoy_allowed(at))
+	elif blink:
+		area_aim.present(player.global_position, at, BLINK_RADIUS, 9.0, player.blink_allowed.is_valid() and player.blink_allowed.call(at))
+	elif burst:
 		area_aim.present(player.global_position, at, 0.0, BURST_RADIUS, at.is_finite() and $Sight.view().has_point(at))
 	else:
 		var reach: float = ShockCapsule.THROW_REACH[player.body.arm_grade]
@@ -326,7 +393,7 @@ func _finish_area_drag(event: InputEventMouseButton) -> void:
 		_cancel_aim()
 	elif throw_button.button_pressed:
 		_throw_capsule(point)
-	elif aimed_spell == Actor.Talents.BURST:
+	elif aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]:
 		_cast_at(point)
 
 func _cast_at(at: Vector2) -> void:
@@ -337,7 +404,7 @@ func _cast_at(at: Vector2) -> void:
 				aimed_spell = null
 				return
 		_blocked("请选择视野内的锁")
-	elif $Sight.view().has_point(at):
+	elif aimed_spell in [Actor.Talents.BLINK,Actor.Talents.DECOY] or $Sight.view().has_point(at):
 		player.cast_spell(aimed_spell, &"", null, &"", at)
 		aimed_spell = null
 	else:
@@ -549,12 +616,12 @@ func _door_info(door: Openable) -> Array:
 	if door is AccessDoor:
 		if door.automatic_at(player.global_position):
 			return [door_names[door], "靠近门口，门会自动打开。", Detail.OPEN_DOOR if door.opened else Detail.DOOR, "自动门"]
-		var hint := "进门刷卡，出门自动开门。" if door.room_side else "刷基地大门钥匙卡离开。"
+		var hint := "进门刷卡 · 出门自动开启" if door.room_side else "需基地大门钥匙卡"
 		return [door_names[door], hint, Detail.OPEN_DOOR if door.opened else Detail.DOOR, "刷卡门"]
-	var status := "门已上锁。" if door.has_lock else ""
+	var status := "已上锁 · " if door.has_lock else ""
 	if door is HingedDoor:
-		var state := "门板已向走廊敞开。" if door.opened else "握住黄铜圆把手，门板会绕右侧铰链向走廊打开。"
-		return [door_names[door], status + state + "手掌和手指都自由时可握，脚掌和脚趾都自由时可勾。", Detail.KNOB, "转门"]
+		var state := "已打开" if door.opened else "向走廊开 · 右侧铰链"
+		return [door_names[door], status + state, Detail.KNOB, "转门"]
 	var i := int(door.opened)
 	return [door_names[door], status + DOOR_DETAILS[i], Detail.OPEN_DOOR if door.opened else Detail.DOOR, "推拉门"]
 
@@ -599,10 +666,10 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
 		return ["墙面裂隙", subject.description(inspect_contents or not subject.item or perception.sensed.has(subject.item)), Detail.CREVICE,"",{"height":subject.height}]
 	if locker and subject == locker:
 		if locker.has_lock:
-			return ["储物柜", "柜门已上锁。" + LOCKER_INFO[1], Detail.LOCKER, "转门"]
+			return ["储物柜", "已上锁 · " + LOCKER_INFO[1], Detail.LOCKER, "转门"]
 		if locker.opened and locker.shelf.item:
 			var item = locker.shelf.item
-			return ["储物柜", "%s层隔板上放着%s。" % [item.height_label(), item.display_name], Detail.OPEN_LOCKER, "转门"]
+			return ["储物柜", "%s层 · %s" % [item.height_label(), item.display_name], Detail.OPEN_LOCKER, "转门"]
 		return OPEN_LOCKER_INFO if locker.opened else LOCKER_INFO
 	if subject in door_names:
 		return _door_info(subject)
@@ -752,11 +819,11 @@ func _blocked(reason: String) -> bool:
 func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 	if player.locked or player.restraint_controls or bed.transferring or player.posture_target >= 0 or _hold_slot >= 0:
 		if source == &"move_to_pointer": return false
-		return _blocked("当前动作尚未结束")
+		return _blocked("动作进行中")
 	if not is_instance_valid(target):
 		# A click on bare ground steers the player.
 		if source == &"move_to_pointer": return false
-		return _blocked("附近没有可操作的目标")
+		return _blocked("附近没有交互目标")
 	player.clear_bolt_press()
 	if nudge and not target is Pickup:
 		if player.inventory.handle_slot >= 0: return _blocked("先松开把手")
@@ -790,12 +857,12 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 		if target is Openable:
 			if target.has_lock:
 				if not target.passcode.is_empty(): return _blocked("需要自由的手指或脚趾")
-				return _blocked("锁着，无法打开")
+				return _blocked("门已上锁" if target in door_names else "已上锁")
 			return _blocked("够不到把手")
 		if target is WallCrevice and not target.item:
 			return _blocked("先选中能装进墙缝的工具")
 		if not nudge and not player.inventory.has_empty_slot():
-			return _blocked("没有可用的道具栏")
+			return _blocked("无可用道具栏")
 		return _blocked("够不到，换个位置或姿势")
 	_stop_absorption()
 	if _hold_duration(target, slot, nudge) == 0.0:
@@ -961,6 +1028,7 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
 func _unlock_fixture(target: Openable) -> bool:
 	if not target.unlock():
 		return false
+	player.manual_unlock.emit()
 	spell_fx.flash(Actor.Spell.Effect.UNLOCK, target.handle_toward(player.global_position))
 	return true
 
@@ -1108,7 +1176,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouse and not Playfield.rect(get_viewport_rect().size).has_point(event.position):
 		return
 	if event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
-		if event.device == InputEvent.DEVICE_ID_EMULATION and (throw_button.button_pressed or aimed_spell == Actor.Talents.BURST):
+		if event.device == InputEvent.DEVICE_ID_EMULATION and (throw_button.button_pressed or aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]):
 			_aim_screen = event.position
 			get_viewport().set_input_as_handled()
 			return

@@ -11,6 +11,7 @@ const HIGH := Height.HIGH
 
 # Crouching uses standing directions and lowers the final standing height mask one step.
 const CROUCHING := 3
+const JACKET := -2
 # Columns are standing, sitting, supine. Each cell pairs heights with its directional and ground areas.
 const PROFILES := {
 	&"neck_front": [[HIGH, Area.FRONT_90], [LOW, Area.FRONT_90], [0, Area.FRONT_90]],
@@ -38,7 +39,7 @@ const SHOULDERS := [&"shoulder_left", &"shoulder_right"]
 
 static func hand_sources(pose: int, rear: int) -> Array:
 	if pose != CROUCHING:
-		if rear == Upper.Back.JAPANESE: return ARMS
+		if rear in [Upper.Back.JAPANESE, JACKET]: return ARMS
 		if rear == Upper.Back.PRAYER: return SHOULDERS
 	return NO_SOURCES
 
@@ -47,7 +48,7 @@ static func heights(profile: StringName, pose: int, arm_grade: int, rear := -1) 
 		var sources := hand_sources(pose, rear)
 		if not sources.is_empty():
 			return heights(sources[0], pose, arm_grade, rear) | heights(sources[1], pose, arm_grade, rear)
-	if rear == Upper.Back.JAPANESE and profile in [&"forearm", &"hand"]:
+	if rear in [Upper.Back.JAPANESE, JACKET] and profile in [&"forearm", &"hand"]:
 		return MID if pose in [0, CROUCHING] else LOW
 	if pose == CROUCHING:
 		var standing := heights(profile, 0, arm_grade, rear)
@@ -64,12 +65,15 @@ static func heights(profile: StringName, pose: int, arm_grade: int, rear := -1) 
 
 static func blocks_ground(profile: StringName, pose: int, rear: int) -> bool:
 	# A low fixture is still reachable, even though the support surface isn't.
-	return rear == Upper.Back.JAPANESE and pose == 1 and profile in [&"forearm", &"hand"]
+	return rear in [Upper.Back.JAPANESE, JACKET] and pose == 1 and profile in [&"forearm", &"hand"]
 
 static func in_area(profile: StringName, pose: int, offset: Vector2, on_ground: bool, rear := -1) -> bool:
 	if on_ground and blocks_ground(profile, pose, rear):
 		return false
 	var area: int = PROFILES[profile][0 if pose == CROUCHING else pose][1]
+	if rear == JACKET and (profile in ARMS or profile == &"hand" or profile in SHOULDERS):
+		if offset.y > 0.00001: return false
+		area = Area.FRONT | (area & GROUND)
 	if pose != 2 and ((profile == &"shoulder_left" and offset.x > 0.00001) or (profile == &"shoulder_right" and offset.x < -0.00001)):
 		return false
 	if on_ground and area & GROUND:

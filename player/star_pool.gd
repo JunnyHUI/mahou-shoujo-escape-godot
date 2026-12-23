@@ -12,12 +12,14 @@ const CHOICE_GROUPS := {CHOICE:2, COMMON_CHOICE:0}
 const VOUCHER_KEYS := {2:"vouchers", 0:"common_vouchers"}
 const RATES := [1,3,10]
 const HISTORY := 100
+const HAT_DRAWS := 200
+enum Hat { UNCLAIMED, OFF, ON }
 const PENDING := &"archive_loadout"
 
 static func initial() -> Dictionary:
 	return {"version":1, "revision":0, "coins":0, "stock":{}, "shards":[0,0,0], "vouchers":0, "common_vouchers":0,
 		"four":0, "five":0, "tape_due":false, "choice_due":false, "radiance":1,
-		"draws":0, "history":[]}
+		"draws":0, "history":[], "santa_hat":Hat.UNCLAIMED}
 
 static func supply(id: StringName) -> bool:
 	return id in TOOLS or id in CARDS or id in [&"capsule", &"binding_key", &"master_key"]
@@ -39,6 +41,7 @@ static func valid(data: Variant) -> bool:
 		var field = data.get(key)
 		if typeof(field) != typeof(schema[key]) or (field is int and field < 0): return false
 	if data.version != 1 or data.five > 89 or data.radiance > 3 or data.shards.size() != 3: return false
+	if data.santa_hat > Hat.ON or (data.santa_hat != Hat.UNCLAIMED and data.draws < HAT_DRAWS): return false
 	for count in data.shards:
 		if not count is int or count < 0: return false
 	for key in data.stock:
@@ -91,8 +94,9 @@ static func roll(data: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 		if _featured(data,rng): return {"stars":5,"id":CHOICE}
 		pool = Skills.RARE if rng.randi_range(0,1) == 0 else CARDS
 	elif stars == 4:
-		var tape: bool = data.tape_due or rng.randi_range(0,1) == 0
-		data.tape_due = not tape
+		# Honor an outstanding guarantee from an older save once.
+		var tape: bool = data.tape_due or rng.randi_range(0,4) == 0
+		data.tape_due = false
 		if tape and rng.randi_range(0,1) == 0:
 			return {"stars":4,"id":COMMON_CHOICE}
 		pool = Skills.UNCOMMON if tape else UNCOMMON

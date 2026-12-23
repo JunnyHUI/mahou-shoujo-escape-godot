@@ -25,7 +25,7 @@ func _init(actor_body: Body, labels: Dictionary, handcuffs: CheckBox) -> void:
 	back = choices(self, "背面", Upper.BACK_NAMES)
 	var grades := []
 	for index in Binding.BELT_GRADES.size():
-		grades.append("%d 级 · %s · %s" % [index + 2, Binding.BELT_GRADES[index], Binding.ROPE_COLORS[index]])
+		grades.append("%d 级 · %s" % [index + 2, Binding.BELT_GRADES[index]])
 	grade = choices(self, "等级", grades)
 	var actions := HBoxContainer.new()
 	add_child(actions)

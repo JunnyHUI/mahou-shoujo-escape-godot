@@ -8,6 +8,8 @@ const HALF_WIDTH := 11.0
 var normal: Vector2
 var wall: Rect2
 var other
+var room := ""
+var exit_label := ""
 var hits := 0
 var _impact_left := 0.0
 const IMPACT := 0.38
@@ -134,8 +136,10 @@ func landing(actor: CharacterBody2D) -> Vector2:
 	return Vector2.INF
 
 func detail(_gamepad := false) -> Array:
-	var summary := "飞踢　%d / %d\n踢掉格栅后，躺下向通风口挪动" % [hits, REQUIRED_KICKS]
+	var summary := "飞踢　%d / %d" % [hits, REQUIRED_KICKS]
 	if opened:
-		summary = "格栅已脱落\n躺下向通风口挪动即可进入"
+		summary = "躺下进入"
+	if not exit_label.is_empty():
+		summary += "\n" + exit_label
 	var model := "vent_open.tscn" if opened else "vent.tscn"
 	return ["墙上通风口", summary, Duct if opened else Grille, "", "res://pixel_top/models/" + model]

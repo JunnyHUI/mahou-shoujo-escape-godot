@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Terms := preload("res://factory/terms.gd")
+
 const Alert := preload("res://factory/alert_rules.gd")
 const Round := preload("res://player/balance_struggle.gd")
 const Slip := preload("res://player/slip_practice.gd")
@@ -16,10 +18,10 @@ const Openable := preload("res://factory/openable.gd")
 const ReaderDoor := preload("res://factory/access_door.gd")
 const CapsuleFlight := preload("res://factory/capsule_flight.gd")
 const Bolt := preload("res://factory/magic_bolt.gd")
-const FLIGHT := ["wave","windup","global_position","direction","charge","damage","_remaining","_trail"]
+const FLIGHT := ["gun_rank","wave","interceptions","windup","global_position","direction","charge","damage","_remaining","_trail"]
 const Survey := preload("res://factory/save_survey.gd")
 
-const VITALS := ["focus_active","dodge_ready","mana","mana_stored","mana_refill_limit","mana_clock","stamina","exhausted",
+const VITALS := ["starlight","miracle_time","finale_time","finale_axis","focus_active","dodge_ready","sage_ready","orb_ready","orb_clock","mana","mana_stored","mana_refill_limit","mana_clock","stamina","exhausted",
 	"muscle_uses","invisible_left","invisible_cooldown","spell_cooldowns","jump_preparation","reverse_mode","_prefer_hop","_prefer_scoot","bounce_left","vibration_pause_left","qte_interrupt_left","qte_input_left"]
 const MOTION := ["posture_target","posture_progress","_pending_posture","_hop_supported","_hop_sprinting","_travel_reported",
 	"windup_elapsed","_hop_chain_started","_stick_grace_left"]
@@ -29,14 +31,14 @@ const STEP := ["active","cooldown","phase","_direction","_distance","_travelled"
 const BED_MOVE := ["transferring","elapsed","retreat","travel_direction"]
 const TRANSFER := ["_transfer_source","transfer_destination","transfer_progress"]
 const FIELD_ACTION := ["slot","method","progress","_base_duration","_tool_source","_channel_oiled","_channel_started","_muscle_used"]
-const CAST := ["cast_progress","_cast_location","_cast_slot","bolt_charge"]
-const TECHNIQUES := ["ranged","empowered","swing_ranged","swing_strong","wave_left","punch_left","kick_left","kick_duration","swing","swing_left","swing_angle","swing_reach","hand_side"]
+const CAST := ["_paid_mana","_arm_method","_arm_chance","cast_progress","_cast_location","_cast_slot","bolt_charge"]
+const TECHNIQUES := ["rounds","reloading","burst_index","reset_left","ranged","empowered","swing_ranged","swing_strong","wave_left","punch_left","kick_left","kick_duration","swing","swing_left","swing_angle","swing_reach","hand_side"]
 const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration","after_left","_next_after","calm_left","calm_rate"]
-const WEAR := ["navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
+const WEAR := ["worn_fit","navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
 const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
-	"spotted_for","memory_left","last_seen","sound_origin","_look_time","_blocked_time","attack_wait","_box_remote",
-	"down_left","down_duration","_tilt","_distance","flight_height"]
-const SHIFT := ["_cards_issued","_dispatch_origin","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
+	"spotted_for","memory_left","last_seen","noise_epoch","sound_origin","_look_time","_blocked_time","hunt_route","hunt_stop","hunt_lap","hunt_anchor","attack_wait","_box_remote",
+	"down_left","down_duration","_tilt","_distance","flight_height"] + preload("res://factory/patrol.gd").DAZZLE_FIELDS
+const SHIFT := ["special_wait","_quiet_seconds","_noise_cooldown","_noise_epoch","_passed_last_check","_cards_issued","_dispatch_origin","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
 	"_last_count","_last_locks","_recovering"]
 
 static func _take(obj, names: Array) -> Dictionary:
@@ -67,9 +69,9 @@ static func capture(stage) -> Dictionary:
 	var p = stage.player
 	var book := Items.new(stage)
 	var data := {"time":Time.get_datetime_string_from_system(false,true),"debug":stage.debug_factory,"id":p.build.progress.run_id,
-		"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
+		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
 		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
-		"build":{"skill_revision":1,"extra_slots":p.build.extra_slots,"skills":p.build.skills,"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
+		"build":{"skill_revision":1,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills,"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	for spell in p.build.loadout:
 		data.build.spells.append(spell.resource_path)
 	data.pickup_lines = stage.get_node("Overlay/Location").hero_voice.pickup_lines.duplicate()
@@ -138,11 +140,21 @@ static func capture(stage) -> Dictionary:
 static func prepare(stage) -> void:
 	var tree: SceneTree = stage.get_tree()
 	var body = stage.get_node("Player/BodyParts")
+	Terms.install()
+	if tree.has_meta(Terms.PENDING):
+		if not stage.debug_factory: Terms.install(tree.get_meta(Terms.PENDING))
+		tree.remove_meta(Terms.PENDING)
 	if not tree.has_meta(Slots.PENDING):
 		stage.get_node("Player").build.progress.run_id = Crypto.new().generate_random_bytes(16).hex_encode()
 		stage.initial_alert = Alert.initial
 		stage.hardcore = Alert.hardcore_requested and not stage.debug_factory and Alert.tier_for(stage.initial_alert) >= 2
-		stage.run_seed = randi()
+		var opening:=Alert.new()
+		opening.value=stage.initial_alert
+		var choices:=Terms.active.duplicate()
+		opening.prune(choices)
+		Terms.install(choices)
+		stage.run_seed = tree.get_meta(Terms.DRAFT_SEED) if tree.has_meta(Terms.DRAFT_SEED) else randi()
+		if tree.has_meta(Terms.DRAFT_SEED): tree.remove_meta(Terms.DRAFT_SEED)
 		stage.vault_seed = stage.run_seed
 		body.primary_family = Binding.Family.ROPE if stage.run_seed & 1 else Binding.Family.LEATHER
 		stage.prior_duct = tree.get_meta(&"last_tool_duct",[])
@@ -150,6 +162,7 @@ static func prepare(stage) -> void:
 	var data: Dictionary = tree.get_meta(Slots.PENDING)
 	tree.remove_meta(Slots.PENDING)
 	stage.resume_data = data
+	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
 	stage.run_seconds = data.get("run_seconds", 0.0)
 	stage.initial_alert = data.get("initial_alert", 0)
 	# Only normal runs have saves. A replay must not inherit a previous hardcore selection.
@@ -165,6 +178,7 @@ static func prepare(stage) -> void:
 	p.build.skills = data.build.get("skills",{}).duplicate()
 	p.build.exchanged = data.build.get("exchanged", 0)
 	p.build.sensitivity.assign(data.build.sensitivity)
+	p.build.extra_spell_slots = data.build.get("extra_spell_slots",0)
 	p.build.restore_slots(data.build.get("extra_slots",0))
 	p.build.loadout.clear()
 	for path in data.build.spells:
@@ -211,7 +225,7 @@ static func _migrate_arm(data: Dictionary) -> void:
 # Legacy chest ropes could exist without a front tie and had their own QTEs.
 # Keep unrelated actions, belt and ring states, and the separate inspection baseline.
 static func _migrate_chest_rope(data: Dictionary) -> void:
-	if data.get("binding_revision",1) == Slots.BINDING_REVISION: return
+	if data.get("binding_revision",1) >= Slots.CHEST_REVISION: return
 	var wear: Dictionary = data.actor.wear
 	var chest := Slots.chest_rope_slot(wear)
 	if data.has("trial") and Slots.chest_rope_trial(data.trial,chest):
@@ -228,6 +242,30 @@ static func _migrate_chest_rope(data: Dictionary) -> void:
 		shift.loadout.erase(previous)
 		shift.timers.get("_last_locks",{}).erase(previous)
 
+# Wear, inspection baselines and detached results are separate snapshots.
+static func _migrate_durability(data: Dictionary) -> void:
+	if data.get("binding_revision",1) >= Slots.DURABILITY_REVISION: return
+	var rows: Array = data.actor.wear.values() + data.shift.loadout.values()
+	var trial: Dictionary = data.get("trial",{})
+	if trial.has("removed"): rows.append(trial.removed)
+	for row in rows:
+		var scale := Binding.durability_scale(row.kind)
+		if scale == 1.0: continue
+		var base: float = Binding.TYPES[row.kind].maximum
+		var slip := roundf(base * scale) / base
+		var pull := roundf(base * scale * Binding.STRUGGLE_SCALE) / (base * Binding.STRUGGLE_SCALE)
+		row.durability *= pull
+		row.max_durability *= pull
+		row.slip_durability *= slip
+		row.slip_max_durability *= slip
+		if row.has("storage_gains"):
+			for i in row.storage_gains.size():
+				row.storage_gains[i] *= Vector4(pull,pull,slip,slip)
+		if trial.get("slip",false) and is_same(row,data.actor.wear.get(trial.slot)):
+			trial.start *= slip
+			trial.state.displayed_durability *= slip
+	data.binding_revision = Slots.DURABILITY_REVISION
+
 static func restore(stage) -> void:
 	var data: Dictionary = stage.resume_data
 	stage.resume_data = {}
@@ -238,6 +276,7 @@ static func restore(stage) -> void:
 		return
 	_migrate_arm(data)
 	_migrate_chest_rope(data)
+	_migrate_durability(data)
 	# Legacy handcuffs allowed oil and slipping. Cancel only those pending
 	# attempts, leaving the held tool, stamina and valid unlocks untouched.
 	if data.has("action") and data.action.slot == &"wrist" and data.actor.wear[&"wrist"].kind == Binding.Kind.HANDCUFFS:
@@ -361,6 +400,7 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 		if spell.resource_path == cast.spell:
 			p.casting = spell
 			break
+	p._paid_mana = 0
 	_put(p,CAST,cast)
 	if p.casting == p.Talents.BLADE:
 		p._cast_slot = &""
@@ -406,9 +446,18 @@ static func _restore_trial(stage, sheet, saved: Dictionary) -> void:
 static func _matches(stage,data: Dictionary,book: Items) -> bool:
 	var w: Dictionary = data.world
 	if data.shift.has("turrets") and data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
+	if w.has("hooks"):
+		if not w.hooks is Array or w.hooks.size() != stage.player.hook_sources.size(): return false
+		for i in w.hooks.size():
+			var hook = stage.player.hook_sources[i]
+			var value = w.hooks[i]
+			if not value is float or not is_finite(value) or value < 0 or value > hook.CAPACITY[hook.quality]: return false
 	if w.has("stools") and w.stools.size() != stage.stools.size(): return false
 	if w.boxes.size() != stage.containers.size() or w.doors.size() != stage.openables.size() or w.springs.size() != stage.mana_springs.size():
 		return false
+	for index in w.get("lines",{}).get("seals",{}):
+		var door=stage.openables[index]
+		if door is ReaderDoor or door==stage.cell_gate or not stage.new_doors.has(door):return false
 	var memory = stage.get_node("RoomSight").memory
 	if not memory.bounds.has_point(data.actor.position) or data.survey.rows.size() != memory.image.get_height():
 		return false
@@ -428,6 +477,9 @@ static func _matches(stage,data: Dictionary,book: Items) -> bool:
 
 static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 	var row := _take(item,WEAR)
+	if item.charm:
+		row.charm = item.charm
+		row.charm_elapsed = item.charm_elapsed
 	if item.storage_gains: row.storage_gains = item.storage_gains.duplicate()
 	if item.upper_rope and not section.has("upper_rope"):
 		var rope := item.upper_rope
@@ -473,14 +525,18 @@ static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
 		item.suit_locks = row.get("suit_locks", 3 if row.has_lock else 0)
 		return item
 	_put(item,WEAR,row)
+	if not row.has("worn_fit"):
+		# Older saves only know the fit at save time.
+		item.worn_fit = Vector2(item.durability,item.slip_durability)
+	_put(item,["charm","charm_elapsed"],row)
 	if row.has("storage_gains"): item.storage_gains.assign(row.storage_gains)
 	# An unlocked shackle has already fallen off and cannot be in a worn snapshot.
-	if item.is_shackle:
+	if item.is_shackle and not item.has_hand_fastening:
 		item.has_lock = true
 		item.slip_max_durability = 0.0
 		item.slip_durability = 0.0
 		item.oiled_slips = 0
-	item.zipper_open = row.get("zipper_open", false)
+	item.zipper_open = item.kind != Binding.Kind.PRAYER_ARMBINDER and row.get("zipper_open", false)
 	item.egg_site = row.get("egg_site", &"")
 	if item.motor and row.has("motor"): item.motor.restore(row.motor)
 	return item
@@ -535,13 +591,15 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	if data.get("nipple_rings",false) and not body.nipple_rings:
 		body._install_binding(&"nipples",Binding.new(Binding.Kind.VIBRATION_RING))
 	var sleeve = body.binding_at(&"armbinder")
-	if sleeve:
+	if sleeve and sleeve.is_sleeve:
 		for point in body.BAND_SITES:
 			if body.is_worn(point):
 				sleeve.reinforcements.append(body.binding_at(point))
 	if data.has("vibration_cd") and body.motor:
 		body.motor.start_interrupt_cd = data.vibration_cd[0]
 		body.motor.pulse_interrupt_cd = data.vibration_cd[1]
+	p.miracle_time = data.values.get("miracle_time",0.0)
+	if p.miracle_time > 0: body.miracle_rank = maxi(1,p.build.skill(&"miracle"))
 	p.overdrive_left = data.get("overdrive_left", 0.0)
 	body._refresh_equipment()
 	p.marker.global_rotation = data.heading
@@ -554,6 +612,9 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p._last_stamina_limit = p.stamina_limit
 	p.set_block_signals(true)
 	_put(p,VITALS,data.values)
+	# Older saves started this timer while the effect was still active.
+	if p.pleasure.calm_left > 0.0:
+		p.spell_cooldowns.erase(p.Talents.CALM.resource_path)
 	p.invisible_left = minf(p.invisible_left, p.INVISIBLE_SECONDS)
 	p.set_block_signals(false)
 	p.balance.set_block_signals(true)
@@ -598,12 +659,21 @@ static func _door_offset(door) -> float:
 static func _world(stage,book: Items) -> Dictionary:
 	var w := {"boxes":[],"doors":[],"springs":[],"vents":[],"total":stage.total,
 		"trap_rng":stage.traps.rng.state,"drop_rng":stage.drop_rng.state,
-		"traps":stage.traps.plates,"spent":stage.traps.spent,"revealed":stage.traps.revealed,"previous":stage.traps._previous,"closing":[]}
+		"traps":stage.traps.plates,"spent":stage.traps.spent,"rearm":stage.traps.rearm,"revealed":stage.traps.revealed,"previous":stage.traps._previous,"closing":[],"gates":{}}
+	# Placement and finish derive from the layout seed, in stable hook order.
+	w.hooks = []
+	for hook in stage.player.hook_sources: w.hooks.append(hook.remaining)
+	w.lines = stage.lines.snapshot() if stage.lines else stage.line_memory
+	w.arms = stage.arm_memory.duplicate(true)
+	for arm in stage.capture_arms:
+		w.arms[arm.position] = arm.snapshot()
+	for door in stage.alarm_gates:
+		w.gates[door.access_code] = stage.alarm_gates[door].capture()
 	for box in stage.containers:
-		w.boxes.append({"at":box.position,"kind":box.kind,"loot":book.list(box.loot),"searched":box.searched})
+		w.boxes.append({"at":box.position,"kind":box.kind,"loot":book.list(box.loot),"searched":box.searched,"contents_seen":box.contents_seen,"opened_once":box.opened_once})
 	w.stools = stage.stools.map(func(stool): return stool.position)
 	for door in stage.openables:
-		var row := {"lock":door.has_lock,"open":door.opened,"offset":_door_offset(door)}
+		var row := {"breached":door.breached,"lock":door.has_lock,"open":door.opened,"offset":_door_offset(door)}
 		if door is ReaderDoor:
 			row.reader = door.reader_state(stage.player)
 		w.doors.append(row)
@@ -618,17 +688,25 @@ static func _world(stage,book: Items) -> Dictionary:
 	return w
 
 static func _restore_world(stage,book: Items,w: Dictionary) -> void:
-	stage.total = w.total
+	for i in w.get("hooks", []).size():
+		var hook = stage.player.hook_sources[i]
+		hook.remaining = w.hooks[i]
+		hook.queue_redraw()
+		if hook.remaining == 0.0: hook.broken.emit()
 	for i in w.get("stools", []).size():
 		stage.stools[i].relocate(w.stools[i])
 	for i in w.boxes.size():
 		var box = stage.containers[i]
 		box.loot.assign(book.resolve(w.boxes[i].loot))
 		box.searched = w.boxes[i].searched
+		box.contents_seen = w.boxes[i].get("contents_seen", false)
+		if not w.boxes[i].has("contents_seen"):
+			preload("res://search_fixture.gd").order_by_grade(box.loot)
 		box.queue_redraw()
 	for i in w.doors.size():
 		var door = stage.openables[i]
 		var row: Dictionary = w.doors[i]
+		door.breached = row.get("breached",false)
 		door.has_lock = row.lock
 		if door is ReaderDoor:
 			door.restore_reader(row.reader,stage.player)
@@ -651,6 +729,12 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 			door.slide = row.offset
 			door._update_panel()
 		door.queue_redraw()
+	# Legacy surveys also set contents_seen without opening the door.
+	stage.total = 0
+	for i in w.boxes.size():
+		var box = stage.containers[i]
+		box.opened_once = w.boxes[i].get("opened_once",box.searched or box.door.opened)
+		if box.opened_once: stage.total += 1
 	for i in w.closing:
 		stage._pending_closures.append(stage.openables[i])
 	var channel: int = w.get("channel",-1)
@@ -666,11 +750,25 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 		stage.ducts[i].queue_redraw()
 	stage.traps.plates.assign(w.traps)
 	stage.traps.spent.assign(w.spent)
+	stage.traps.rearm.assign(w.get("rearm",{}))
 	stage.traps.revealed.assign(w.get("revealed",{}))
 	stage.traps._previous.assign(w.previous)
 	stage.traps.rng.state = w.get("trap_rng",stage.traps.rng.state)
 	stage.drop_rng.state = w.get("drop_rng",stage.drop_rng.state)
 	stage.traps.queue_redraw()
+	stage.line_memory = w.get("lines",{})
+	if stage.lines:
+		stage.lines.restore(stage.line_memory)
+	elif stage.line_memory.has("seals"):
+		# The classic floor has no controller to release temporary locks.
+		for index in stage.line_memory.seals:
+			if stage.line_memory.seals[index].temporary:stage.openables[index].unlock()
+		stage.line_memory=stage.line_memory.merged({"seals":{}},true)
+	stage.arm_memory = w.get("arms",{})
+	for arm in stage.capture_arms:
+		arm.restore(stage.arm_memory.get(arm.position,{}))
+	for door in stage.alarm_gates:
+		stage.alarm_gates[door].restore(w.get("gates",{}).get(door.access_code,{}))
 
 static func _shift(stage,book: Items) -> Dictionary:
 	var e = stage.get_node("PatrolEncounter")
@@ -679,8 +777,10 @@ static func _shift(stage,book: Items) -> Dictionary:
 	var data := {"alert":e.alert.value,"timers":_take(e,SHIFT),"rng":e.rng.state,
 		"visitor":units.find(e._visitor),
 		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[]}
+	if not e.mount_indices.is_empty(): data.mount_indices = e.mount_indices.duplicate()
 	for mount in e.turrets:
 		data.turrets.append(_take(mount, mount.SAVE_FIELDS))
+	data.destroyed = e.destroyed
 	data.security = _take(e.security,e.security.SAVE_FIELDS)
 	data.loadout = _bindings(e._last_loadout,data)
 	for door in e._passages:
@@ -689,6 +789,11 @@ static func _shift(stage,book: Items) -> Dictionary:
 		data.safes.append(book.box_indices[box])
 	for unit in units:
 		var row := _take(unit,UNIT)
+		if unit.iron:
+			row.iron = _take(unit,unit.FIELDS)
+			if unit.panel: row.iron.panel_index = stage.openables.find(unit.panel)
+			if unit == stage.player.capture_arm: row.iron.grasp = unit.controls.snapshot()
+		row.special = _take(unit.special,unit.special.FIELDS)
 		row.kind = unit.kind
 		row.elite = unit.elite
 		row.reserve = e._reserve.has(unit)
@@ -723,6 +828,8 @@ static func _shift(stage,book: Items) -> Dictionary:
 static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	var e = stage.get_node("PatrolEncounter")
 	e.alert.value = data.alert
+	e.destroyed = data.get("destroyed",0)
+	stage.miracle.refresh()
 	var mounts: Array = data.get("turrets", [])
 	for i in e.turrets.size():
 		var mount = e.turrets[i]
@@ -761,10 +868,22 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			unit = e.patrols.get_child(i)
 			unit.apply_alert(e.alert.tier)
 		else:
-			unit = e._create_unit(row.kind)
+			unit = e._create_unit(row.kind,row.has("iron"))
 		if row.get("elite",false): unit.make_elite(e.alert.tier)
 		unit.assign_circuit(row.route,0)
 		_put(unit,UNIT,row)
+		if row.has("iron"):
+			_put(unit,unit.FIELDS,row.iron)
+			if row.iron.has("panel_index"): unit.panel = stage.openables[row.iron.panel_index]
+			if row.iron.has("grasp"):
+				stage.player.capture_arm = unit
+				unit.controls.attach(unit,row.iron.grasp)
+		if row.has("special"):
+			_put(unit.special,unit.special.FIELDS,row.special)
+			if unit.special.phase == unit.special.Phase.PULL: stage.player.tow_source = unit
+		var hunts = e.hunt_routes.hunts
+		if unit.hunt_route >= 0 and (unit.hunt_route >= hunts.size() or unit.hunt_stop < 0 or unit.hunt_stop >= hunts[unit.hunt_route].size()):
+			unit.finish_hunt()
 		if not row.has("reinforcement"):
 			unit.reinforcement = not row.reserve and i >= e.Routes.BASE.size()
 			if unit.health <= 0:

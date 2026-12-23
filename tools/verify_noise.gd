@@ -24,6 +24,9 @@ func check_noise(fall: bool, loud: bool, label: String, simultaneous := false) -
 	check(is_equal_approx(before - encounter._inspection_left, 20.0 if loud else 0.0), label + " patrol")
 
 func run() -> void:
+	const TouchBuild := preload("res://player/talent_build.gd")
+	TouchBuild.storage_path = "user://hook_build_%d.cfg" % OS.get_process_id()
+	TouchBuild.Progress.storage_path = "user://hook_progress_%d.cfg" % OS.get_process_id()
 	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await scene_changed
 	await process_frame
@@ -33,6 +36,9 @@ func run() -> void:
 	tap(talents.skill_panel.next_button)
 	await process_frame
 	tap(talents.save_button)
+	await process_frame
+	await process_frame
+	tap(current_scene.get_node("TermsMenu").start)
 	await scene_changed
 	await process_frame
 	var p: Actor = current_scene.player
@@ -61,6 +67,10 @@ func run() -> void:
 	u.global_position = p.global_position + Vector2(Actor.Bells.SMALL_RADIUS+1.0,0)
 	p.bells.ring(0)
 	check(u.mode != u.Mode.INVESTIGATE,"outside small")
+	var patrol: float = encounter._inspection_left
+	p.noise_made.emit(Actor.NoiseCue.HOOK_BREAK,p.global_position)
+	check(u.mode == u.Mode.INVESTIGATE and encounter._inspection_left == patrol,"hook: medium investigation without loud patrol penalty")
+	u.mode = u.Mode.PATROL
 	p.bells.ring(1)
 	check(u.mode == u.Mode.INVESTIGATE,"inside medium")
 	u.mode = u.Mode.PATROL

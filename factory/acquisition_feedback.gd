@@ -10,6 +10,7 @@ class Pickup:
 	var tint: Color
 	var start: Vector2
 	var slot: Control
+	var anchor: Control
 	var age := 0.0
 
 	func point(t: float, end: Vector2) -> Vector2:
@@ -23,13 +24,14 @@ func _ready() -> void:
 	hide()
 	set_process(false)
 
-func picked(thing: Item, start: Vector2, slot: Control) -> void:
+func picked(thing: Item, start: Vector2, slot: Control, anchor: Control) -> void:
 	var cue := Pickup.new()
 	var face := Style.stack_face(thing)
 	cue.icon = face.icon
 	cue.tint = Style.QualityEdge[face.rarity]
 	cue.start = get_global_transform().affine_inverse() * start
 	cue.slot = slot
+	cue.anchor = anchor
 	pickups.append(cue)
 	show()
 	set_process(true)
@@ -47,18 +49,24 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	var local := get_global_transform().affine_inverse()
 	for cue in pickups:
 		if not is_instance_valid(cue.slot) or not cue.slot.is_visible_in_tree(): continue
-		var box := get_global_transform().affine_inverse() * cue.slot.get_global_rect()
+		var box := local * cue.slot.get_global_rect()
 		var end := box.get_center()
 		var t := clampf(cue.age / FlightTime, 0, 1)
 		if t < 1.0:
+			end = local * cue.anchor.get_global_rect().get_center()
+			var tail := cue.point(maxf(0,t-.21),end)
 			for i in range(5,0,-1):
 				var past := t - i * 0.035
 				if past > 0:
-					draw_circle(cue.point(past,end), 5.0 - i * 0.7, Color(cue.tint,0.66-i*0.11),true,-1,true)
+					var head := cue.point(past,end)
+					draw_line(tail,head,Color(cue.tint,.60-i*.10),6-i,true)
+					tail = head
 			var p := cue.point(t,end)
-			var radius := lerpf(17,10,t)
+			draw_line(tail,p,Color(cue.tint,.65),6,true)
+			var radius := lerpf(17,10,t)+4*sin(PI*t)
 			draw_circle(p,radius+3,Color("#181d36e8"),true,-1,true)
 			draw_circle(p,radius+3,Color(cue.tint,0.78),false,1.5,true)
 			if cue.icon:
@@ -66,6 +74,9 @@ func _draw() -> void:
 		else:
 			var fade := smoothstep(0.0,PulseTime,cue.age-FlightTime)
 			draw_rect(box.grow(-2),Color(cue.tint,0.22*(1.0-fade)))
+			for side in [-1,1]:
+				var point := end + Vector2(side*(box.size.x*.5-7),-box.size.y*(.12+.3*fade))
+				Style.spark(self,point,7*(1-fade),Color(cue.tint,1-fade))
 			for axis in [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]:
 				var corner: Vector2 = end + axis * (box.size*0.5 + Vector2.ONE * (4.0-6.0*fade))
 				draw_polyline(PackedVector2Array([corner-Vector2(9*axis.x,0),corner,corner-Vector2(0,9*axis.y)]),Color(cue.tint,1.0-fade),2.0,true)

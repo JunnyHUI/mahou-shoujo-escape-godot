@@ -102,7 +102,9 @@ func check_hook(p, hud, rear: bool, cancel := false, standing := false) -> void:
 	check(current_scene._finish_interaction(hook,0,&"interact"), "enter hook trial")
 	var trial = hud.hook_trial
 	if not trial: return
-	check(trial.points.size() == 1 and trial.points.has(slot) and trial.back == rear, "only exposed neck zipper shown")
+	var face: bool = not rear and p.body.is_worn(&"mouth") and not p.body.sealed_suit
+	check(trial.points.size() == 1 + int(face) and trial.points.has(slot) and trial.back == rear and
+			trial.points.has(&"mouth") == face, "only visible neck zipper and exposed front mouthpiece shown")
 	var contact = trial.points[slot]
 	var old: float = p.pleasure.value
 	if standing:
@@ -162,6 +164,7 @@ func _guide_frame() -> void:
 	if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
 
 func run() -> void:
+	Fabric.settings_path = "user://suit-test-%s-%s.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
 	check_reflections()
 	var slots = load("res://factory/save_slots.gd")
 	seed(12538)
@@ -211,7 +214,7 @@ func run() -> void:
 	sheet.region_buttons[1].pressed.emit()
 	sheet.points[Suit].pressed.emit()
 	await process_frame
-	check(sheet.equip.is_visible_in_tree() and sheet.studio.texture.texture == Fabric.fabric(Portrait.SuitArt.resource_path), "suit fitting preview")
+	check(sheet.equip.is_visible_in_tree() and sheet.studio.source == load("res://items/models/gear/latex_suit_black.glb" if Fabric.suit_black else "res://items/models/gear/latex_suit.glb"), "suit fitting preview")
 	sheet.equip.pressed.emit()
 	check(body.is_worn(Suit) and sheet.selected_name.text == "乳胶全身拘束衣", "equip suit")
 	check(hud.event_log.entries.back().words == "穿上了乳胶全身拘束衣", "suit: fitting names garment, not front slider")
@@ -292,6 +295,7 @@ func run() -> void:
 	check_hook(player, hud, false)
 	rise_on_hook(player, hud)
 	body.equip_binding(Suit)
+	player.hook_sources[0].remaining = player.hook_sources[0].CAPACITY[player.hook_sources[0].quality]
 	check(body.add_lock(Rear), "suit: prepare front snap")
 	check_hook(player, hud, false)
 	player.strength = 15
@@ -302,6 +306,7 @@ func run() -> void:
 	check(not body.is_worn(Suit) and body.binding_at(&"armbinder") == sleeve, "front release preserves sleeve")
 	body.open_zipper(&"armbinder")
 	body.equip_binding(Suit)
+	player.hook_sources[0].remaining = player.hook_sources[0].CAPACITY[player.hook_sources[0].quality]
 	check_hook(player, hud, true, false, true)
 	for front in body.Upper.Front.values():
 		check(body.equip_upper_rope(front, body.Upper.Back.STRAIGHT, 2, 1.0, true), "straight rope")
@@ -319,8 +324,34 @@ func run() -> void:
 	await _guide_frame()
 	book._filter("乳胶全身拘束衣")
 	await _guide_frame()
-	check(book.heading.text == "乳胶全身拘束衣" and book.studio.texture.texture == Fabric.fabric(Portrait.SuitArt.resource_path), "guide search and preview")
+	check(book.heading.text == "乳胶全身拘束衣" and book.studio.source == preload("res://items/models/gear/latex_suit.glb"), "guide search and preview")
+	var choices := {}
+	for button in book.reader.find_children("*","Button",true,false):
+		choices[button.text] = button
+	for label in ["黑色","背面","蓝色","正面","黑色"]:
+		tap(choices[label])
+		await _guide_frame()
+		check(choices[label].button_pressed, "guide suit option " + label)
+		var black: bool = label in ["黑色","背面"]
+		var rear: bool = label in ["背面","蓝色"]
+		check(Fabric._saved_suit_black() == black, "guide persists suit color " + label)
+		var expected := "latex_suit" + ("_black" if black else "") + ".glb"
+		check(book.studio.source.resource_path.get_file() == expected and (book.studio.yaw > 0) == rear, "guide suit facing " + label)
 	book.queue_free()
+	Fabric.settings_path = Fabric.settings_path
+	check(Fabric.suit_black, "reload black finish")
+	check(Fabric.fabric(Portrait.SuitIIArt.resource_path) == Portrait.SuitIIArt, "type II unchanged")
+	change_scene_to_file(slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	current_scene.player.body.equip_binding(Suit)
+	await process_frame
+	var console = current_scene.get_node("Overlay/Location").console
+	var display = console.portrait
+	check(display.figure.surface.texture.resource_path.ends_with("/hero_latex_suit_black.png"), "guide finish reaches gameplay front")
+	tap(console.portrait_flip)
+	check(display.suit_back.surface.texture.resource_path.ends_with("/hero_latex_suit_back_black.png"), "guide finish reaches gameplay back")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Fabric.settings_path))
 	await create_timer(0.4).timeout
 	print("SUIT ",checks," checks ",errors," errors")
 	quit(int(errors>0))

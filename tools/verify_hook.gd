@@ -60,6 +60,17 @@ func run() -> void:
 	check(hook.available(p,Sleeve), "rear boundary included")
 	p.marker.global_rotation = facing + deg_to_rad(46)
 	check(not hook.available(p,Sleeve), "outside rear")
+	var saved_marker: Transform2D = p.marker.global_transform
+	for side in [-1,1]:
+		var normal := Vector2.RIGHT * float(side)
+		p.marker.global_position = Vector2(1441,1475)
+		var point: Vector2 = p.marker.global_position - normal*9
+		var axis := Vector2.DOWN.angle_to(-normal)
+		p.marker.global_rotation = axis + deg_to_rad(45)
+		check(p._in_contact_area(&"sleeve_zip",point,false),"rear edge on distant wall")
+		p.marker.global_rotation = axis + deg_to_rad(45.1)
+		check(not p._in_contact_area(&"sleeve_zip",point,false),"outside distant wall edge")
+	p.marker.global_transform = saved_marker
 	p.marker.global_rotation = facing
 	p.posture = p.Posture.SITTING
 	check(not hook.available(p,Sleeve), "seated zipper below wall hook")
@@ -68,7 +79,7 @@ func run() -> void:
 	check(not hook.available(p,Sleeve), "high hook cannot reach zipper")
 	hook.mount_height = hook.Height.MEDIUM
 	check(body.add_lock(Sleeve) and not body.open_zipper(Sleeve) and not hook.available(p,Sleeve), "locked zipper")
-	check(current_scene.interaction_target()!=hook, "locked zipper cannot be used via standard interact")
+	check(hook.available(p,Upper) and not hook.available(p,Wrist), "locked zipper leaves crouched upper reinforcement available at mid height")
 	var menu = hud.get_node("PauseMenu")
 	check(menu.open_menu(), "pause for per-slot fit")
 	menu._console()
@@ -140,13 +151,14 @@ func run() -> void:
 	check(speech.get_global_rect().end.y <= trial.get_global_rect().end.y - 95*trial.field.scale.y + 1, "speech clears trial controls")
 	trial.set_process(false)
 	var zip: Trial.Contact = trial.points[Sleeve]
-	check(trial.points.size()==3 and zip.enabled and not trial.points[Left].enabled, "all worn points tracked independently of eligibility")
+	check(trial.points.size()==5 and trial.points[Upper].enabled and not trial.points[Wrist].enabled and zip.enabled and not trial.points[Left].enabled, "all worn points tracked independently of eligibility")
 	check("使用挂钩" in hud.door_prompt.text, "one entry without a preselected body part")
 	check(trial.portrait.armbinder_motion.visible and zip.zipper, "animated back")
 	check(trial._controls.size() == 4, "only horizontal and vertical controls")
 	check(zip.radius > 3.9 and zip.radius < 4.2, "zipper radius follows pull tab")
 	trial.portrait.armbinder_motion.seek(0)
 	trial.advance(0,0,0)
+	var entry_x: float = trial.x
 	var idle_x: float = zip.aim.x
 	var spread := Vector2(idle_x,idle_x)
 	check(trial.portrait.armbinder_motion.mesh == preload("res://factory/art/qte/armbinder_hook.res") and hud.console.portrait.armbinder_clip == preload("res://factory/art/qte/armbinder_idle.res"), "dedicated hook motion stays local")
@@ -154,7 +166,7 @@ func run() -> void:
 		trial.advance(1.0/30,0,0)
 		spread.x = minf(spread.x,zip.aim.x)
 		spread.y = maxf(spread.y,zip.aim.x)
-	check(spread.x < idle_x-4 and spread.y > idle_x+4 and is_equal_approx(trial.x,360.0), "uncontrolled Live2D motion in both directions")
+	check(spread.x < idle_x-4 and spread.y > idle_x+4 and is_equal_approx(trial.x,entry_x), "uncontrolled Live2D motion in both directions")
 	check(absf(zip.aim.x-idle_x)<0.05 and is_zero_approx(trial.portrait.rotation), "motion loops without rotating panel")
 	trial.lift = 0.0
 	var start_x: float = trial.x
@@ -269,8 +281,9 @@ func run() -> void:
 	check(heels.hook_symbol.get_index() < heels.portrait.get_index(), "V restores occlusion")
 	check(heels.lift == 1.0 and heels._hopping, "heels begin raised, bound feet hop")
 	var before_jump: float = p.stamina
+	var hop_start := heels.x
 	heels.advance(0.05,1,0)
-	check(heels.x > 360.0 and heels.bob > 0.0,"hop")
+	check(heels.x > hop_start and heels.bob > 0.0,"hop")
 	for i in 30: heels.advance(0.05,0,-1)
 	check(is_equal_approx(before_jump - p.stamina, p._hop_cost(false)*body.stamina_cost_factor) and p.position == start_pos, "in-place landing pays once without moving across the map")
 	heels.advance(0.05,1,0)
@@ -310,7 +323,7 @@ func run() -> void:
 	check(hud.prompt_target==hook and hud.door_prompt.visible, "shoulder uses same prompt")
 	tap(hud.door_prompt)
 	var assist: Trial = hud.hook_trial
-	check(assist != null and assist.points.size()==3,"tap starts unified trial")
+	check(assist != null and assist.points.size()==5,"tap starts unified trial")
 	if not hud.hook_trial:
 		quit(1)
 		return
@@ -329,6 +342,7 @@ func run() -> void:
 	check(not shoulder.hit(assist.pin,outside,outside), "outside strap misses")
 	check(shoulder.hit(assist.pin,outside,assist.pin+Vector2(shoulder.radius-0.1,0)), "inside strap hits")
 	await capture("hook-shoulder")
+	center = assist.pin
 	assist.x += center.x-shoulder.aim.x
 	assist.advance(0.0,0,0)
 	check(not assist.finished and shoulder.aim.y < center.y-shoulder.radius, "shoulder above medium hook when standing")
@@ -377,11 +391,191 @@ func run() -> void:
 	await _check_trial_messages()
 	await _check_shoulders(slots)
 	await _check_pulls(slots)
+	await _check_wear(slots)
+	await _check_new_sites(slots)
 	current_scene.get_node("Overlay/Location/PauseMenu")._return_to_title()
 	await scene_changed
 	await create_timer(0.4).timeout
 	print("HOOK ", checks, " checks ", errors, " errors")
 	quit(int(errors > 0))
+
+func _check_wear(slots) -> void:
+	change_scene_to_file(slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var p = current_scene.player
+	var hook = p.hook_sources[0]
+	var cart = p.hook_sources[3]
+	for roll in [0,24,25,79,80,99]:
+		hook.configure_quality(roll)
+		check(hook.remaining == (80 if roll < 25 else (130 if roll < 80 else 200)), "wear: grade boundaries")
+	check(cart.remaining == 130,"wear: cart standard")
+	var at: Vector2 = hook.global_position + hook.inward*13
+	p.apply_fitted_posture(p.Posture.STANDING, at)
+	p.marker.global_rotation = Vector2.UP.angle_to(-hook.inward)
+	p.body.equip_binding(&"mouth",Binding.Kind.BALL_GAG)
+	var item = p.body.binding_at(&"mouth")
+	item.set_fit(0.45)
+	var cues := []
+	p.noise_made.connect(func(cue,_point): cues.append(cue))
+	check(hook.attach(p,&"mouth") and hook.remaining == 198,"wear: catch")
+	hook.release()
+	check(hook.remaining == 198 and not item.hook_assisted,"wear: voluntary release")
+	check(hook.attach(p,&"mouth"),"wear: effort catch")
+	var prior: float = item.max_durability
+	p.body.advance_loose_escape(&"mouth",Method.STRUGGLE,p.struggle_strength_at,p.dexterity_at,0.12,false,true)
+	check(item.max_durability < prior and is_equal_approx(hook.remaining,196.0-(prior-item.max_durability)*0.4),"wear: actual struggle loss")
+	prior = item.slip_durability
+	var budget: float = hook.remaining
+	p.body.advance_loose_escape(&"mouth",Method.SLIP,p.struggle_strength_at,p.dexterity_at,0.12,false,true)
+	check(item.slip_durability < prior and is_equal_approx(hook.remaining,budget-(prior-item.slip_durability)*0.3),"wear: actual slip loss")
+	hook.release()
+	hook.remaining = 2.1
+	check(hook.attach(p,&"mouth"),"wear: last use")
+	var before: float = item.slip_durability
+	p.body.advance_loose_escape(&"mouth",Method.SLIP,p.struggle_strength_at,p.dexterity_at,0.5,false,true)
+	check(item.slip_durability < before and hook.remaining == 0 and not item.hook_assisted,"wear: damage before break")
+	check(p.posture != p.Posture.STANDING and cues == [p.NoiseCue.HOOK_BREAK],"wear: one medium impact and fall")
+	check(not hook.attach(p,&"mouth",true) and not hook.can_use(p),"wear: broken unusable")
+	cues.clear()
+	p.apply_fitted_posture(p.Posture.SITTING,cart.global_position + cart.inward*12)
+	cart.spend(p,130)
+	check(p.posture == p.Posture.SITTING and cues == [p.NoiseCue.HOOK_BREAK],"wear: no seated fall")
+	var other = p.hook_sources[1]
+	p.apply_fitted_posture(p.Posture.STANDING,other.global_position+other.inward*13)
+	p.marker.global_rotation = Vector2.UP.angle_to(-other.inward)
+	check(other.attach(p,&"mouth"),"wear: attach before a regular fall")
+	var pre_fall: float = other.remaining
+	p._lose_balance()
+	check(other.remaining == pre_fall-20,"wear: fall cost once")
+	other.release()
+	other.spend(p, 7.25)
+	var saved: float = other.remaining
+	var pos: Vector2 = hook.position
+	current_scene.reset_after_custody()
+	check(hook.position == pos and hook.remaining == 0 and other.remaining == saved,"wear: custody preserves wear")
+	var data = State.capture(current_scene)
+	if not slots.load_run(self,data):
+		check(false,"wear: reload")
+		return
+	await scene_changed
+	await physics_frame
+	var hooks = current_scene.player.hook_sources
+	check(hooks[0].remaining == 0 and hooks[0].position == pos and hooks[1].remaining == saved and hooks[3].remaining == 0,"wear: saved hooks")
+
+func _check_new_sites(slots) -> void:
+	change_scene_to_file(slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var p = current_scene.player
+	var body = p.body
+	var hook = p.hook_sources[0]
+	var at: Vector2 = hook.global_position + hook.inward * 13
+	var rear := Vector2.DOWN.angle_to(-hook.inward)
+	p.apply_fitted_posture(p.Posture.STANDING,at)
+	body.primary_family = Binding.Family.LEATHER
+	hook.mount_height = hook.Height.HIGH
+	for kind in Binding.MOUTH_KINDS:
+		body.equip_binding(&"mouth",kind)
+		p.marker.global_rotation = rear
+		check(not hook.available(p,&"mouth"),"face: reject rear approach")
+		p.marker.global_rotation = rear + PI
+		if kind == Binding.Kind.CLOTH_WAD:
+			check(not hook.available(p,&"mouth"),"face: no tab on a wad")
+		else:
+			_catch_site(p,hook,&"mouth")
+		body._remove_binding(&"mouth")
+	body.equip_binding(&"mouth",Binding.Kind.HARNESS_GAG,true)
+	body.equip_binding(Binding.MUZZLE)
+	body.binding_at(Binding.MUZZLE).set_fit(0.45)
+	check(not hook.available(p,&"mouth"),"face: cover hides the harness")
+	_catch_site(p,hook,Binding.MUZZLE)
+	body._remove_binding(Binding.MUZZLE)
+	_catch_site(p,hook,&"mouth")
+	body._remove_binding(&"mouth")
+	body.equip_binding(&"eyes",Binding.Kind.BLINDFOLD)
+	check(not hook.available(p,&"eyes"),"face: tight blindfold cannot slip")
+	body.binding_at(&"eyes").set_fit(0.45)
+	hook.mount_height = hook.Height.LOW
+	check(not hook.available(p,&"eyes"),"face: low hook out of standing reach")
+	p.apply_fitted_posture(p.Posture.CROUCHING,at)
+	_catch_site(p,hook,&"eyes")
+	body._remove_binding(&"eyes")
+	p.apply_fitted_posture(p.Posture.STANDING,at)
+	for family in [Binding.Family.LEATHER, Binding.Family.ROPE]:
+		hook.configure_quality(80)
+		body.primary_family = family
+		for site in Binding.LEG_HOOKS: body.equip_binding(site)
+		for site in Binding.LEG_HOOKS:
+			hook.mount_height = hook.Height.MEDIUM if site in body.THIGH_SITES else hook.Height.LOW
+			p.marker.global_rotation = rear
+			check(not hook.available(p,site), "legs: no rear point " + str(site))
+			p.marker.global_rotation = rear + PI
+			_catch_site(p,hook,site)
+		for site in Binding.LEG_HOOKS: body.take_off(site)
+		hook.mount_height = hook.Height.MEDIUM
+		var arms := [&"wrist", &"mid_upper_arm", &"above_elbow", &"below_elbow", &"mid_forearm"]
+		for site in arms: body.equip_binding(site)
+		p.marker.global_rotation = rear
+		for side in [-1,1]:
+			var along := Vector2(hook.inward.y, -hook.inward.x)
+			p.apply_fitted_posture(p.Posture.STANDING,at + side * along * 4)
+			var entry := Trial.new()
+			if entry.begin(p,hook):
+				check((entry.x-entry.pin.x)*side > 200, "arms: approach from either wall side")
+				var origin := entry.x
+				entry.advance(0.016,-side,0)
+				check(not entry.finished and (entry.x-origin)*side < 0, "arms: steer toward hook")
+				entry._close()
+			else:
+				entry.free()
+				check(false, "arms: approach within reach")
+		p.apply_fitted_posture(p.Posture.STANDING,at)
+		for site in arms:
+			p.marker.global_rotation = rear + PI
+			check(not hook.available(p,site), "arms: reject wrong side " + str(site))
+			p.marker.global_rotation = rear
+			_catch_site(p,hook,site)
+		for site in arms: body.take_off(site)
+	for method in Binding.Upper.Back.values():
+		check(body.equip_upper_rope(0,method), "arms: equip rope set")
+		for site in [&"mid_upper_arm",&"above_elbow",&"below_elbow",&"mid_forearm",Binding.Upper.WRIST_SLOT]:
+			if site == &"below_elbow" and method == Binding.Upper.Back.JAPANESE: continue
+			if site == Binding.Upper.WRIST_SLOT and method == Binding.Upper.Back.PRAYER: hook.mount_height = hook.Height.HIGH
+			_catch_site(p,hook,site)
+			hook.mount_height = hook.Height.MEDIUM
+		body.remove_upper_rope()
+	body.equip_binding(&"wrist", Binding.Kind.HANDCUFFS)
+	check(not hook.available(p,&"wrist"), "arms: no cuff assist")
+	body.take_off(&"wrist")
+	body.primary_family = Binding.Family.LEATHER
+	body.equip_binding(Sleeve, Binding.Kind.REINFORCED_ARMBINDER)
+	p.marker.global_rotation = rear
+	hook.mount_height = hook.Height.MEDIUM
+	for site in [Upper,Wrist]: _catch_site(p,hook,site)
+
+func _catch_site(p, hook, site: StringName) -> void:
+	var trial := Trial.new()
+	if not trial.begin(p,hook):
+		check(false,"assist: cannot open " + str(site))
+		trial.free()
+		return
+	var target: Trial.Contact = trial.points[site]
+	var item = p.body.binding_at(site)
+	var base: float = p.body._struggle_factor(item)
+	check(target.enabled and not target.zipper, "assist: active point " + str(site))
+	# Find the reachable height before approaching sideways.
+	for i in 201:
+		trial.lift = i * 0.01 - 1.0
+		trial._pose(0)
+		if absf(target.aim.y - trial.pin.y) < target.radius * 0.5: break
+	trial.x += trial.pin.x - target.aim.x
+	trial.advance(0,0,0)
+	check(trial.finished and item.hook_assisted and not p.zipper_hook, "assist: hit " + str(site))
+	check(is_equal_approx(p.body._struggle_factor(item),base*2), "assist: struggle " + str(site))
+	if not trial.finished: trial._close()
+	hook.release()
+	check(not item.hook_assisted, "assist: release " + str(site))
 
 func _tap_release(hud, hook, strap) -> void:
 	await process_frame
@@ -494,6 +688,7 @@ func _check_shoulders(slots) -> void:
 	var p = current_scene.player
 	var body = p.body
 	var hook = p.hook_sources[0]
+	hook.remaining = hook.CAPACITY[hook.quality]
 	var height: int = hook.mount_height
 	var at: Vector2 = hook.global_position + hook.inward * 13
 	p.dexterity = 0
@@ -510,12 +705,16 @@ func _check_shoulders(slots) -> void:
 	body.primary_family = Binding.Family.ROPE
 	p.dexterity = 4
 	for front in Binding.Upper.Front.values():
+		hook.remaining = hook.CAPACITY[hook.quality]
 		for rear in Binding.Upper.Back.values():
 			var label := "rope-%d-%d-" % [front,rear]
 			check(body.equip_upper_rope(front,rear,2+rear), label + " equip")
 			p.apply_fitted_posture(p.Posture.STANDING,at)
 			hook.mount_height = hook.Height.HIGH
-			check(not hook.can_use(p), label + " tight ropes not eligible")
+			check(hook.can_use(p) and not body.binding_at(Left).allows(Method.SLIP,4), label + " tight ropes support struggle only")
+			var factor: float = body._struggle_factor(body.binding_at(Left))
+			check(hook.attach(p,Left) and body._struggle_factor(body.binding_at(Left)) == 2.0 * factor, label + " double struggle damage")
+			hook.release()
 			var left = body.binding_at(Left)
 			var right = body.binding_at(&"shoulder_right")
 			left.set_fit(0.60)
@@ -582,6 +781,7 @@ func _check_pulls(slots) -> void:
 			cart.release()
 			p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
 	var hook = p.hook_sources[3]
+	hook.configure_quality(25)
 	var foot: Vector2 = hook.global_position + hook.inward * 12.0
 	var facing := Vector2.DOWN.angle_to(-hook.inward)
 	p.stamina = p.stamina_limit
@@ -629,6 +829,7 @@ func _check_pulls(slots) -> void:
 	check(p.position.distance_to(foot) > 1 and p.zipper_hook == hook, "small lateral travel")
 	p.marker.global_rotation += PI
 	var data = State.capture(current_scene)
+	var saved_wear: float = hook.remaining
 	var held = p.body.binding_at(Sleeve)
 	var at_half: Vector2 = p.position
 	var turned: float = p.marker.global_rotation
@@ -650,6 +851,7 @@ func _check_pulls(slots) -> void:
 	hook = p.hook_sources[3]
 	check(p.zipper_hook == hook and is_equal_approx(hook.tension(),0.5), "load low hook and partial travel")
 	var field = current_scene.get_node("Overlay/Location").ui_sounds.field
+	check(hook.remaining == saved_wear, "wear: restoring a latch is free")
 	check(not hook._feedback, "restoring a latch is silent and skips the catch effect")
 	var history = current_scene.get_node("Overlay/Location").event_log.entries
 	var count: int = history.size()
@@ -659,6 +861,7 @@ func _check_pulls(slots) -> void:
 	check(hook._feedback.cue == hook.Feedback.Cue.SLIDE and field.pending == field.Slide, "lateral pull plays slider cue")
 	check(sounds.size() == 1 and history.size() == count + 1 and history.back().words == "拉开了拉链，单手套脱落",
 			"sleeve: one normal release message and sound")
+	check(hook.remaining == saved_wear - 25, "wear: normal zipper")
 	check(not p.zipper_hook and not p.body.is_worn(Sleeve), "low sideways pull opens sleeve")
 	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
 	p.marker.global_rotation = facing
@@ -673,6 +876,8 @@ func _check_pulls(slots) -> void:
 	check(not p.zipper_hook and not p.body.is_worn(Sleeve) and p.posture == p.Posture.STANDING, "low seated to standing normal release")
 	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
 	p.apply_fitted_posture(p.Posture.SITTING,foot)
+	# Fresh fixture for the two independent forced openings.
+	hook.configure_quality(25)
 	check(hook.attach(p,Sleeve), "catch for force")
 	check(hook._feedback.cue == hook.Feedback.Cue.CATCH, "catch pulse before pull")
 	p.strength = 10
@@ -685,6 +890,7 @@ func _check_pulls(slots) -> void:
 	sounds.clear()
 	count = history.size()
 	hook.pull(hook.inward,1.1)
+	check(hook.remaining == 78, "wear: catch plus forced zipper")
 	check(not p.zipper_hook and not p.body.is_worn(Sleeve) and p.posture == p.Posture.SITTING, "forced snap seated")
 	check(hook._feedback.cue == hook.Feedback.Cue.SNAP and field.pending == field.Snap, "forced pull plays snap cue")
 	check(sounds.size() == 1 and history.size() == count + 1 and history.back().words == "拉链崩开，单手套脱落",

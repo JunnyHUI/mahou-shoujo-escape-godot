@@ -202,14 +202,14 @@ func _check_rope_tools(whitebox: bool, menu) -> void:
 	check(body.equip_upper_rope(0, 0, 3), "upper rope fixture")
 	var options = body.sample_kinds(&"vagina_outer", true)
 	var sample = body.Binding.Kind.CHASTITY_BELT
-	check((sample in options) == whitebox and (sample in body.sample_kinds(&"anus")) == whitebox,
-			"chastity: sample access follows edition")
-	body.set_sample_worn(&"vagina_outer", true, sample)
-	check(body.is_worn(&"anus") == whitebox, "chastity: manual fitting follows edition")
-	if whitebox: body.take_off(&"anus")
+	check(sample not in options and sample in body.sample_kinds(body.Binding.CHASTITY),
+			"chastity: independent layer in both editions")
+	body.set_sample_worn(body.Binding.CHASTITY, true, sample)
+	check(body.is_worn(body.Binding.CHASTITY_BACK) == whitebox, "chastity: manual fitting follows edition")
+	if whitebox: body.set_sample_worn(body.Binding.CHASTITY,false,sample)
 	body.primary_family = body.Binding.Family.LEATHER
 	body.equip_binding(&"vagina_outer", sample)
-	check(not body.is_worn(&"vagina_outer") and not body.allows_kind(sample) and
+	check(not body.is_worn(&"vagina_outer") and body.allows_kind(sample) and
 			body.default_kind(&"vagina_outer") == body.Binding.Kind.CROTCH_BELT, "chastity: never automatic gear")
 	body.primary_family = body.Binding.Family.ROPE
 	check(body.Binding.Kind.CROTCH_ROPE in options and (body.Binding.Kind.CROTCH_BELT in options) == whitebox,
@@ -297,8 +297,8 @@ func verify() -> void:
 		check(ResourceLoader.exists("res://" + asset), "mouth plug runtime art: " + asset)
 	_check_rope_tools(whitebox, menu)
 	for suffix in ["png", "tres"]:
-		check(ResourceLoader.exists("res://factory/art/portrait_chastity_belt." + suffix) == whitebox,
-				"chastity: sample art follows edition")
+		check(ResourceLoader.exists("res://factory/art/portrait_chastity_belt." + suffix),
+				"chastity: runtime art in both editions")
 	check(menu.egg_buttons.size() == (5 if whitebox else 0) and (menu.egg_count != null) == whitebox, "egg console controls follow edition")
 	if whitebox:
 		menu.open_console.pressed.emit()

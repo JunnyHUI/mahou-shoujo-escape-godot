@@ -99,13 +99,29 @@ func _gripped_panel() -> PhysicsBody2D:
 func _start_pull() -> void:
 	_start_angle = angle
 
+func break_panel() -> void:
+	release_grip()
+	breached = true
+	has_lock = false
+	angle = MAX_ANGLE
+	_leaf.transform = _panel_transform(angle)
+	_leaf.force_update_transform()
+	opened = true
+	lock_changed.emit()
+	panel_moved.emit()
+	queue_redraw()
+
 func is_closed() -> bool:
 	return is_zero_approx(angle)
 
-func open_for_enemy(actor: Actor, escorting := false) -> bool:
+func open_for_enemy(actor: Actor, escorting := false, pressing := false) -> bool:
 	if is_gripped():
 		return false
 	_turn_to(MAX_ANGLE, actor if escorting else null, true)
+	# A pursuer only needs a passable gap. Keep the same wall and furniture
+	# sweeps as the escort, without breaking a separate grip or seat.
+	if pressing and not opened and not actor.grip_owner() and not actor.on_stool and not actor.being_escorted:
+		_turn_to(minf(angle + ANGLE_STEP, OPEN_ANGLE), actor, true)
 	return opened
 
 func close_for_enemy(_actor: Actor) -> bool:
@@ -153,6 +169,7 @@ func push_if_contact(motion: Vector2, actor: Actor) -> void:
 		_turn_to(angle + turn)
 
 func _turn_to(target: float, escortee: Actor = null, enemy_access := false) -> void:
+	if breached: return
 	blocked_by = null
 	if has_lock and not enemy_access:
 		return
@@ -174,7 +191,7 @@ func _turn_to(target: float, escortee: Actor = null, enemy_access := false) -> v
 				blocked_by = hits[0].collider
 			if not escortee or hits.size() != 1 or hits[0].collider != escortee:
 				break
-			# An unconscious passenger in the swing arc moves with the opening leaf.
+			# A player in the swing arc moves with the opening leaf.
 			var pivot := to_global(hinge)
 			var target_center := pivot + (escortee.global_position - pivot).rotated(angle - next)
 			var push := target_center - escortee.global_position

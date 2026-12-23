@@ -53,12 +53,17 @@ var cost := Label.new()
 var odds := Label.new()
 var clock := Label.new()
 var parts_box := Rect2()
+var key_box := Rect2()
+var jewel := Vector2.ZERO
 var low_mana := false
 var _flash: Tween
 var _intensity := 0.0
 var cooldown_fraction := 0.0
+var cast_fill := 0.0
+var ready_light := 0.0
 
 func _ready() -> void:
+	set_process(false)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for label: Label in [shortcut, cost, title, odds, clock]:
@@ -67,6 +72,8 @@ func _ready() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.clip_text = true
+	clock.add_theme_constant_override("outline_size", 5)
+	clock.add_theme_color_override("font_outline_color", Color("#080b1e"))
 	shortcut.self_modulate = Face.Muted
 	cost.self_modulate = ManaInk
 	odds.self_modulate = Face.Style.Gold
@@ -76,7 +83,7 @@ func _ready() -> void:
 func _resize() -> void:
 	if size.x <= 4: return
 	if title.visible:
-		fit_title(title, Vector2(size.x * .5, 40 if double_row else 68), size.x - 4, 16 if double_row else 19)
+		fit_title(title, Vector2(size.x * .5, size.y - (14 if double_row else 41)), size.x - 4, 16 if double_row else 19)
 	_layout()
 
 func _notification(what: int) -> void:
@@ -126,50 +133,42 @@ static func fit_title(label: Label, center: Vector2, width: float, maximum: int)
 func _layout() -> void:
 	if size.x <= 4: return
 	var mid := size.x * .5
-	var right := size.x - clampf(size.x * .27, 14, 33)
-	var cost_points := 13 if size.x < 66 else (15 if double_row else 18)
+	var compact := size.x < 68
+	var cost_points := 13 if compact else (16 if double_row else 18)
+	var baseline := (9 if title.visible else 11) if double_row else 14
 	cost.text = str(mana_cost)
-	var cost_width := _width(cost.text, cost_points)
-	var cost_x := minf(right + 7, size.x - 2 - cost_width * .5) if double_row else size.x - 6 - cost_width * .5
-	_place(cost, Vector2(cost_x, 8 if double_row else 12), cost_points, cost_width)
-	var cap_width := 12 if double_row else 22
-	if shortcut.text.length() > 1:
-		cap_width = clampi(floori(cost_x - cost_width * .5 - 19), cap_width, 40)
-	fit_title(shortcut, Vector2(cap_width * .5 + (0 if double_row else 2), 9 if double_row else 13), cap_width, 14 if double_row else 18)
+	var cost_width := ceilf(_width(cost.text, cost_points))
+	var cost_x := size.x - (4 if double_row else 7) - cost_width * .5
+	_place(cost, Vector2(cost_x, baseline), cost_points, cost_width)
+	jewel = Vector2(cost.position.x - (9 if double_row else 11), baseline)
+	var key_points := 15 if double_row else 18
+	var cap_width := minf(maxf(20, _width(shortcut.text, key_points) + 8), jewel.x - 11)
+	key_box = Rect2(2, 2, maxf(8, cap_width), 18 if double_row else 24)
+	fit_title(shortcut, key_box.get_center(), key_box.size.x - 3, key_points)
 
-	clock.visible = last_clock.y > Phase.READY
+	clock.visible = last_clock.y == Phase.CAST or last_clock.y == Phase.COOLDOWN
 	odds.visible = title.visible and not clock.visible and has_state
-	var state := clock if clock.visible else odds
 	var slot := get_parent() as SpellSlot
-	slot.set_layout(title.visible, title.visible and state.visible)
-	if not title.visible:
-		var both := mouth.required and hands.required
-		var edge := clampf(floorf((size.x - 6) / 4.5), 10, 15) if double_row else 21.0
-		parts_box.size = Vector2(edge * (2.4 if both else 1.0), edge)
-		parts_box.position = size - parts_box.size - Vector2(4, 7)
-		if clock.visible:
-			var font_size := 12 if double_row else 16
-			_place(clock, slot.glyph_center(), font_size, _width(clock.text, font_size), slot.get_theme_constant("icon_max_width"))
-		queue_redraw()
-		return
+	slot.set_layout(title.visible)
+	if clock.visible: _place_clock(slot)
+	var double_mark := mouth.required and hands.required
+	var factor := 2.4 if double_mark else 1.0
+	var edge := 19.0 if double_row else 24.0
+	var method_y := size.y - edge * .5 - 6
 	var points := 12 if size.x < 90 else (14 if double_row else 16)
-	var state_width := _width(state.text, points) if state.visible else 0.0
-	var reserve := state_width + (3 if size.x < 90 else 5) if state.visible and not double_row else 0.0
-	var parts_area := (size.x - right - 1) * 2 if double_row else size.x - reserve
-	var factor := 2.4 if mouth.required and hands.required else 1.0
-	var edge := minf(16 if double_row else 21, floorf(parts_area / factor))
-	var part_center := Vector2(right, 22) if double_row else Vector2(mid - reserve * .5, 92)
+	var reserve := _width(odds.text, points) + 4 if odds.visible else 0.0
+	if title.visible:
+		edge = minf(16 if double_row else 21, floorf((size.x - 4 - reserve) / factor))
+		method_y = size.y - (32 if double_row else 16)
 	parts_box.size = Vector2(edge * factor, edge)
-	parts_box.position = part_center - parts_box.size * .5
-
-	if state.visible:
-		if double_row:
-			var space := parts_box.position.x - 4
-			_place(state, Vector2(2 + space * .5, 23), points, state_width, space)
-		else:
-			var center := Vector2(mid + (parts_box.size.x + reserve - state_width) * .5, 92)
-			_place(state, center, points, state_width)
+	parts_box.position = Vector2(mid - (parts_box.size.x + reserve) * .5, method_y - edge * .5)
+	if odds.visible:
+		_place(odds, Vector2(parts_box.end.x + 2 + reserve * .5, method_y), points, reserve - 4)
 	queue_redraw()
+
+func _place_clock(slot: SpellSlot) -> void:
+	var points := 15 if double_row else 18
+	_place(clock, slot.glyph_center(), points, _width(clock.text, points), slot.get_theme_constant("icon_max_width"))
 
 func draw_parts(canvas: CanvasItem, center: Vector2, edge: float) -> void:
 	var shift := Vector2.ZERO
@@ -202,29 +201,49 @@ func draw_requirements(canvas: CanvasItem, center: Vector2, mana: float, show_st
 		var state := clock if clock.visible else odds
 		canvas.draw_string(Face.BodyFont,center + Vector2(94,5),state.text,HORIZONTAL_ALIGNMENT_RIGHT,48,15,Face.Style.Gold)
 
+func _process(delta: float) -> void:
+	if (get_parent() as Button).disabled or last_clock.y != Phase.READY:
+		ready_light = 0
+	else:
+		ready_light = move_toward(ready_light,0,delta / .35)
+	set_process(ready_light > 0)
+	queue_redraw()
+
 func _draw() -> void:
 	title.self_modulate = Face.Disabled if (get_parent() as Button).disabled else Face.Paper
+	if cooldown_fraction > 0:
+		Face.cooldown_sweep(self, Rect2(Vector2.ZERO,size).grow(-2), cooldown_fraction)
+	elif ready_light > 0 and not (get_parent() as Button).disabled:
+		Face.ready_glow(self,ready_light)
 	if shortcut.text.is_empty():
 		var dot := 2 if double_row else 3
 		for x in [dot, dot * 3]:
 			for y in [dot * 2, dot * 4, dot * 6]:
-				draw_rect(Rect2(x, y, dot, dot), Face.Muted)
-	elif not double_row:
-		Face.keycap(self,Rect2(2,2,maxf(22, shortcut.size.x * shortcut.scale.x),22),shortcut.self_modulate)
+				draw_rect(Rect2(x + 3, y + 2, dot, dot), Face.Muted)
+	else:
+		Face.keycap(self,key_box,shortcut.self_modulate)
 	if not double_row and title.visible:
-		var center := Vector2(roundf(size.x*.5),38)
+		var center := Vector2(roundf(size.x*.5),50)
 		for side in [-1,1]:
-			var start := center + Vector2(side*24,0)
-			var end := Vector2(center.x+side*minf(45,center.x-6),38)
+			var start := center + Vector2(side*31,0)
+			var end := Vector2(center.x+side*minf(45,center.x-6),50)
 			Face.Night.line(self,start,end,Color(ManaInk,.54))
-	if not title.visible and clock.visible:
+	if not title.visible:
+		var center := parts_box.get_center()
+		for side in [-1,1]:
+			var start := center + Vector2(side * (parts_box.size.x * .5 + 4),0)
+			var end := Vector2(center.x + side * minf(54,center.x - 5),center.y)
+			if (end.x - start.x) * side > 9:
+				Face.Night.wash(self,Rect2(start, Vector2(end.x - start.x,1)),Color(ManaInk,.44),Color(ManaInk,0))
+	if last_clock.y == Phase.CHARGE:
+		_draw_charge(get_parent() as SpellSlot)
+	elif last_clock.y == Phase.CAST:
+		var track := Rect2(4,size.y-6,size.x-8,4)
+		draw_rect(track,Face.Track)
+		track.size.x *= cast_fill
+		draw_rect(track,Face.Style.Mint)
 		var slot := get_parent() as SpellSlot
-		var radius := slot.get_theme_constant("icon_max_width") * .5
-		if cooldown_fraction > 0:
-			draw_cooldown(self, slot.glyph_center(), radius)
-		else:
-			draw_circle(slot.glyph_center(), radius, Color("#0a1026cf"), true, -1, true)
-	var jewel := Vector2(cost.position.x - (8 if double_row else 11), 8 if double_row else 12)
+		draw_circle(slot.glyph_center(), slot.get_theme_constant("icon_max_width") * .5, Color("#0a1026cf"), true, -1, true)
 	if _intensity > 0:
 		if low_mana: draw_circle(jewel, 10, Color(Warning, .55 * _intensity), true, -1, true)
 		if method == Spell.Method.NONE: draw_rect(parts_box, Color(Warning, .35 * _intensity))
@@ -232,21 +251,40 @@ func _draw() -> void:
 	draw_mana(self, jewel, 12 if double_row else 16)
 	draw_parts(self, parts_box.get_center(), parts_box.size.y)
 
-func draw_cooldown(canvas: CanvasItem, center: Vector2, radius: float) -> void:
-	if cooldown_fraction <= 0: return
-	canvas.draw_circle(center, radius, Color("#0a1026c8"), true, -1, true)
-	canvas.draw_arc(center, radius, 0, TAU, 48, Face.Track, 2, true)
-	canvas.draw_arc(center, radius, -PI * .5, TAU * cooldown_fraction - PI * .5, 48, Face.Style.Gold, 2, true)
+func _draw_charge(slot: SpellSlot) -> void:
+	var center := slot.glyph_center()
+	var radius := minf(slot.get_theme_constant("icon_max_width") * .5, size.x * .5 - 5)
+	if title.visible and double_row:
+		center.y -= 2
+		radius -= 2
+	var full := cast_fill >= 1.0
+	var ink := Face.Style.Gold if full else Color("#a5eaff")
+	var start := -PI * .5
+	var end := start + TAU * cast_fill
+	draw_arc(center,radius,start,start + TAU,64,Face.Track,2,true)
+	if cast_fill > 0:
+		draw_arc(center,radius,start,end,64,Color(ink,.18),6,true)
+		draw_arc(center,radius,start,end,64,ink,2,true)
+	if full:
+		var area := Rect2(Vector2.ZERO,size).grow(-3)
+		Face.Night.wash(self,area,Color(ink,0),Color(ink,.22),true)
+		draw_rect(area,Color(ink,.85),false,1.5,true)
+		for side in [-1,1]:
+			Face.Style.spark(self,center + Vector2(side*radius,0),5,ink)
+	else:
+		Face.Style.spark(self,center + Vector2.from_angle(end)*radius,4,Face.Paper)
 
-func refresh_parts(spell: Spell, body: Actor.Body) -> void:
-	method = spell.best_method(body)
+func refresh_parts(spell: Spell, actor: Actor) -> void:
+	var body := actor.body
+	method = actor.cast_method(spell)
 	require_both = spell.require_both
 	using_toes = body.palm_finger_count > 0 and body.can_cast_with_toes
-	mouth.display(bool(spell.conditions & Spell.Method.MOUTH), spell.part_chance(Spell.Method.MOUTH, body) > 0.0)
-	hands.display(bool(spell.conditions & Spell.Method.HANDS), spell.part_chance(Spell.Method.HANDS, body) > 0.0)
+	mouth.display(not actor.sage_ready and bool(spell.conditions & Spell.Method.MOUTH), spell.part_chance(Spell.Method.MOUTH, body) > 0.0)
+	hands.display(not actor.sage_ready and bool(spell.conditions & Spell.Method.HANDS), spell.part_chance(Spell.Method.HANDS, body) > 0.0)
 	_layout()
 
 func parts_text(spell: Spell) -> String:
+	if method == Spell.Method.FREE: return "不限"
 	var parts := spell.required_parts_text()
 	return parts.replace("手部","脚趾") if using_toes else parts
 
@@ -257,6 +295,7 @@ func blocked_parts(spell: Spell) -> String:
 
 func parts_hint(spell: Spell) -> String:
 	var requirement := "施法部位　" + parts_text(spell)
+	if method == Spell.Method.FREE: return requirement
 	var either := spell.conditions == Spell.Method.BOTH
 	if method == Spell.Method.NONE:
 		if not either: return requirement + "（受限）"
@@ -282,44 +321,54 @@ static func seconds_label(seconds: float) -> String:
 func refresh_stats(actor: Actor, spell: Spell) -> bool:
 	var next_chance := roundi(actor.cast_chance(spell, method) * 1000)
 	var seconds := actor.cast_windup_seconds(spell)
-	if chance == next_chance and windup == seconds:
+	var next_cost := actor.spell_cost(spell)
+	if chance == next_chance and windup == seconds and mana_cost == next_cost:
 		return false
 	chance = next_chance
 	windup = seconds
-	mana_cost = spell.mana_cost
+	mana_cost = next_cost
 	odds.text = chance_text(chance)
 	_layout()
-	summary_text = "%d 魔力 · %s · %s" % [spell.mana_cost, odds.text, time_text(windup)]
+	summary_text = "%d 魔力 · %s · %s" % [mana_cost, odds.text, time_text(windup)]
 	if actor.casting != spell:
 		display_clock(actor, spell)
 	return true
 
 func display_clock(actor: Actor, spell: Spell) -> void:
-	var seconds := windup
 	var phase := Phase.READY
 	var fraction := 0.0
-	var tenths := roundi(seconds * 10)
+	var fill := 0.0
+	var tenths := roundi(windup * 10)
 	if actor.casting == spell:
-		if spell == Actor.BOLT and actor.cast_progress >= 1.0:
+		if spell == Actor.BOLT and (windup == 0 or actor.cast_progress >= 1.0):
 			phase = Phase.CHARGE
-			seconds = (1.0 - actor.bolt_charge) * actor.cast_seconds(spell) * Actor.BOLT_CHARGE_CASTS
+			fill = actor.bolt_charge
+			tenths = 0
 		else:
 			phase = Phase.CAST
-			seconds *= 1.0 - actor.cast_progress
-		tenths = ceili(seconds * 10)
+			fill = actor.cast_progress
+			tenths = ceili(windup * (1.0 - fill) * 10)
 	elif actor.cooldown_left(spell) > 0.0:
 		phase = Phase.COOLDOWN
 		var left := actor.cooldown_left(spell)
 		tenths = ceili(left) * 10 if left >= 1.0 else ceili(left * 10)
-		fraction = clampf(left / maxf(.01, actor.skill_cooldown(spell.cooldown)), 0, 1)
-	if cooldown_fraction != fraction:
+		fraction = clampf(left / maxf(.01, actor.spell_duration(spell)), 0, 1)
+	if cooldown_fraction != fraction or cast_fill != fill:
+		cast_fill = fill
 		cooldown_fraction = fraction
-		if not title.visible: queue_redraw()
+		queue_redraw()
 	var clock_state := Vector2i(tenths, phase)
 	if clock_state == last_clock:
 		return
-	if last_clock.y != phase:
+	if last_clock.y == Phase.COOLDOWN and phase == Phase.READY and not (get_parent() as Button).disabled:
+		ready_light = 1
+		set_process(true)
+	var changed_phase := last_clock.y != phase
+	if changed_phase:
 		clock.add_theme_color_override("font_color", Face.Style.Gold if phase == Phase.COOLDOWN else Face.Style.Mint)
 	last_clock = clock_state
-	clock.text = "100%" if phase == Phase.CHARGE and tenths == 0 else seconds_label(tenths / 10.0)
-	_layout()
+	clock.text = "" if phase == Phase.CHARGE else seconds_label(tenths / 10.0)
+	if changed_phase:
+		_layout()
+	elif clock.visible:
+		_place_clock(get_parent() as SpellSlot)

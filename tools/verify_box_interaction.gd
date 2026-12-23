@@ -36,6 +36,7 @@ func open_box(overlap:=false):
 	box.loot.assign([stage.Loot.tool(1),stage.Loot.tool(4),stage.Loot.tool(3)])
 	box.loot[0].uses_spent=2
 	if overlap:check_overlap_grip(door,spring)
+	check(not box.opened_once and stage.total==0,"box: closed container does not count")
 	if not door.is_gripped():check(stage.try_interact(door,&"interact"),"grab door")
 	for tick in 22:
 		actor.perform_motion(door.axis())
@@ -44,6 +45,8 @@ func open_box(overlap:=false):
 	await physics_frame
 	await refresh()
 	check(panel.source==box and stage.interaction_target()==box, "box open and reachable")
+	check(box.opened_once and stage.total==1 and box.loot.size()==3 and not box.searched,"box: first opening credits untouched stock")
+	check(stage.counter._progress=="1 / %d"%stage.containers.size(),"box: HUD counts before pickup")
 	if overlap:
 		check_overlap_search(spring)
 		spring.global_position=initial
@@ -143,6 +146,11 @@ func mixed_targets()->void:
 		wheel_up(panel.buttons[box.loot.front()])
 		await refresh()
 		check(panel.selected==box.loot.back(),"box wheel wraps within container")
+		tap(panel.shortcut)
+		await refresh()
+		check(stage.interaction_target()==choices.front(),"box: header follows keyboard into ground pile")
+		wheel_up(panel.buttons[box.loot.front()])
+		await refresh()
 		press(KEY_Z)
 		press(KEY_Z,false)
 		await refresh()
@@ -223,6 +231,13 @@ func mouse_search()->void:
 	await open_box()
 	var hand=actor.Inventory.Slot.LEFT_HAND
 	var second=box.loot[1]
+	check(panel.skip.visible,"box: first reveal skippable")
+	tap(panel.skip)
+	await refresh()
+	check(not panel.skip.visible and not panel.buttons[second].has_node("Unveil") and not stage.hold_target,"box: skip reveals without taking")
+	tap(panel.shortcut)
+	await refresh()
+	check(panel.selected==second and not stage.hold_target,"box: header cycles without pickup")
 	var click:=InputEventMouseButton.new()
 	click.position=root.get_final_transform()*panel.buttons[second].get_global_rect().get_center()
 	click.button_index=MOUSE_BUTTON_LEFT
@@ -233,6 +248,7 @@ func mouse_search()->void:
 	stage._advance_hold(0.35)
 	await refresh()
 	check(stage._hold_item==second and panel.progress>0 and box.loot.has(second) and not actor.inventory.item_at(hand),"mouse search shows progress after release")
+	check(box.contents_seen,"box: opened contents marked seen")
 	var index:int=stage.containers.find(box)
 	var data:=State.capture(stage)
 	actor.position+=Vector2(150,0)
@@ -242,10 +258,29 @@ func mouse_search()->void:
 	await scene_changed
 	await physics_frame
 	var restored=current_scene.containers[index]
+	check(restored.contents_seen,"box: observed contents survive the save")
+	check(restored.opened_once and current_scene.total==1,"box: opening credit survives load")
 	var item=restored.loot[1]
 	check(current_scene._hold_item==item and current_scene._held_seconds>=0.35,"restore row and search progress")
 	current_scene._advance_hold(2.0)
 	check(current_scene.player.inventory.item_at(hand)==item and restored.loot.size()==2,"receive restored selection once")
+	restored.door.opened=false
+	restored.door.opened=true
+	check(current_scene.total==1,"box: reopen does not duplicate credit")
+	restored.door.opened=false
+	var closed:=State.capture(current_scene)
+	check(State.Slots.load_run(self,closed),"box: save after reclosing")
+	await scene_changed
+	await physics_frame
+	check(current_scene.total==1 and current_scene.containers[index].opened_once and not current_scene.containers[index].door.opened,"box: closed partial container stays credited")
+	for row in data.world.boxes:row.erase("opened_once")
+	data.world.total=0
+	check(State.Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"box: load legacy open container")
+	await scene_changed
+	await physics_frame
+	check(current_scene.total==1 and current_scene.containers[index].opened_once,"box: legacy open door reconstructs count")
+	current_scene.reset_after_custody()
+	check(current_scene.total==1 and current_scene.containers[index].opened_once,"box: restock preserves credit")
 	unload_current_scene()
 	await process_frame
 
@@ -310,11 +345,13 @@ func run()->void:
 	check(box.loot.has(spare) and file.quantity==1 and not stage.hold_target,"losing pocket access cancels without taking")
 	actor.mana=actor.POCKET_COST
 	await refresh()
+	var start:Vector2=panel.buttons[spare].get_node("ItemRow/Icon").get_global_rect().get_center()
 	tap(panel.buttons[spare])
 	check(stage._hold_item==spare and actor.mana==actor.POCKET_COST and file.quantity==1,"no merge or payment before search")
 	stage._advance_hold(2.0)
 	check(actor.mana==0 and file.quantity==2 and file.stack_members.has(spare) and not box.loot.has(spare),"pocket merge pays exactly once")
 	actor.mana=old_mana
+	check(hud.acquisition.pickups.back().start.is_equal_approx(start),"box: pickup flies from the displayed item")
 	check(hud.acquisition.pickups.back().slot==hud.get_node("InventoryBar").buttons[actor.Inventory.Slot.size()],"pickup feedback targets the pocket")
 	bag.pockets[0]=null
 	for slot in filled:bag.remove_at(slot)
@@ -367,7 +404,34 @@ func run()->void:
 	stage._advance_hold(2.0)
 	await refresh()
 	check(actor.inventory.item_at(hand)==second and box.searched and not panel.visible,"tap takes final item and closes list")
+	check(stage.total==1,"box: emptying awards no second credit")
+	check_unveil()
 	unload_current_scene()
 	await create_timer(.5).timeout
 	print("BOX ",checks," checks ",errors," errors")
 	quit(int(errors>0))
+
+func check_unveil()->void:
+	var other=stage.containers.filter(func(b):return b!=box and b.kind!="safe" and not b.searched and not b.contents_seen).front()
+	var rare=stage.Loot.tool(7)
+	var common=stage.Loot.tool(0)
+	var another=stage.Loot.tool(1)
+	var blue=stage.Loot.tool(4)
+	other.loot.assign([rare,common,blue,another])
+	for entry in other.loot:stage.perception.sensed[entry]=true
+	stage.perception.contents_changed(other)
+	var info=stage.describe_fixture(other,false)
+	var stacks:Array=info.back().items
+	check(stacks.map(func(entry):return entry.rarity)==[1,1,2,3],"box: sensed items sorted by rarity")
+	check(not other.contents_seen,"box: probing facts does not consume first reveal")
+	stage.Fixture.order_by_grade(other.loot)
+	check(other.loot==[common,another,blue,rare],"box: order keeps equal grades stable")
+	var detail=hud.detail_window
+	detail.show_facility(info,true,panel,other)
+	var sensed=detail.fixture_marks.sensed
+	check(other.contents_seen and sensed.get_child(3).has_node("Unveil"),"box: first visible survey starts reveal")
+	check(stage.total==1 and not other.opened_once,"box: survey alone does not count")
+	detail.close()
+	panel.display(other,Rect2())
+	check(not panel.buttons[rare].has_node("Unveil"),"box: sensed contents open immediately")
+	panel.display(null,Rect2())

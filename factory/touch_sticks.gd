@@ -55,14 +55,14 @@ func drag(id: int, point: Vector2) -> void:
 		# Follow long swipes so a reversal never has to cross the entire screen.
 		delta = delta.limit_length(MOVE_LIMIT)
 		finger.origin = point - delta
-	finger.offset = delta.limit_length(RADIUS)
 	var distance := delta.length()
+	finger.offset = delta if distance <= RADIUS else (delta / distance) * RADIUS
 	var axis := Vector2.ZERO
 	var was_sprinting := sprinting
 	if mode == Mode.MOVE:
 		sprinting = distance >= (SPRINT_OFF if sprinting else SPRINT_ON)
 		if distance >= (MOVE_ENGAGE if finger.axis.is_zero_approx() else RELEASE):
-			axis = delta.normalized() * clampf((distance - RELEASE) / (RADIUS - RELEASE), 0.0, 1.0)
+			axis = (delta / distance) * clampf((distance - RELEASE) / (RADIUS - RELEASE), 0.0, 1.0)
 	elif distance >= (ENGAGE if finger.axis == Vector2.ZERO else RELEASE):
 		if mode == Mode.STRIKE:
 			axis = Vector2.RIGHT
@@ -96,8 +96,8 @@ func clear() -> void:
 	queue_redraw()
 
 func held(x: float) -> bool:
-	for finger: Contact in contacts.values():
-		if finger.axis.x == x: return true
+	for id in contacts:
+		if contacts[id].axis.x == x: return true
 	return false
 
 func touch(event: InputEvent) -> void:
@@ -112,7 +112,8 @@ func _notification(what: int) -> void:
 		clear()
 
 func _draw() -> void:
-	for finger: Contact in contacts.values():
+	for id in contacts:
+		var finger := contacts[id]
 		if not finger.moved: continue
 		var center := finger.origin
 		var thumb := center + finger.offset

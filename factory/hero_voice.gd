@@ -16,6 +16,7 @@ const SpellCues := {
 	Actor.MUSCLE: &"muscle", Actor.Talents.DECOY: &"decoy", Actor.Talents.INVISIBLE: &"invisible",
 	Actor.Talents.CALM: &"calm", Actor.Talents.REMOTE: &"remote", Actor.Talents.BURST: &"burst",
 	Actor.Talents.BLADE: &"blade",
+	Actor.Talents.DAZZLE: &"dazzle", Actor.Talents.BLINK: &"blink",
 }
 # Recording indices are zero-based. Each muffled cue rotates independently of the portrait.
 const MuffledSpellTakes := {
@@ -30,6 +31,8 @@ const MuffledSpellTakes := {
 	&"calm_muffled": [2, 3],
 	&"burst_muffled": [3],
 	&"blade_muffled": [3],
+	&"dazzle_muffled": [0, 1],
+	&"blink_muffled": [0, 1],
 }
 # Time of the last syllable, excluding the silent tail of each native recording.
 const ChantEnds := {
@@ -139,6 +142,12 @@ func _binding_equipped(item: Actor.Body.Binding) -> void:
 	else:
 		impact(Priority.EQUIP)
 
+func bindings_returned() -> void:
+	if actor.body.effective_gag():
+		_event_line(&"gag_on", Priority.CONDITION)
+	else:
+		_react("impact", Priority.CONDITION)
+
 func _mouth_changed() -> void:
 	_event_line(&"gag_on" if actor.body.effective_gag() != null else &"gag_off", Priority.MOUTH)
 
@@ -220,6 +229,15 @@ func first_pickup(cue: StringName) -> bool:
 		_queue_line(moment.bind(cue), false)
 	pickup_lines[cue] = true
 	return true
+
+func miracle(cue: String) -> bool:
+	var priority := Priority.MOMENT if cue == "sight" else Priority.CONDITION
+	var key := "miracle/" + cue
+	if not ResourceLoader.exists(ROOT + key + ".wav"): return false
+	if actor.body.effective_gag() != null:
+		var group := "gag_tense" if cue in ["caught", "break", "finale"] or actor.voice_tier() >= 2 else "gag_murmur"
+		return _speak(group, reactions[group], priority, 0)
+	return _speak(key, PackedStringArray([key]), priority, 0, 0)
 
 func _begin_chant() -> void:
 	_event_line(&"chant_muffled" if actor.body.effective_gag() != null else &"chant", Priority.CHANT)
@@ -332,7 +350,7 @@ func _equipment_changed() -> void:
 	var muffled := actor.body.effective_gag() != null
 	var released := was_muffled and not muffled
 	was_muffled = muffled
-	if released:
+	if released and not actor.body.miracle_rank:
 		_mouth_changed()
 	_update_delivery(actor.voice_tier() > last_voice_tier)
 

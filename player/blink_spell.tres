@@ -1,0 +1,12 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://player/spell.gd" id="1"]
+
+[resource]
+resource_name = "闪现"
+script = ExtResource("1")
+conditions = 1
+slot_cost = 3
+mana_cost = 20
+cooldown = 240.0
+effect = 11

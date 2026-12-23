@@ -157,12 +157,12 @@ func run() -> void:
 	patrol._decoy_count = patrol._last_count
 	patrol._decoy_locks = patrol._last_locks.duplicate()
 	patrol._inspection_result(true)
-	check(wand.charge == 0.0, "decoy inspection leaves real batteries unchanged")
+	check(wand.switched_off and wand.charge == 0.0, "decoy inspection leaves real batteries unchanged")
 	patrol._inspection_result()
 	for point in five_motors:
 		var unit = b.binding_at(point).motor
 		check(unit.charge == unit.capacity, "routine inspection recharges " + point)
-	check(wand.switched_off and not wand.running, "inspection preserves remote shutoff")
+	check(not wand.switched_off and wand.running, "inspection restarts remotely disabled wand")
 	wand.switched_off = false
 	b.binding_at(W).motor.charge=176.
 	var data=State.capture(current_scene)

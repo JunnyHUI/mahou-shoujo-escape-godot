@@ -32,6 +32,7 @@ func check_combat(stage, actor, hud) -> void:
 	check(bar.punch_cd.visible and bar.punch_cd.value > 0.5, "recovery visible before buffered strike")
 	t.advance(0.10,true)
 	check(attacks == [t.Move.PUNCH] and hits == attacks and t.contact_point.is_finite(), "jab resolves at contact")
+	check(bar.punch_face._swing > 0 and bar.punch_face._impact > 0, "combat: jab confirms contact on its own button")
 	check(is_equal_approx(actor.stamina, before - t.PUNCH_DRAIN * t.punch_interval()), "jab pays once")
 	t.advance(0.5,true)
 	check(attacks.size() == 1, "released tap does not auto-repeat")
@@ -44,14 +45,19 @@ func check_combat(stage, actor, hud) -> void:
 	t.kick_left = 0.10
 	t.kick_duration = t.kick_interval()
 	bar._refresh()
-	check(not bar.kick.disabled and bar.cooldown.visible, "kick accepts late input during recovery")
+	check(not bar.kick.disabled and bar.kick_face.recovery_fraction > 0 and bar.kick_face.recovery_fraction < .1, "kick accepts late input during recovery")
 	actor.marker.rotation = PI
 	tap(bar.kick)
 	t.advance(0.01,true)
 	check(attacks.size() == 1, "no premature touch kick")
 	t.advance(0.10,true)
 	check(attacks == [t.Move.PUNCH,t.Move.KICK] and hits.size() == 1 and not t.contact_point.is_finite(), "kick misses behind without hit feedback")
+	check(bar.kick_face._swing > 0 and bar.kick_face._impact == 0, "combat: missed kick animates without contact flash")
+	bar._refresh()
+	check(bar.kick.disabled and is_equal_approx(bar.kick_face.recovery_fraction,1.0), "new kick begins a full sweep")
 	t.advance(0.4,true)
+	bar._refresh()
+	check(is_equal_approx(bar.kick_face.recovery_fraction,t.kick_left / t.kick_duration), "kick sweep tracks actual recovery")
 	t.kick_left = 0.09
 	press(KEY_K)
 	press(KEY_K,false)
@@ -60,6 +66,8 @@ func check_combat(stage, actor, hud) -> void:
 	paused = false
 	t.advance(0.15,true)
 	check(attacks.size() == 2, "pause clears the buffered kick")
+	bar._refresh()
+	check(bar.kick_face._ready_light > 0, "combat: recovery completes without a queued attack")
 	t.punch_left = 0.1
 	press(KEY_J)
 	press(KEY_J,false)

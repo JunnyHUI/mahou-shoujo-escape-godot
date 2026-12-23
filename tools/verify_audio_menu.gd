@@ -4,6 +4,24 @@ const Mix := preload("res://factory/audio_mix.gd")
 const Options := Mix.Options
 const Device := preload("res://factory/input_device.gd")
 
+func wheel(track: HSlider, fine: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_WHEEL_UP
+	e.position = track.get_global_rect().get_center()
+	e.global_position = e.position
+	e.shift_pressed = fine
+	for down in [true,false]:
+		e.pressed = down
+		root.push_input(e.duplicate(),true)
+
+func stroke(code: Key, ctrl := false) -> void:
+	for down in [true,false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.ctrl_pressed = ctrl
+		event.pressed = down
+		root.push_input(event,true)
+
 func run() -> void:
 	var file := "user://test_volume_%d.cfg" % OS.get_process_id()
 	Options.settings_path = file
@@ -12,6 +30,8 @@ func run() -> void:
 	await scene_changed
 	await process_frame
 	var title := current_scene
+	tap(current_scene.get_node("Menu/More"))
+	await process_frame
 	var entry := title.get_node("Menu/Audio") as Button
 	check(not entry.get_global_rect().intersects(title.get_node("Menu/Catalog").get_global_rect()), "audio entry clear of catalog")
 	tap(entry)
@@ -28,9 +48,50 @@ func run() -> void:
 	var track: HSlider = menu.sliders[&"Motor"]
 	tap(track)
 	check(absf(track.value - 50) <= 1, "adjust from touch")
-	track.value = 31
+	tap(menu.readouts[&"Motor"])
+	check(track.value == 100 and menu.reset_button.disabled, "audio: individual reset clears only override")
+	track.value = 25
+	wheel(track,false)
+	check(track.value == 30, "audio: wheel increments by five once")
+	wheel(track,true)
+	check(track.value == 31, "audio: shift wheel adjusts one point")
+	stroke(KEY_UP)
+	check(menu.sliders[&"Voice"].has_focus(),"audio: previous channel")
+	stroke(KEY_DOWN)
+	check(track.has_focus(),"audio: next channel")
+	stroke(KEY_SPACE)
+	check(menu.preview.playing and menu.preview.bus==&"Motor","audio: keyboard audition")
+	stroke(KEY_M)
+	check(not menu.preview.playing and AudioServer.is_bus_mute(motor),"audio: mute cuts preview")
+	tap(menu.compare)
+	check(track.value==100 and not AudioServer.is_bus_mute(motor),"audio: opening mix")
+	tap(menu.compare)
+	check(track.value==31 and AudioServer.is_bus_mute(motor),"audio: revised mix with mute")
+	track.grab_focus()
+	stroke(KEY_M)
+	stroke(KEY_TAB,true)
+	check(menu.keyboard.visible and not menu.compare.visible,"audio: ctrl tab opens keyboard")
+	stroke(KEY_TAB,true)
+	check(track.has_focus() and menu.audio_page.visible,"audio: restores channel focus")
+	stroke(KEY_HOME)
+	check(track.value==0,"audio: home silences track")
+	tap(menu.mutes[&"Motor"])
+	check(track.value == 31 and not AudioServer.is_bus_mute(motor), "audio: restore previous nonzero level")
+	var start := track.get_global_rect().get_center()
+	finger(0,start,true)
+	drag(0,start-Vector2(190,0))
+	finger(0,start-Vector2(190,0),false)
+	check(track.value == 0, "audio: drag reaches zero")
+	tap(menu.mutes[&"Motor"])
+	check(track.value == 31, "audio: drag restores level from before gesture")
 	tap(menu.mutes[&"Motor"])
 	check(AudioServer.is_bus_mute(motor) and not AudioServer.is_bus_mute(voice), "mute only motor")
+	var speaker := AudioServer.get_bus_index(&"Speaker")
+	menu.sliders[&"Speaker"].value = 38
+	check(is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(speaker)),.38),"speaker slider gain")
+	tap(menu.mutes[&"Speaker"])
+	check(AudioServer.is_bus_mute(speaker) and not AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Effects")),"independent speaker mute")
+	tap(menu.mutes[&"Speaker"])
 	menu.sliders[&"Voice"].value = 67
 	check(is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(voice)),0.67), "live level")
 	Device.navigate_back(root)
@@ -61,12 +122,17 @@ func run() -> void:
 	tap(pause.home.get_node("Audio"))
 	await process_frame
 	menu = pause.get_node("AudioMenu")
+	check(menu.sliders[&"Speaker"].value == 38,"speaker level persists")
 	tap(menu.mutes[&"Motor"])
 	check(not AudioServer.is_bus_mute(motor) and is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(motor)),0.31),"restore motor volume")
 	for key in menu.tests:
 		tap(menu.tests[key])
 		check(menu.preview.playing and menu.preview.bus == key and not menu.preview.stream_paused, "preview in pause "+key)
+	tap(menu.tests[&"Interface"])
+	check(not menu.preview.playing and not menu.is_processing(), "audio: repeat tap stops preview and drawing")
+	tap(menu.tests[&"Voice"])
 	menu.sliders[&"Master"].value = 0
+	check(not menu.preview.playing and menu.tests[&"Voice"].text == "试听", "audio: master mute ends preview")
 	check(AudioServer.is_bus_mute(0) and menu.tests[&"Voice"].disabled,"global mute at zero")
 	var patrol = current_scene.get_node("PatrolEncounter")
 	var before: float = patrol._inspection_left
@@ -75,10 +141,24 @@ func run() -> void:
 	var wave = patrol.get_child(-1)
 	check(wave.get_child(0).bus == &"Effects","dynamic sound routing")
 	check(is_equal_approx(before - patrol._inspection_left,20.0),"muted noise advances inspection")
+	var snapshot := Mix.levels.duplicate(true)
+	tap(menu.reset_button)
+	check(menu.reset_button.text == "撤销" and not AudioServer.is_bus_mute(0), "audio: offer undo")
+	tap(menu.reset_button)
+	check(snapshot == Mix.levels and AudioServer.is_bus_mute(0), "audio: undo restores mix and silence")
+	tap(menu.mutes[&"Master"])
+	check(menu.sliders[&"Master"].value == 100,"audio: undo retains last audible level")
+	menu._reset()
+	menu.sliders[&"Voice"].value = 42
+	check(menu.reset_button.text == "重置", "audio: new edit invalidates snapshot")
 	menu._reset()
 	for key in Mix.CHANNELS:
 		check(Mix.levels[key]==[100,false], "restore defaults "+key)
-	Device.navigate_back(root)
+	for down in [true,false]:
+		var back := InputEventMouseButton.new()
+		back.button_index = MOUSE_BUTTON_RIGHT
+		back.pressed = down
+		root.push_input(back,true)
 	await process_frame
 	await process_frame
 	check(paused and pause.panel.visible and not pause.has_node("AudioMenu"),"back stays paused")

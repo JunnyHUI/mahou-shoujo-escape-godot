@@ -162,8 +162,10 @@ func check_inspection(enc, unit: Patrol) -> void:
 	enc._scheduled_patrols = true
 	enc._visitor = unit
 	enc._visit_phase(enc.Visit.ARRIVING)
-	for tick in 60:
+	var held_at := unit.position
+	for tick in 180:
 		enc._physics_process(1.0 / 60)
+	check(unit.position == held_at and enc._visitor == unit, "closed grip survives automatic recovery interval")
 	check(door.is_gripped() and is_zero_approx(door.slide) and enc._visit == enc.Visit.ARRIVING, "held closed slide blocks inspection")
 	door._slide_by(0.5, actor)
 	check(door.slide > 0 and not door.opened, "narrow slide opening")
@@ -225,6 +227,271 @@ func check_room_circuits(enc) -> void:
 	for i in rooms.size():
 		check(laps[i] >= 2, "enter, leave and secure reader twice: " + rooms[i])
 
+func check_circuit_yield(enc) -> void:
+	enc.set_physics_process(false)
+	enc._scheduled_patrols = false
+	current_scene.set_physics_process(false)
+	for unit in enc.units: unit.set_physics_process(false)
+	var incoming: Patrol = enc.units[1]
+	var leaving: Patrol = enc.units[0]
+	leaving.flight_height = Patrol.Item.Height.MEDIUM
+	var door: Node2D = enc._doors_by_room["档案室"][0]
+	var outside := door.to_global(Vector2(-3,56))
+	var entry := door.to_global(Vector2(-4.5,35))
+	incoming._distance = incoming._route.get_closest_offset(entry - incoming._start)
+	incoming.position = incoming._start + incoming._route.sample_baked(incoming._distance)
+	incoming.mode = Patrol.Mode.PATROL
+	leaving.global_position = door.to_global(Vector2(-3,-35))
+	await physics_frame
+	var entered := false
+	var cleared := false
+	for tick in 300:
+		incoming._update_behavior(1.0/60)
+		leaving.move_toward_point(enc.door_waypoint(leaving,outside),1.0/60)
+		enc._physics_process(1.0/60)
+		await physics_frame
+		cleared = cleared or leaving.global_position.distance_to(outside) < 10.0
+		if door.to_local(incoming.global_position).y < -35.0:
+			entered = true
+			break
+	check(cleared and entered, "regular room circuit yields to outbound traffic")
+
+func check_repeated_closing(enc) -> void:
+	var actor = enc.actor
+	actor.set_physics_process(false)
+	actor.inventory.confiscate()
+	for slot in actor.body._worn.keys(): actor.body._remove_binding(slot)
+	actor.posture = actor.Posture.STANDING
+	var drone: Patrol = enc.units[0]
+	var box: Patrol = enc.units[1]
+	var hinge: HingedDoor = enc._doors_by_room["暂存间"][-1]
+	var slide = enc._doors_by_room["机体装配间"][0]
+	hinge.unlock()
+	slide.unlock()
+	const Dt := 1.0 / 60.0
+	# Run actual physics steps so the door sweep sees the moving hulls.
+	for direction in [1, -1]:
+		for unit: Patrol in [drone, box]:
+			actor.global_position = hinge.to_global(Vector2(-3, direction * 51))
+			unit.global_position = hinge.to_global(Vector2(-3, -direction * 35))
+			unit.rotation = unit.global_position.angle_to_point(actor.global_position)
+			await physics_frame
+			hinge.open_for_enemy(actor)
+			unit.begin_chase(false)
+			unit.attack_wait = 10.0
+			var reached := false
+			var closures := 0
+			for tick in 220:
+				if tick % 6 == 0 and tick < 140:
+					hinge._turn_to(0.15)
+					if not hinge.opened: closures += 1
+				unit._update_behavior(Dt)
+				enc._physics_process(Dt)
+				await physics_frame
+				if unit.mode != Patrol.Mode.CHASE: break
+				if unit.global_position.distance_to(actor.global_position) <= unit.attack_radius and unit.sees_actor():
+					reached = true
+					break
+			check(closures >= 2 and reached, str("repeated hinge closure ", direction, " ", unit.kind))
+			unit.disengage()
+			unit.global_position = unit._start
+			await physics_frame
+			hinge.close_for_enemy(actor)
+
+	# The player runs deeper, closer to another door inside the room.
+	var deep: Vector2 = slide.to_global(Vector2(-3,62))
+	actor.global_position = slide.to_global(Vector2(-3,24))
+	drone.global_position = slide.to_global(Vector2(-3,-32))
+	box.global_position = slide.to_global(Vector2(-3,-54))
+	await physics_frame
+	slide.open_for_enemy(actor)
+	check(enc._room_door(deep) != slide, "target near side door")
+	check(enc._door_path(box.global_position, deep)[0][0] == slide, "include approach in choice of entrance")
+	for unit: Patrol in [drone, box]:
+		unit.rotation = unit.global_position.angle_to_point(actor.global_position)
+		check(unit.sees_actor(), "pair can see down the open lane")
+		unit.begin_chase(false)
+		unit.attack_wait = 10.0
+	for tick in 210:
+		actor.global_position = actor.global_position.move_toward(deep, 0.5)
+		if tick % 9 == 0 and tick < 70: slide._slide_by(2 - slide.slide, actor)
+		drone._update_behavior(Dt)
+		box._update_behavior(Dt)
+		enc._physics_process(Dt)
+		await physics_frame
+		if box.mode != Patrol.Mode.CHASE or slide.to_local(box.global_position).y > 15: break
+	for unit: Patrol in [drone, box]:
+		check(unit.mode == Patrol.Mode.CHASE and slide.to_local(unit.global_position).y > 15, "pair follows through same door")
+		unit.disengage()
+		unit.global_position = unit._start
+	await physics_frame
+	slide.close_for_enemy(actor)
+
+	# A player holding the door shut can break pursuit. Do not refresh the
+	# remembered point through the panel or push the player through the grip.
+	actor.global_position = hinge.to_global(Vector2(-10,22))
+	box.global_position = hinge.to_global(Vector2(-3,-35))
+	box.rotation = box.global_position.angle_to_point(actor.global_position)
+	await physics_frame
+	box.begin_chase(false)
+	var origin := box.global_position
+	var held: Vector2 = actor.global_position
+	check(hinge.is_closed() and hinge.attach_grip(actor,1), "closed grip during chase")
+	for tick in 120:
+		box._update_behavior(Dt)
+		enc._physics_process(Dt)
+		await physics_frame
+		if box.mode != Patrol.Mode.CHASE: break
+	check(box.mode == Patrol.Mode.RETURN and hinge.is_closed() and hinge.is_gripped(), "lose sight behind held door")
+	check(actor.global_position == held and box.global_position.distance_to(origin) <= box.speed * Dt + 0.01, "no forced crossing")
+	hinge._turn_to(0.02)
+	box.global_position = origin
+	box.rotation = box.global_position.angle_to_point(actor.global_position)
+	box.begin_chase(false)
+	var observed := box.last_seen
+	box.attack_wait = 10.0
+	for tick in 120:
+		box._update_behavior(Dt)
+		enc._physics_process(Dt)
+		await physics_frame
+		if box.mode != Patrol.Mode.CHASE or hinge.to_local(box.global_position).y > 3: break
+	check(not hinge.is_gripped() and hinge.to_local(box.global_position).y > 0, "push past a partly held leaf")
+	check(actor.global_position.distance_to(held) > 1.0 and not box.has_line_to(actor.global_position) and box.last_seen == observed, "screening leaf still blocks sight")
+
+func check_exit_reversals() -> void:
+	# These sight lines depend on room growth and furniture placement.
+	unload_current_scene()
+	var scene = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
+	seed(7)
+	root.add_child(scene)
+	current_scene = scene
+	await physics_frame
+	var enc = scene.get_node("PatrolEncounter")
+	scene.set_physics_process(false)
+	enc.set_physics_process(false)
+	enc._scheduled_patrols = false
+	for unit in enc.units: unit.set_physics_process(false)
+	var actor = enc.actor
+	actor.set_physics_process(false)
+	const Dt := 1.0 / 60.0
+	# The pursuer starts closer to the unused exit. The player crosses the
+	# other threshold seven times, then keeps moving down the hall.
+	for room in ["退件库", "暂存间"]:
+		var door: Node2D = enc._doors_by_room[room][0]
+		var unit: Patrol = enc.units[1] if room == "退件库" else enc.units[0]
+		var start := Vector2(37,66) if room == "退件库" else Vector2(49,86)
+		door.open_for_enemy(actor)
+		actor.global_position = door.to_global(Vector2(-3,1))
+		unit.global_position = door.to_global(start)
+		unit.rotation = unit.global_position.angle_to_point(actor.global_position)
+		await physics_frame
+		check(enc._room_door(unit.global_position) != door and unit.sees_actor(), "sight across farther exit " + room)
+		unit.begin_chase(false)
+		unit.attack_wait = 10.0
+		var inside := true
+		var turns := 0
+		var wrong_exit := false
+		var passed := false
+		for tick in 220:
+			var y := -43 if tick >= 48 else (-4 if tick % 16 < 8 else 4)
+			var goal := door.to_global(Vector2(-3,y))
+			actor.move_and_collide((goal - actor.global_position).limit_length(1.05))
+			var now_inside := door.to_local(actor.global_position).y > 0.0
+			if now_inside != inside:
+				turns += 1
+				inside = now_inside
+			unit._update_behavior(Dt)
+			enc._physics_process(Dt)
+			await physics_frame
+			if unit.mode != Patrol.Mode.CHASE: break
+			var route: Array = enc._door_path(unit.global_position, unit.last_seen)
+			if not route.is_empty() and route[0][0] != door: wrong_exit = true
+			if door.to_local(unit.global_position).y < -11 and unit.has_line_to(actor.global_position):
+				passed = true
+				break
+		check(turns == 7 and not wrong_exit and passed, "follow repeated reversals through one exit " + room)
+		unit.disengage()
+		unit.global_position = unit._start
+		await physics_frame
+		door.close_for_enemy(actor)
+	await check_chase_queue(enc)
+
+func check_chase_queue(enc) -> void:
+	const Dt := 1.0 / 60.0
+	const Starts := [Vector2(-13,-32), Vector2(7,-32), Vector2(-13,-53), Vector2(7,-53)]
+	var actor = enc.actor
+	actor.inventory.confiscate()
+	for slot in actor.body._worn.keys(): actor.body._remove_binding(slot)
+	actor.posture = actor.Posture.STANDING
+	var drone: Patrol = enc.units[0]
+	var box: Patrol = enc.units[1]
+	var second_drone: Patrol = enc._create_unit(Patrol.Kind.DRONE)
+	var second_box: Patrol = enc._create_unit(Patrol.Kind.BOX)
+	for unit: Patrol in enc.units:
+		unit.set_physics_process(false)
+		unit.flight_height = Patrol.Item.Height.MEDIUM
+	# Exit through a swinging leaf, then enter a straight and an offset slide.
+	for room in ["暂存间", "机体装配间", "旧工具间"]:
+		var door = enc._doors_by_room[room][0]
+		var side: float = -1.0 if door is HingedDoor else enc._inside_side(door)
+		var team := [drone, box, second_drone, second_box]
+		if room == "机体装配间": team = [drone, second_drone, box, second_box]
+		if room == "旧工具间": team = [box, second_box, drone, second_drone]
+		door.unlock()
+		door.open_for_enemy(actor)
+		actor.global_position = door.to_global(Vector2(-3,-5*side))
+		for index in team.size():
+			var unit: Patrol = team[index]
+			unit.global_position = door.to_global(Starts[index] * Vector2(1,side))
+			unit.paths.invalidate()
+			unit.rotation = unit.global_position.angle_to_point(actor.global_position)
+		await physics_frame
+		for unit: Patrol in team:
+			check(unit.sees_actor() and not unit.test_move(unit.global_transform,Vector2.ZERO), "clear queue start " + room)
+			unit.begin_chase(false)
+			unit.attack_wait = 10.0
+			unit._box_remote = true
+		var crossed := false
+		var turns := 0
+		var closures := 0
+		var lost := false
+		var contact := false
+		var closest := INF
+		for tick in 380:
+			if tick < 60: door.open_for_enemy(actor)
+			var y := (5 if tick % 20 < 10 else -5) if tick < 40 else (42 if tick < 180 else (64 if tick < 280 else 95))
+			var goal: Vector2 = door.to_global(Vector2(-3,y*side))
+			actor.move_and_collide((goal - actor.global_position).limit_length(1.0))
+			if (door.to_local(actor.global_position).y * side > 0) != crossed:
+				turns += 1
+				crossed = not crossed
+			if tick >= 62 and tick < 134 and tick % 7 == 0:
+				if door is HingedDoor: door._turn_to(0.12)
+				else: door._slide_by(1 - door.slide, actor)
+				if not door.opened: closures += 1
+			for unit: Patrol in enc.units:
+				if unit in team:
+					unit._update_behavior(Dt)
+					if unit.mode != Patrol.Mode.CHASE: lost = true
+			enc._physics_process(Dt)
+			await physics_frame
+			contact = false
+			for unit: Patrol in team:
+				for other: Patrol in team:
+					if unit == other: continue
+					closest = minf(closest, unit.global_position.distance_to(other.global_position) - unit.hull_radius - other.hull_radius)
+				if unit.global_position.distance_to(actor.global_position) <= unit.attack_radius and unit.has_line_to(actor.global_position):
+					contact = true
+		check(turns >= 5 and door.to_local(actor.global_position).y * side > 90, "player crosses repeatedly " + room)
+		if door is HingedDoor: check(closures >= 2, "leaf closes between pursuers " + room)
+		check(not lost and contact and closest > -1.0, "pursuit and hull separation " + room)
+		for unit: Patrol in team:
+			check(door.to_local(unit.global_position).y * side > 13, "whole queue clears " + room)
+			unit.disengage()
+			unit.global_position = unit._start
+		await physics_frame
+		door.close_for_enemy(actor)
+
 func run() -> void:
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
@@ -263,6 +530,9 @@ func run() -> void:
 	await scene_changed
 	await physics_frame
 	check_room_circuits(current_scene.get_node("PatrolEncounter"))
+	await check_circuit_yield(current_scene.get_node("PatrolEncounter"))
+	await check_repeated_closing(current_scene.get_node("PatrolEncounter"))
+	await check_exit_reversals()
 	print("RESULT patrol crossings=", crossings, " failures=", failures)
 	unload_current_scene()
 	await create_timer(0.4).timeout

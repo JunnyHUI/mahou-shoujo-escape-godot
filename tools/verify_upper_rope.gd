@@ -33,7 +33,7 @@ func _pair(body: Body, front: int, back: int, grade: int) -> void:
 	check(not body.is_worn(&"wrist") and body.upper_back_method == back and body.upper_rope.front == front, context + "methods")
 	for point in sites:
 		var piece := body.binding_at(point)
-		check(piece.upper_rope == body.upper_rope and piece.level == grade and piece.durability == 72 and piece.slip_durability == 36, context + point)
+		check(piece.upper_rope == body.upper_rope and piece.level == grade and is_equal_approx(piece.durability,64.8) and is_equal_approx(piece.slip_durability,32.4), context + point)
 		check(not body.add_lock(point) and not piece.lockable and not piece.has_lock and body.allows_active(piece, Pull), context + "struggle " + point)
 		check(body.allows_active(piece, Slip, 3) == (point not in secured), context + "both shoulders " + point)
 	for point in [&"palm", &"fingers"]:
@@ -44,8 +44,8 @@ func _pair(body: Body, front: int, back: int, grade: int) -> void:
 	var belt := Binding.new(Kind.BELT, grade)
 	belt.apply_tool(Method.CUT, 0.05)
 	body.apply_tool(Right, Method.CUT, 0.05)
-	check(120 - strap.max_durability == 2 * (120 - belt.max_durability) and strap.slip_durability == 36, context + "double cut")
-	check(body.binding_at(Left).max_durability == 120 and body.take_off(Left) and body.binding_at(Right) == strap, context + "separate shoulders")
+	check(is_equal_approx(108 - strap.max_durability, 2 * (108 - belt.max_durability)) and is_equal_approx(strap.slip_durability,32.4), context + "double cut")
+	check(body.binding_at(Left).max_durability == 108 and body.take_off(Left) and body.binding_at(Right) == strap, context + "separate shoulders")
 	for point in sites:
 		if point == Left: continue
 		var item := body.binding_at(point)
@@ -89,11 +89,11 @@ func _linked(body: Body) -> void:
 	var arm := body.binding_at(Arm)
 	var above := body.binding_at(Elbow)
 	body.advance_loose_escape(Elbow, Slip, dex, dex, 0.05, false, false)
-	check(arm.slip_durability == 30 and above.slip_durability < 30, "upper: both shoulders block linked wear")
+	check(arm.slip_durability == 27 and above.slip_durability < 27, "upper: both shoulders block linked wear")
 	body.take_off(Right)
 	var initial := above.slip_durability
 	body.advance_loose_escape(Elbow, Slip, dex, dex, 0.05, false, false)
-	check(is_equal_approx(30 - arm.slip_durability, (initial - above.slip_durability) * 0.5), "upper: one shoulder halves linked slip")
+	check(is_equal_approx(27 - arm.slip_durability, (initial - above.slip_durability) * 0.5), "upper: one shoulder halves linked slip")
 	var before := arm.slip_durability
 	var used := body.advance_loose_escape(Arm, Slip, dex, dex, 0.1, false, false)
 	var reduced := arm.slip_durability
@@ -454,19 +454,19 @@ func _save_round() -> void:
 	var forearm := body.binding_at(Forearm)
 	check(trial.live and trial.round_state.full_round_only and trial.round_state.scored_steps() == 2 and p.escape.target == forearm, "upper: resumed QTE target and progress")
 	check(body.primary_family == Binding.Family.ROPE and rope.upper_rope == forearm.upper_rope and body.upper_back_method == Upper.Back.JAPANESE, "upper: restored common set")
-	check(not body.is_worn(Left) and body.binding_at(Right).durability == 84 and rope.oiled_slips == 3 and rope.slip_durability == 51, "upper: independent wear restored")
+	check(not body.is_worn(Left) and is_equal_approx(body.binding_at(Right).durability,75.6) and rope.oiled_slips == 3 and is_equal_approx(rope.slip_durability,45.9), "upper: independent wear restored")
 	check(body.upper_slip_factor(rope) == 0.5 and body.cuffed_wrist(rope) and not body.allows_active(rope, Pull), "upper: restored shoulder and cuff rules")
 	var snapshot: Dictionary = encounter._last_loadout
-	check(snapshot[Left].upper_rope == snapshot[Wrist].upper_rope and snapshot[Left].upper_rope != body.upper_rope and snapshot[Wrist].slip_durability == 60, "upper: detached inspection set")
+	check(snapshot[Left].upper_rope == snapshot[Wrist].upper_rope and snapshot[Left].upper_rope != body.upper_rope and snapshot[Wrist].slip_durability == 54, "upper: detached inspection set")
 	_score(trial)
 	_score(trial)
-	check(trial.round_state.result_damage == 0 and rope.durability == 120 and forearm.durability == 120, "upper: no direct or linked wear before final pair")
-	var damage := 10.0
+	check(trial.round_state.result_damage == 0 and rope.durability == 108 and forearm.durability == 108, "upper: no direct or linked wear before final pair")
+	var damage := 9.6 # Five base strength minus one from the handcuffs.
 	var locked := cuff.durability
 	_score(trial)
 	trial._advance_round(1.0)
-	check(not p.escape.balance and trial.round_state.result_damage == damage and forearm.durability == 120 - damage, "upper: single full payout")
-	check(rope.durability == 120 - damage / 2 and body.binding_at(Elbow).durability == rope.durability and cuff.durability == locked and cuff.has_lock, "upper: two neighbors share damage once despite cuff")
+	check(not p.escape.balance and trial.round_state.result_damage == damage and is_equal_approx(forearm.durability,108 - damage), "upper: single full payout")
+	check(is_equal_approx(rope.durability,108 - damage / 2) and body.binding_at(Elbow).durability == rope.durability and cuff.durability == locked and cuff.has_lock, "upper: two neighbors share damage once despite cuff")
 	trial._close()
 	encounter._inspection_result()
 	check(body.binding_at(Left).upper_rope == body.upper_rope and body.binding_at(Wrist) == rope and body.binding_at(&"wrist") == cuff, "upper: inspection restores only missing shoulder")

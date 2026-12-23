@@ -29,7 +29,7 @@ func _pool() -> void:
 		for drone in [false, true]:
 			var seen := {}
 			var valid := true
-			for i in 192:
+			for i in 512:
 				var site := rules.add_random(body, rng, drone, true)
 				if site in Binding.TAPE_SLOTS:
 					seen[site] = true
@@ -39,10 +39,12 @@ func _pool() -> void:
 						break
 					for slot in slots:
 						var item := body.binding_at(slot)
-						if item.level != 2 or item.has_lock or item.initial_for(Pull) != 72.0 or not is_equal_approx(item.remaining_ratio(Pull),rules.fit): valid = false
+						if item.level != 2 or item.has_lock or item.initial_for(Pull) != 58.0 or not is_equal_approx(item.remaining_ratio(Pull),rules.fit): valid = false
 						body._remove_binding(slot)
 				elif site != &"":
 					body._remove_binding(site)
+					if site == Binding.JACKET_WRIST and body.jacket_upper():
+						body._remove_binding(Binding.JACKET_UPPER)
 			check(valid and seen.has_all(expected) and seen.size() == expected.size(),
 					"tape: one draw per form at alert %d, drone %s" % [points, drone])
 	body.free()
@@ -53,7 +55,7 @@ func _ground_count(item) -> int:
 func _struggle_only(slot: StringName) -> void:
 	var p = current_scene.player
 	var item: Binding = p.body.binding_at(slot)
-	check(item.level == 2 and item.durability == 72.0 and item.max_durability == 72.0 and not item.has_slip_track,
+	check(item.level == 2 and item.durability == 58.0 and item.max_durability == 58.0 and not item.has_slip_track,
 			"tape: one level-two struggle track " + slot)
 	check(not p.body.add_lock(slot) and not p.body.take_off(slot), "tape: no lock or manual removal " + slot)
 	for method in Method.values():
@@ -64,7 +66,7 @@ func _struggle_only(slot: StringName) -> void:
 		check(not tool.can_use_on(item), "tape: reject tool %d on %s" % [tool.use_method, slot])
 	for method in [Method.CUT, Method.OIL]:
 		p.body.apply_tool(slot, method, 1.0, true)
-	check(not p.escape.target and p.body.binding_at(slot) == item and item.durability == 72.0 and item.oiled_slips == 0,
+	check(not p.escape.target and p.body.binding_at(slot) == item and item.durability == 58.0 and item.oiled_slips == 0,
 			"tape: no side effects from blocked action " + slot)
 
 func _finish_loose(slot: StringName) -> void:
@@ -126,13 +128,13 @@ func _pair() -> void:
 	_struggle_only(Right)
 	current_scene.get_node("PatrolEncounter")._remember_loadout()
 	_finish_loose(Left)
-	check(inv.hand_capacity == 1 and inv.item_at(Hand) == second and body.binding_at(Right).durability == 72.0,
+	check(inv.hand_capacity == 1 and inv.item_at(Hand) == second and body.binding_at(Right).durability == 58.0,
 			"tape: left release preserves shared inventory and right durability")
-	body.binding_at(Right).receive_escape_damage(29.0, Pull, true)
+	body.binding_at(Right).receive_escape_damage(23.0, Pull, true)
 	body.equip_binding(Left)
 	body.equip_binding(&"palm")
 	body.equip_binding(&"fingers", Kind.FINGER_CUFFS)
-	check(body.restraint_total() == 2 and body.restraint_count == 2 and body.binding_at(Right).durability == 43.0, "tape: no rewrap or insertion under survivor")
+	check(body.restraint_total() == 2 and body.restraint_count == 2 and is_equal_approx(body.binding_at(Right).durability,35.0), "tape: no rewrap or insertion under survivor")
 
 func _reload(data: Dictionary, label: String) -> bool:
 	var path := "user://verify_tape_%d_%d.tmp" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -179,7 +181,7 @@ func _interrupt() -> void:
 	check(inv.hand_capacity == 1 and kept and kept.key_for == &"" and not inv.item_at(Other), "tape: restore selected master key")
 	check(patrol._last_loadout.has_all(Binding.TAPE_HANDS) and not p.body.is_worn(Left), "tape: distinct live and inspection loadouts")
 	p.body.restore_missing(patrol._last_loadout)
-	check(not p.body.is_worn(Left) and p.body.binding_at(Right).durability == 43.0, "tape: inspection cannot replace just one side")
+	check(not p.body.is_worn(Left) and is_equal_approx(p.body.binding_at(Right).durability,35.0), "tape: inspection cannot replace just one side")
 	trial.inspector._select(Right)
 	trial.inspector._act(Pull)
 	check(trial.live and p.escape.target == p.body.binding_at(Right), "tape: start inner QTE")
@@ -194,7 +196,7 @@ func _interrupt() -> void:
 	check(not p.escape.start(Right, Pull), "tape: no struggle through outer")
 	_struggle_only(Outer)
 	# Start a fitted round that can finish the wrap without changing its durability mid-QTE.
-	p.body.binding_at(Outer).receive_escape_damage(32.0, Pull, true)
+	p.body.binding_at(Outer).receive_escape_damage(26.0, Pull, true)
 	trial.inspector._select(Outer)
 	trial.inspector._act(Pull)
 	check(trial.live and p.escape.target == p.body.binding_at(Outer), "tape: start outer QTE")
@@ -242,7 +244,7 @@ func _outer_alone() -> void:
 	check(body.equip_upper_rope(Binding.Upper.Front.BOX, Binding.Upper.Back.JAPANESE), "tape: Japanese rear")
 	body.equip_binding(Outer)
 	check(body.is_worn(Outer) and not body.is_worn(Left) and not body.is_worn(Right) and
-			body.binding_at(Outer).durability == 72.0 and p.inventory.hand_capacity == 0, "tape: outer alone on Japanese rear")
+			body.binding_at(Outer).durability == 58.0 and p.inventory.hand_capacity == 0, "tape: outer alone on Japanese rear")
 	_finish_loose(Outer)
 	check(body.upper_back_method == Binding.Upper.Back.JAPANESE and p.inventory.hand_capacity == 2,
 			"tape: both hands return while Japanese rear remains")
@@ -286,7 +288,7 @@ func run() -> void:
 		return
 	p = current_scene.player
 	trial = current_scene.get_node("Overlay/Location/StruggleTrial")
-	check(not p.body.is_worn(Outer) and not p.body.is_worn(Left) and p.body.binding_at(Right).durability == 43.0 and
+	check(not p.body.is_worn(Outer) and not p.body.is_worn(Left) and is_equal_approx(p.body.binding_at(Right).durability,35.0) and
 			trial.binding.kind == Kind.TAPE_TOGETHER and not p.escape.target, "tape: detached summary preserves survivor")
 	trial._close()
 	check(trial.inspector.selected == Right and p.inventory.hand_capacity == 1 and not p.inventory.item_at(Hand),

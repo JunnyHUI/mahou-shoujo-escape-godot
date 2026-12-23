@@ -367,6 +367,15 @@ void fragment(){
 		float shadow=1.-smoothstep(.122,.24,v);
 		w=(1.-smoothstep(.006,.074,c.b-c.r))*(1.-smoothstep(.84,.99,v))*smoothstep(616.,664.,xy.y);
 		if (xy.y<1760.) w*=1.-max(belts*shadow,protect*(1.-smoothstep(.021,.089,c.r-c.b)));
+		// Cool shadow along the cover's lower fold shares the leather hue.
+		// Follow the strap to the clasp, preserving the original dark outline.
+		if (xy.x>360. && xy.x<542. && xy.y>1060. && xy.y<1224.) {
+			float seam=525.-.12*(xy.y-1140.)-8.*smoothstep(1180.,1212.,xy.y);
+			float fold=(1.-smoothstep(seam-2.,seam+1.,xy.x))*smoothstep(1060.,1110.,xy.y);
+			fold*=smoothstep(360.,381.,xy.x)*smoothstep(.079,.166,v)*(1.-smoothstep(.47,.72,v));
+			float outside=value(texture(TEXTURE,UV+vec2(-1.,1.)/dims).rgb);
+			w=max(w,fold*(1.-smoothstep(.54,.88,outside)));
+		}
 		if (xy.y>1535. && (xy.x<712. || xy.x>991.)) w=max(w,(1.-smoothstep(.006,.069,c.b-c.r))*(1.-smoothstep(.78,.96,v))*smoothstep(1535.,1685.,xy.y));
 	}else if(kind==18){
 		w=smoothstep(head-36.,head-19.,xy.y)*(1.-trim_at(xy));
@@ -495,11 +504,6 @@ void fragment(){
 		// The source has a narrow strip of opaque white matte just inside the alpha edge.
 		float edge=max(outline(p),smoothstep(.47,.68,v));
 		result=mix(result,vec3(.52,.45,.57),edge);
-	}else if(kind==30){
-		w=0.;
-		if(distance(c,vec3(.204,.180,.251))<.005){result=vec3(.612,.549,.705);w=1.;}
-		if(distance(c,vec3(.329,.286,.345))<.005){result=vec3(.877,.826,.932);w=1.;}
-		if(distance(c,vec3(.533,.439,.478))<.005){result=vec3(1.,.954,.955);w=1.;}
 	}
 	COLOR=vec4(mix(c,result,w*step(.001,src.a)),src.a);
 }

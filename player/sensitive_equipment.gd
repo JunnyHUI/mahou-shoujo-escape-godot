@@ -1,7 +1,6 @@
 extends Resource
 
 enum Trigger { PASSIVE, TIMED, COMBINED }
-const TRIGGER_NAMES := ["被动刺激型","自主刺激型","综合型"]
 @export var trigger := Trigger.PASSIVE
 @export var covered: Array[StringName] = []
 @export var stimulated: Array[StringName] = []

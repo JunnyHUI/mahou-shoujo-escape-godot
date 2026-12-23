@@ -6,23 +6,31 @@ static var settings_path := "user://display.cfg":
 		settings_path = path
 		_pending.clear()
 		pearl = _saved_fabric()
+		suit_black = _saved_suit_black()
 		marker_style = _saved_marker()
-		foundry = _saved_foundry()
+
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
 
 static var portrait_compat := _portrait_default()
+static var suit_black := _saved_suit_black()
 static var pearl := _saved_fabric()
 const PEARL_DIR := "res://factory/art/pearl/"
 static var _fabric_paths: Dictionary[String, String] = {}
 
+static func _saved_suit_black() -> bool:
+	var cfg := ConfigFile.new()
+	return cfg.load(settings_path) == OK and cfg.get_value("portrait", "suit_black", false) == true
+
 static func _saved_fabric() -> bool:
 	var cfg := ConfigFile.new()
-	return cfg.load(settings_path) != OK or cfg.get_value("portrait", "pearl", true) != false
+	return cfg.load(settings_path) == OK and cfg.get_value("portrait", "pearl", false) == true
 
 # Only paths are cached. A new menu selection applies to the next scene,
 # and inactive motion sheets can be unloaded with their mesh.
 static func fabric_path(source: String) -> String:
+	if suit_black and source in ["res://factory/art/hero_latex_suit.png", "res://factory/art/hero_latex_suit_back.png"]:
+		source = source.get_basename() + "_black.png"
 	if not pearl: return source
 	if not _fabric_paths.has(source):
 		# Keep staged costumes with their originals, outside shipping exports.
@@ -42,16 +50,13 @@ static func _portrait_default() -> bool:
 	if cfg.load(settings_path) != OK: return fallback
 	return cfg.get_value("portrait", "compatibility", fallback)
 
-enum MarkerStyle { ORIGINAL, PR4, REDRAWN, ARROW }
+enum MarkerStyle { ORIGINAL, PR4, ARROW }
 # Existing profiles store a bool. Named styles share the same key and pending writes.
-const MARKER_VALUES := [true, "pr4", "redrawn", false]
+const MARKER_VALUES := [true, "pr4", false]
 static var marker_style := _saved_marker()
 
-static var foundry := _saved_foundry()
-
-static func _saved_foundry() -> bool:
-	var cfg := ConfigFile.new()
-	return cfg.load(settings_path) == OK and cfg.get_value("map", "foundry", false) == true
+# The offline comparison tool can still opt into classic assets.
+static var foundry := true
 
 static func _saved_marker() -> int:
 	var cfg := ConfigFile.new()
@@ -68,8 +73,8 @@ static func store_option(section: String, key: String, value: Variant) -> bool:
 	# Keep session changes across scenes and retry them together on the next write.
 	if section == "map" and key == "pixel_actor":
 		marker_style = maxi(0, MARKER_VALUES.find(value))
-	elif section == "map" and key == "foundry":
-		foundry = value
+	elif section == "portrait" and key == "suit_black":
+		suit_black = value
 	_pending.set_value(section, key, value)
 	var cfg := ConfigFile.new()
 	var result := cfg.load(settings_path)

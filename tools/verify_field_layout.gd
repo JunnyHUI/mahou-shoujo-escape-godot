@@ -54,6 +54,7 @@ func check_bar_icons(magic) -> void:
 		var bounds := Rect2(Vector2.ZERO, button.size)
 		check(not info.title.visible and not info.odds.visible and button.icon != null and button.accessibility_name == spell.resource_name, "named desktop glyph " + spell.resource_name)
 		check(bounds.encloses(info.parts_box) and info.parts_box.has_area() and info.cost.is_visible_in_tree() and info.cost.text == str(spell.mana_cost), "visible desktop marks " + spell.resource_name)
+		check(bounds.encloses(info.key_box) and info.key_box.end.x < info.jewel.x - 6, "keycap clears mana symbol " + spell.resource_name)
 		check(not info.parts_box.intersects(info.cost.get_rect()), "desktop method clears cost")
 		if info.clock.visible:
 			check(not info.clock.get_rect().intersects(info.parts_box), "timer clears casting method " + spell.resource_name)
@@ -72,7 +73,7 @@ func check_layout(stage, panel, extent: Vector2i) -> void:
 	var bag = panel.bag
 	var spells = panel.spells.actions
 	var left := 0.0
-	for block: Control in [poses, bag, panel.moves, spells]:
+	for block: Control in [poses, spells, panel.moves, bag]:
 		var rect := block.get_global_rect()
 		check(rect.position.x >= left and screen.encloses(rect), "distinct command block " + block.name)
 		left = rect.end.x
@@ -160,6 +161,9 @@ func check_bar_titles(magic) -> void:
 	for spell in magic.buttons:
 		var info = magic.readouts[spell]
 		var title := check_caption(magic.buttons[spell], info.title, spell)
+		if info.clock.visible:
+			var center: Vector2 = magic.buttons[spell].glyph_center() + info.global_position
+			check(info.clock.get_global_rect().get_center().distance_to(center) <= 1 and not text_rect(info.clock).intersects(text_rect(info.cost)), "touch timer stays on glyph and clears mana " + spell.resource_name)
 		var parts: Rect2 = info.parts_box
 		parts.position += info.global_position
 		check(not title.intersects(parts) and not title.intersects(info.cost.get_global_rect()), "spell marks clear " + spell.resource_name)
@@ -201,11 +205,51 @@ func check_unlock_row(stage, panel) -> void:
 	actor.body.primary_family = previous
 	await settle()
 
+func check_loaded_inventory(stage, panel) -> void:
+	var actor = stage.player
+	var bag = actor.inventory
+	var left = actor.Inventory.Slot.LEFT_HAND
+	var height = actor.held_height(left)
+	var storage := range(bag.Slot.size(), bag.Slot.size() + bag.pockets.size())
+	storage.append_array(range(bag.THIGH_START, bag.THIGH_START + bag.thighs.size()))
+	for index in storage.size():
+		var slot = storage[index]
+		check(bag.receive(stage.Loot.tool(index),left,height,height), "receive pocket tool")
+		if not bag.is_thigh(slot): bag.move_pocket_item(left,slot,height)
+		else: bag.move_thigh_item(left,slot,true,height)
+	for slot in actor.Inventory.Slot.values():
+		height = actor.held_height(slot)
+		check(bag.receive(stage.Loot.tool([0,4,1,3][slot]),slot,height,height), "receive carried tool")
+	bag.select(left)
+	for slot in [&"eyes", &"neck", &"mid_thigh", &"above_knee", &"below_knee", &"mid_calf", &"ankle", &"above_elbow", &"below_elbow", &"mid_forearm", &"mid_upper_arm", &"wrist"]:
+		actor.body.equip_binding(slot)
+	panel.sheet._select(&"wrist")
+	await settle()
+	var bar = panel.bag
+	var slots: Array[Rect2] = []
+	for slot in bag.Slot.values() + storage:
+		var button: Control = bar.buttons[slot]
+		var bounds := button.get_global_rect()
+		check(bag.drag_item(slot) != null and button.is_visible_in_tree() and bar.get_global_rect().encloses(bounds), "loaded inventory slot %d" % slot)
+		for other in slots: check(not other.intersects(bounds), "distinct loaded inventory slots")
+		slots.append(bounds)
+	check(panel.poses.get_global_rect().end.x <= panel.spell_dock.global_position.x and panel.spell_dock.get_global_rect().end.x <= panel.moves.global_position.x, "loaded spell panel clears pose and attack buttons")
+	var tray: Rect2 = bar.item_row.get_global_rect()
+	check(panel.worn_slots.size() == 13 and tray.has_area() and root.get_visible_rect().encloses(tray), "loaded equipment and tray")
+	for control: Control in [panel.portrait, panel.spell_dock, panel.moves, panel.poses, panel.gear_surface]:
+		check(not control.get_global_rect().intersects(tray) and not control.get_global_rect().intersects(bar.get_global_rect()), "loaded tray and bag clear " + control.name)
+	check_bar_titles(panel.spells)
+	await check_hover(panel,panel.spells.unlock)
+	check(not panel.preview.get_global_rect().intersects(tray), "hover clears loaded tray")
+	check_bar_icons(panel.spells)
+	await touch_layout(panel)
+
 func check_full_bar() -> void:
 	var stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 	var actor = stage.get_node("Player")
 	actor.build.loadout.assign(actor.Talents.OPTIONS)
 	actor.build.points = Vector3i(2,1,9)
+	actor.build.skills[&"wave"] = 3
 	root.add_child(stage)
 	current_scene = stage
 	await physics_frame
@@ -215,6 +259,14 @@ func check_full_bar() -> void:
 	await settle()
 	check(actor.unlock_spell() == actor.Talents.REMOTE and magic.buttons.size() == actor.Talents.OPTIONS.size() + 2, "every optional spell on the bar")
 	check_bar_icons(magic)
+	for attack: Button in [panel.moves.punch, panel.moves.kick]:
+		await check_hover(panel, attack)
+		check(not panel.preview.get_global_rect().intersects(magic.actions.get_global_rect()), "attack preview clears both spell rows")
+		check(panel.preview.get_global_rect().end.x <= panel.bag.item_row.get_global_rect().end.x + 1, "attack preview stays within field")
+		check(attack.tooltip_text.is_empty() and panel.preview.tag.text.contains("体力") and panel.preview.facts.text.contains("间隔"), "attack details use shared preview")
+		check(panel.preview.reason.visible == attack.disabled, "attack blocker follows availability")
+		point_at(Vector2(3,3))
+		await settle()
 	await check_hover(panel, magic.unlock)
 	check(panel.preview.tag.text.contains(str(actor.unlock_spell().mana_cost)) and panel.preview.facts.text.contains("成功率"), "desktop spell details include cost and chance")
 	await touch_layout(panel)
@@ -222,8 +274,20 @@ func check_full_bar() -> void:
 	await check_unlock_row(stage,panel)
 	actor.body.equip_binding(&"thigh_root")
 	await settle()
+	await check_loaded_inventory(stage,panel)
+	var ranged: bool = actor.techniques.ranged
+	var empowered: bool = actor.techniques.empowered
+	await tap(panel.moves.mode)
+	await tap(panel.moves.boost)
+	check(actor.techniques.ranged != ranged and actor.techniques.empowered != empowered,"touch toggles both raised wave controls")
+	await tap(panel.moves.mode)
+	await tap(panel.moves.boost)
+	var switches: Rect2 = panel.moves.switches.get_global_rect()
+	check(switches.end.y <= panel.moves.global_position.y and switches.position.x >= magic.actions.get_global_rect().end.x, "wave switches above attacks and clear of spells")
+	check(not switches.intersects(panel.bag.item_row.get_global_rect()) and switches.encloses(panel.moves.boost.get_global_rect()),"wave controls clear item actions")
 	var positions := {}
 	for spell in magic.buttons:
+		check(magic.buttons[spell].size.y >= 80 and magic.buttons[spell].size.x >= 68, "full size double row tile")
 		positions[spell] = magic.readouts[spell].title.get_global_rect()
 	actor.pleasure.value = actor.pleasure.maximum * .634
 	await settle()
@@ -239,11 +303,30 @@ func check_full_bar() -> void:
 		check(magic.readouts[spell].title.get_global_rect() == positions[spell], "stable name during cooldown " + spell.resource_name)
 	await check_hover(panel, magic.cast)
 	check_bar_icons(magic)
-	check(not panel.preview.reason.text.is_empty() and magic.readouts[actor.PERCEPTION].cooldown_fraction > 0, "disabled hover and cooldown ring")
+	check(not panel.preview.reason.text.is_empty() and magic.readouts[actor.PERCEPTION].cooldown_fraction > 0, "disabled hover and cooldown sweep")
 	check(actor.casting == null, "hover does not cast")
 	point_at(Vector2(3,3))
 	await settle()
 	check(not panel.preview.visible, "pointer exit clears preview")
+	var timer = magic.readouts[actor.PERCEPTION]
+	var duration: float = actor.skill_cooldown(actor.PERCEPTION.cooldown)
+	actor._start_cooldown(actor.PERCEPTION.resource_path, actor.PERCEPTION.cooldown)
+	for quarter in range(4,-1,-1):
+		magic._process(0)
+		check(is_equal_approx(timer.cooldown_fraction, quarter * .25), "cooldown sector remaining quarter " + str(quarter))
+		check(timer.clock.visible == (quarter > 0), "countdown follows sector " + str(quarter))
+		if quarter > 0: actor._advance_cooldowns(duration * .25)
+	check(magic.cast.disabled and timer.ready_light == 0, "low mana prevents ready flash")
+	actor.mana = actor.PERCEPTION.mana_cost
+	actor._start_cooldown(actor.PERCEPTION.resource_path, actor.PERCEPTION.cooldown)
+	magic._process(0)
+	actor._advance_cooldowns(duration)
+	magic._process(0)
+	check(not magic.cast.disabled and timer.ready_light > 0, "usable spell lights on recovery")
+	actor.mana = 0
+	magic._process(0)
+	await settle()
+	check(timer.ready_light == 0 and not timer.is_processing(), "losing mana cancels ready light")
 	unload_current_scene()
 
 func check_spell_marks(actor, magic) -> void:
@@ -292,6 +375,13 @@ func check_field_actions(stage, hud) -> void:
 	check(log.entries.back() == cast and cast.short_text().ends_with("×2"), "repeated toast stacks without losing history")
 	log._review()
 	check(log.expanded and log._page().back() == cast and log.list.visible, "history retains expanded record")
+	log.spell_blocked(spell,"魔力不足")
+	var denial = log.entries.back()
+	check(denial.stamp==hud.console.run_clock.text and not denial.stamp.is_empty(),"history: spell denial stamped with run clock")
+	log._select_topic(log.Topic.MAGIC)
+	check(log._page().back()==denial and cast in log._page(),"history: spells include cost denial")
+	log._select_topic(log.Topic.ALERT)
+	check(log._page().back()==denial and not cast in log._page(),"history: warnings exclude successful spells")
 	log._review()
 	log.record("第一行\n第二行", &"info", "很长的道具名称".repeat(6), cast.icon)
 	var long_row = log.entries.back()
@@ -374,6 +464,7 @@ func check_dense(body, panel, family: Binding.Family) -> void:
 		if not panel.quick_slots.has(slot): continue
 		await tap(panel.quick_slots[slot])
 		check(not paused and panel.sheet.selected == slot, "select dense shortcut " + slot)
+		check(panel.sheet.studio.is_visible_in_tree() and panel.sheet.studio.texture.texture != null, "dense preview " + slot)
 		for point in expected:
 			check(panel.quick_slots[point].get_global_rect() == initial[point], "stable shortcut after selecting %s: %s" % [slot, point])
 		check_grid(panel, expected)
@@ -398,6 +489,109 @@ func check_dense(body, panel, family: Binding.Family) -> void:
 	check(not paused and panel.worn_grid.get_parent() == panel.anatomy_list, "restore field controls")
 	for slot in expected:
 		check(panel.quick_slots[slot].get_global_rect() == initial[slot], "field shortcut restored " + slot)
+
+func _history_click(feed, index: int, cancel := false) -> void:
+	var at := Vector2(176,feed._header_height()+10)
+	var page = feed._page()
+	for i in index: at.y += page[i].height
+	for down in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = feed.list.get_global_transform()*at
+		event.global_position = event.position
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		event.canceled = cancel and not down
+		root.push_input(event,true)
+	await settle()
+
+func check_history(feed) -> void:
+	for i in 65: feed.record("记录 %d" % i,&"info")
+	await tap(feed.toggle)
+	check(feed.expanded and feed.entries.size() == feed.Capacity and feed.newer.disabled,"history: bounded review opens on latest")
+	await tap(feed.older)
+	check(feed.offset == 7 and feed.latest.visible,"history: touch pages overlap by one")
+	var previous = feed._page()
+	feed.record("新记录",&"info")
+	check(feed._page() == previous and feed.unseen == 1,"history: new arrival keeps reading position at capacity")
+	await tap(feed.newer)
+	check(feed.offset == 1,"history: page forward")
+	var center: Vector2 = feed.list.global_position + feed.Track.get_center()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = center
+	click.pressed = true
+	root.push_input(click,true)
+	check(feed.seeking and feed.offset == 26,"history: seek to middle")
+	point_at(center - Vector2(190,0))
+	check(feed.offset == 52 and feed.older.disabled,"history: scrub beyond oldest clamps")
+	click.pressed = false
+	root.push_input(click,true)
+	check(not feed.seeking,"history: seek ends on release")
+	await tap(feed.latest)
+	check(feed.offset == 0 and feed.unseen == 0 and not feed.latest.visible,"history: return to latest")
+	await tap(feed.tabs[feed.Topic.ITEMS])
+	check(feed.review.is_empty() and not feed.older.visible,"history: empty filter")
+	for n in 18: feed.record("道具 %d"%n,&"take")
+	await tap(feed.older)
+	var pinned = feed._page()
+	feed.record("体力耗尽",&"exhausted")
+	check(feed.unseen==0 and feed.unread & (1<<feed.Topic.ALERT) and feed._page()==pinned,"history: other topics only set a dot")
+	feed.record("新道具",&"take")
+	check(feed.unseen==1 and feed._page()==pinned,"history: filtered page anchored")
+	click.position = center + Vector2(-15,0)
+	click.pressed = true
+	root.push_input(click,true)
+	check(feed.offset==8,"history: grabbing inside thumb keeps page")
+	click.pressed = false
+	root.push_input(click,true)
+	click.position = feed.list.global_position + Vector2(220,180)
+	click.pressed = true
+	root.push_input(click,true)
+	point_at(click.position-Vector2(92,15))
+	click.position -= Vector2(92,15)
+	click.pressed = false
+	root.push_input(click,true)
+	check(feed.topic==feed.Topic.GEAR and feed.offset==0,"history: horizontal swipe changes category")
+	await tap(feed.tabs[feed.Topic.ALERT])
+	check(feed.review.size()==1 and not (feed.unread & (1<<feed.Topic.ALERT)),"history: category read")
+	await tap(feed.tabs[feed.Topic.ITEMS])
+	check(feed._page()==pinned and feed.unseen==1,"history: topic remembers its own page and unread boundary")
+	await _history_click(feed,2,true)
+	check(feed.topic==feed.Topic.ITEMS,"history: canceled tap leaves category alone")
+	await _history_click(feed,2)
+	check(feed.topic==feed.Topic.ALL and feed._return.visible and feed._focus_entry==pinned[2] and feed._page().has(pinned[2]),"history: context centers the actual item")
+	await tap(feed.older)
+	check(not feed._page().has(pinned[2]) and feed._bookmark.visible,"history: selected event stays accessible off page")
+	await tap(feed._bookmark)
+	check(feed._page().has(pinned[2]),"history: timestamp jumps back")
+	feed.record("后续警报",&"enemy")
+	feed.record("后续道具",&"take")
+	await tap(feed._return)
+	check(feed.unread & (1<<feed.Topic.ALERT),"history: context keeps alerts unread")
+	check(feed.topic==feed.Topic.ITEMS and feed._page()==pinned and feed.unseen==2,"history: back preserves page across arrivals")
+	await tap(feed.tabs[feed.Topic.ITEMS])
+	check(feed.offset==0 and feed.unseen==0,"history: reselect follows newest")
+	await _history_click(feed,6)
+	var cancel := InputEventAction.new()
+	cancel.action = &"ui_cancel"
+	cancel.pressed = true
+	root.push_input(cancel,true)
+	check(feed.expanded and feed.topic==feed.Topic.ITEMS,"history: cancel returns to filter before dismissal")
+	await tap(feed.tabs[feed.Topic.ALL])
+	await _history_click(feed,4)
+	check(feed._focus_entry==feed._page()[4],"history: highlight row in all")
+	await _history_click(feed,4)
+	check(feed._focus_entry==null,"history: tap to clear highlight")
+	await tap(feed.tabs[feed.Topic.ALERT])
+	for n in 60: feed.record("其他 %d"%n,&"info")
+	check(feed.review.is_empty() and not feed.latest.visible,"history: expired events removed from filter")
+	await tap(feed.tabs[feed.Topic.ALL])
+	check(not feed.unread,"history: all clears category dots")
+	for n in 8: feed.record("多行记录".repeat(12)+str(n),&"info")
+	check(feed.list.position.y+feed.list.size.y*feed.list.scale.y <= feed.size.y,"history: wrapped page fits viewport")
+	await tap(feed.close)
+	check(feed.topic==feed.Topic.ALL and feed._page().back()==feed.entries.back(),"history: live feed ignores review filters")
+	check(not feed.expanded and not feed.older.visible and feed.list.mouse_filter == Control.MOUSE_FILTER_IGNORE,"history: close restores click-through")
 
 func run() -> void:
 	for kind in Binding.Kind.values():
@@ -426,6 +620,7 @@ func run() -> void:
 	await check_unlock_row(stage,panel)
 	await check_spell_marks(actor, panel.spells)
 	await check_field_actions(stage,hud)
+	await check_history(hud.event_log)
 	var bar = panel.bag
 	var pos: Vector2 = bar.manipulate.global_position
 	await tap(bar.manipulate)
@@ -445,6 +640,13 @@ func run() -> void:
 	await tap(bar.caption)
 	check(paused and hud.detail_window.item == item, "tray opens selected item")
 	await tap(hud.detail_window.close_button)
+	await tap(bar.transfer)
+	var popup: PopupMenu = bar.transfer.get_popup()
+	check(popup.visible and popup.item_count > 0, "tap opens transfer choices")
+	check(popup.position.y + popup.size.y < bar.item_row.global_position.y and panel.field_corner().y <= popup.position.y, "transfer choices clear commands and messages")
+	popup.hide()
+	await settle()
+	check(bar.discard.text == "丢弃" and bar.transfer.text == "换位" and not bar.action_keys[bar.discard].visible, "touch keeps action names without keycaps")
 	for slot in [&"mid_thigh", &"ankle"]:
 		body.equip_binding(slot)
 	var entry = hud.event_log.entries.back()
@@ -456,6 +658,21 @@ func run() -> void:
 	var chosen: StringName = &"ankle" if panel.sheet.selected == &"mid_thigh" else &"mid_thigh"
 	await tap(panel.quick_slots[chosen])
 	check(panel.sheet.selected == chosen and not paused, "select equipped site on field")
+	var studio = panel.sheet.studio
+	check(studio.is_visible_in_tree() and studio.compact and studio.model != null and panel.eq_heading.get_global_rect().encloses(studio.get_global_rect()), "first level 3D preview")
+	var yaw: float = studio.yaw
+	var drag := InputEventScreenDrag.new()
+	drag.position = root.get_final_transform() * studio.get_global_rect().get_center()
+	drag.relative = Vector2(20,0)
+	for down in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.pressed = down
+		touch.position = drag.position
+		Input.parse_input_event(touch)
+		if down: Input.parse_input_event(drag)
+		Input.flush_buffered_events()
+	await settle()
+	check(studio.yaw != yaw and not paused, "touch rotates field model")
 	check(panel.equipment_marks.level == body.binding_at(chosen).level and panel.equipment_meta.text == panel.sheet.names_by_point[chosen], "selected item level and location")
 	var meter = panel.sheet.struggle_meter
 	var before: Rect2 = meter.get_global_rect()
@@ -465,12 +682,13 @@ func run() -> void:
 	meter.release_focus()
 	await tap(panel.quick_slots[chosen])
 	check(paused and panel.sheet.backdrop.visible and panel.sheet.selected == chosen, "repeat opens same site")
+	check(not studio.compact and studio.size.x >= 300, "full model in details")
 	check(not panel.worn_grid.icon_mode() and panel.worn_grid.diagram_bounds.has_area() and panel.sheet.studio.is_visible_in_tree(), "sparse equipment diagram and preview")
 	check_grid(panel,panel.worn_slots)
 	await tap(panel.sheet.struggle)
 	var trial = hud.get_node("StruggleTrial")
 	check(not paused and trial.shade.is_visible_in_tree() and trial.target_slot == chosen, "start trial from equipped site")
-	check(panel.worn_grid.is_visible_in_tree() and panel.gear_surface.is_visible_in_tree(), "field equipment stays visible during trial")
+	check(studio.compact and studio.is_visible_in_tree() and panel.worn_grid.is_visible_in_tree() and panel.gear_surface.is_visible_in_tree(), "field equipment stays visible during trial")
 	await tap(trial.close_button)
 	await tap(trial.close_button)
 	check(paused and panel.sheet.equipped_home.is_visible_in_tree() and panel.sheet.selected == chosen, "trial returns to selected equipment")

@@ -26,6 +26,8 @@ const Equipment := {
 	&"removed": Unfasten, &"slipped": Unfasten, &"escaped": Unfasten,
 	&"untied": Unfasten,
 }
+const Shots := [null,preload("res://factory/audio/field/firearm_1.wav"),preload("res://factory/audio/field/firearm_2.wav"),preload("res://factory/audio/field/firearm_3.wav")]
+const Magazines := [null,preload("res://factory/audio/field/magazine_1.wav"),preload("res://factory/audio/field/magazine_2.wav"),preload("res://factory/audio/field/magazine_3.wav")]
 const Spells := {
 	Spell.Effect.PERCEPTION: preload("res://factory/audio/field/perception.wav"),
 	Spell.Effect.UNLOCK: preload("res://factory/audio/field/unlock_spell.wav"),
@@ -36,6 +38,8 @@ const Spells := {
 	Spell.Effect.CALM: preload("res://factory/audio/field/calm.wav"),
 	Spell.Effect.BURST: preload("res://factory/audio/field/burst.wav"),
 	Spell.Effect.BLADE: preload("res://factory/audio/field/blade.wav"),
+	Spell.Effect.DAZZLE: preload("res://factory/audio/field/calm.wav"),
+	Spell.Effect.BLINK: preload("res://factory/audio/field/invisible.wav"),
 	Spell.Effect.TELEPORT: preload("res://factory/audio/field/invisible.wav"),
 }
 
@@ -58,8 +62,11 @@ func bind(actor: Actor) -> void:
 	# The zipper cue supersedes the generic removal sound in the same turn.
 	actor.zipper_opened.connect(func(forced: bool): _offer(Snap if forced else Slide))
 	actor.spell_cast.connect(_spell)
-	actor.techniques.strike.connect(func(_move,_direction,_reach,_heights,_damage):
-		if actor.techniques.swing_ranged: _offer(Spells[Spell.Effect.BOLT]))
+	actor.techniques.reloaded.connect(func(): _offer(Magazines[actor.techniques.gun_rank]))
+	actor.techniques.strike.connect(func(move,_direction,_reach,_heights,_damage):
+		if move == Actor.Techniques.Move.PUNCH and actor.techniques.gun_rank:
+			_offer(Shots[actor.techniques.gun_rank])
+		elif actor.techniques.swing_ranged: _offer(Spells[Spell.Effect.BOLT]))
 	actor.techniques.contact.connect(func(move):
 		_offer(preload("res://factory/audio/field/kick_hit.wav") if move == Actor.Techniques.Move.KICK else preload("res://factory/audio/field/punch_hit.wav")))
 

@@ -2,14 +2,14 @@ extends Control
 
 const Symbols := preload("res://factory/art/commands/field_symbols.svg")
 const Glyphs := [&"punch",&"kick",&"perception",&"bolt",&"unlock",&"stand",&"sit",&"lie",&"gait",&"reverse",&"muscle",&"decoy",&"invisible",&"calm",&"burst",&"blade",&"remote_unlock",
-	&"mouth",&"hands",&"eyes",&"mouth_blocked",&"hands_blocked",&"eyes_blocked",&"telekinesis",&"crouch",&"teleport",&"struggle",&"slip",&"untie"]
+	&"mouth",&"hands",&"eyes",&"mouth_blocked",&"hands_blocked",&"eyes_blocked",&"telekinesis",&"crouch",&"teleport",&"struggle",&"slip",&"untie",&"dazzle"]
 const Spell := preload("res://player/spell.gd")
 const RemoteUnlock := preload("res://player/remote_spell.tres")
 const SpellSymbols := {
 	Spell.Effect.PERCEPTION: &"perception", Spell.Effect.BOLT: &"bolt", Spell.Effect.UNLOCK: &"unlock",
 	Spell.Effect.MUSCLE: &"muscle", Spell.Effect.DECOY: &"decoy", Spell.Effect.INVISIBLE: &"invisible",
 	Spell.Effect.CALM: &"calm", Spell.Effect.BURST: &"burst", Spell.Effect.BLADE: &"blade",
-	Spell.Effect.TELEPORT: &"teleport",
+	Spell.Effect.TELEPORT: &"teleport", Spell.Effect.DAZZLE: &"dazzle",
 }
 static var icons: Dictionary[StringName, AtlasTexture] = {}
 const Style := preload("res://factory/interface_finish.gd")
@@ -26,8 +26,54 @@ const Track := Color("#3d4867")
 const Paper := Style.Paper
 var button: Button
 var glyph_cell := Rect2()
+var weapon_icon: Texture2D
+var ammunition := ""
+var ammo_tint := Color.WHITE
 var posture := false
 var movement := false
+var _lift := 0.0
+var _hover: Tween
+var recovery_left := 0.0
+var recovery_fraction := 0.0
+var _ready_light := 0.0
+var _impact := 0.0
+var _swing := 0.0
+
+func strike() -> void:
+	_swing = 1.0
+	set_process(true)
+	queue_redraw()
+
+func hit() -> void:
+	_impact = 1.0
+	set_process(true)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	_swing = move_toward(_swing,0,delta/.16)
+	_impact = move_toward(_impact,0,delta/.24)
+	_ready_light = move_toward(_ready_light,0,delta/.35) if not button.disabled else 0.0
+	set_process(_swing > 0 or _impact > 0 or _ready_light > 0)
+	queue_redraw()
+
+static func ready_glow(canvas: Control, light: float) -> void:
+	var fade := light * light
+	var area := Rect2(Vector2.ZERO,canvas.size).grow(-3)
+	Night.wash(canvas,area,Color(Style.Mint,.25 * fade),Color(Style.Mint,0),true)
+	canvas.draw_rect(area,Color(Style.Mint,.88 * fade),false,1.5,true)
+	Style.spark(canvas,Vector2(canvas.size.x*.5,4),5*light,Color(Paper,light))
+
+func show_recovery(left: float, duration: float) -> void:
+	var fraction := clampf(left / duration, 0, 1) if left > 0 else 0.0
+	if recovery_left == left and recovery_fraction == fraction: return
+	if left > 0:
+		_ready_light = 0.0
+	elif recovery_left > 0 and duration > 0 and not button.disabled:
+		_ready_light = 1.0
+		set_process(true)
+	recovery_left = left
+	recovery_fraction = fraction
+	queue_redraw()
 
 # One underline follows each row's confirmed selection. Only its paint moves.
 class SelectionLine extends Control:
@@ -61,6 +107,9 @@ class SelectionLine extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		if _shift != 0.0:
+			var h: float = get_parent().size.y
+			Night.wash(self,Rect2(3,9-h,size.x-6,h-6),Color(Style.Gold,0),Color(Style.Gold,.34*absf(_shift)),true)
 		var center := roundf(size.x * (0.5 + 0.24 * _shift))
 		var reach := roundf(size.x * (0.40 - 0.22 * absf(_shift)))
 		var peak := Color("#fff2c6")
@@ -86,6 +135,13 @@ static func symbol_texture(symbol: StringName) -> AtlasTexture:
 	return icons[symbol]
 
 static func spell_texture(spell: Spell) -> AtlasTexture:
+	if spell.effect == Spell.Effect.BLINK:
+		if not icons.has(&"blink"):
+			var icon := AtlasTexture.new()
+			icon.atlas = preload("res://factory/art/commands/blink.svg")
+			icon.region = Rect2(Vector2.ZERO, icon.atlas.get_size())
+			icons[&"blink"] = icon
+		return icons[&"blink"]
 	return symbol_texture(&"remote_unlock" if spell == RemoteUnlock else SpellSymbols[spell.effect])
 
 static func footprints(canvas: CanvasItem, ink: Color) -> void:
@@ -132,6 +188,81 @@ static func keycap(c: CanvasItem, area: Rect2, ink: Color) -> void:
 	c.draw_colored_polygon(PackedVector2Array([a,Vector2(b.x,a.y),b-Vector2(0,6),b-Vector2(6,0),Vector2(a.x,b.y)]),Color("#0b102898"))
 	c.draw_polyline(PackedVector2Array([Vector2(a.x+2,b.y),b-Vector2(6,0),b-Vector2(0,6)]),Color(ink,.44),1,true)
 
+# Trace the unready sector counterclockwise from twelve. Intersect the ray with
+# the actual rectangle so the sweep keeps a constant angular speed on wide slots.
+static func cooldown_sweep(canvas: CanvasItem, area: Rect2, remaining: float) -> void:
+	if remaining <= 0: return
+	var shade := Color("#05091cbf")
+	if remaining >= 1:
+		canvas.draw_rect(area, shade)
+		return
+	var center := area.get_center()
+	var half := area.size * .5
+	var angle := TAU * remaining
+	var ray := Vector2.UP.rotated(-angle)
+	var tip := center + ray / maxf(absf(ray.x) / half.x, absf(ray.y) / half.y)
+	var start := center - Vector2(0,half.y)
+	var corner := atan2(half.x,half.y)
+	var stops := [corner, PI - corner, PI + corner, TAU - corner, TAU]
+	var corners := [area.position, Vector2(area.position.x,area.end.y), area.end, Vector2(area.end.x,area.position.y), start]
+	for i in stops.size():
+		var last: bool = angle <= stops[i]
+		var end: Vector2 = tip if last else corners[i]
+		if start.distance_squared_to(end) > .0001:
+			canvas.draw_colored_polygon(PackedVector2Array([center,start,end]),shade)
+		if last: break
+		start = end
+	# Keep the lit edge inside the slot and out of the countdown's center.
+	var trail := ray.rotated(-minf(.18,TAU-angle))
+	var tail := center + trail / maxf(absf(trail.x) / half.x, absf(trail.y) / half.y)
+	if tail.distance_squared_to(tip) > .01:
+		var clear := Color(Style.Gold,0)
+		canvas.draw_polygon(PackedVector2Array([center,tail,tip]),PackedColorArray([clear,clear,Color(Style.Gold,.46)]))
+	canvas.draw_line(center.lerp(tip,.28),tip,Color("#fff2c899"),1.0,true)
+
+static func countdown(canvas: Control, y: float, seconds: float) -> void:
+	var digits := "%.1f" % (ceili(seconds * 10) * .1)
+	var at := Vector2(0, y + 7)
+	canvas.draw_string_outline(BodyFont,at,digits,HORIZONTAL_ALIGNMENT_CENTER,canvas.size.x,20,5,Color("#080b1e"))
+	canvas.draw_string(BodyFont,at,digits,HORIZONTAL_ALIGNMENT_CENTER,canvas.size.x,20,Style.Gold)
+
+# Keep the confirmed selection visible until the actor commits the change.
+class ActionProgress extends Control:
+	var value := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hide()
+
+	func mount(target: Button) -> void:
+		target.add_child(self)
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func track(target: Button, fraction: float) -> void:
+		if not target:
+			hide()
+			value = 0.0
+			return
+		if get_parent() != target:
+			reparent(target,false)
+			set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		show()
+		if value != fraction:
+			value = fraction
+			queue_redraw()
+
+	func _draw() -> void:
+		var area := Rect2(Vector2.ZERO,size).grow(-3)
+		if not area.has_area(): return
+		draw_rect(area,Color(Style.Mint,.58),false,1.4,true)
+		var x := area.size.x * value
+		if x <= 0: return
+		Night.wash(self,Rect2(area.position,Vector2(x,area.size.y)),Color(Style.Mint,.05),Color(Style.Mint,.24))
+		var end := Vector2(area.position.x+x,area.end.y-2)
+		draw_line(Vector2(area.position.x,end.y),end,Style.Mint,4)
+		draw_line(end,Vector2(end.x,area.position.y),Color(Style.Mint,.48),1,true)
+		Style.spark(self,end,5,Paper)
+
 static func mount_progress(target: Button, bar: ProgressBar) -> void:
 	target.add_child(bar)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -150,6 +281,7 @@ static func mount_progress(target: Button, bar: ProgressBar) -> void:
 	bar.hide()
 
 func mount(target: Button, symbol: StringName, is_pose := false) -> void:
+	set_process(false)
 	button = target
 	glyph_cell = symbol_region(symbol)
 	movement = symbol == &"gait" or symbol == &"reverse"
@@ -170,6 +302,18 @@ func mount(target: Button, symbol: StringName, is_pose := false) -> void:
 	button.move_child(self, 0)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.draw.connect(queue_redraw)
+	if not is_pose:
+		button.mouse_entered.connect(_raise.bind(1.0))
+		button.mouse_exited.connect(_raise.bind(0.0))
+
+func _raise(target: float) -> void:
+	if _hover: _hover.kill()
+	_hover = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_hover.tween_method(_shift_icon, _lift, target, .15 if target else .10)
+
+func _shift_icon(value: float) -> void:
+	_lift = value
+	queue_redraw()
 
 func _draw() -> void:
 	var parts := button.text.split("  ", false, 1)
@@ -187,8 +331,14 @@ func _draw() -> void:
 		Night.wash(self,Rect2(2,3,size.x-4,size.y-6),Color("#eaa95728"),Color("#ebad5a00"))
 		Style.spark(self,Vector2(size.x-13,12),5,Style.Gold)
 	if not posture and not movement:
-		var accent := Color(Style.Highlight,.20 if button.disabled else .56)
-		if button.is_hovered() or button.has_focus(): center.y -= 6
+		if _swing > 0:
+			center += Vector2(3,-3)*_swing
+			edge += 5*_swing
+		var lift := _lift if not button.disabled and not key.is_empty() else 0.0
+		var accent := Color(Style.Highlight,.20 if button.disabled else .50 + lift * .40)
+		if key.is_empty(): center.y -= 10
+		elif button.button_pressed: center.y += 2
+		else: center.y -= roundf(4 * lift)
 		for offset in [0.0, PI]:
 			draw_arc(center,28,offset-.68,offset+.68,24,accent,1.2,true)
 
@@ -202,14 +352,32 @@ func _draw() -> void:
 		center.x = left + key_space + edge * 0.5
 		draw_string(BodyFont, Vector2(center.x + edge * 0.5, center.y + 7), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, text_ink)
 	elif posture:
-		if button.has_focus() and not button.is_hovered():
-			draw_string(BodyFont, Vector2(0, center.y + 6), title, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 7, 18, text_ink)
-	elif button.is_hovered() or button.has_focus():
+		if key.is_empty():
+			center.x -= 22
+			draw_string(BodyFont, Vector2(center.x + 26, center.y + 7), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, text_ink)
+	if weapon_icon:
+		var width := minf(size.x - 8,edge * 1.55)
+		var pos := Vector2(center.x,size.y*.44 - _swing*3)
+		draw_texture_rect(weapon_icon,Rect2(pos - Vector2(width*.5,width*.25),Vector2(width,width*.5)),false,tint)
+		draw_string(BodyFont,Vector2(0,size.y-9),ammunition,HORIZONTAL_ALIGNMENT_CENTER,size.x,17,ammo_tint)
+	elif edge > 0:
+		draw_texture_rect_region(Symbols, Rect2((center - Vector2.ONE * edge * 0.5).round(), Vector2.ONE * edge), glyph_cell, tint)
+	if recovery_left > 0:
+		cooldown_sweep(self, Rect2(Vector2.ZERO,size).grow(-2), recovery_fraction)
+		countdown(self, center.y, recovery_left)
+	elif _ready_light > 0:
+		ready_glow(self,_ready_light)
+	if _impact > 0:
+		var ink := Color(Style.Gold,_impact)
+		for side: float in [-1.0,1.0]:
+			var start := Vector2(center.x+side*(size.x*.5-10),center.y+side*13)
+			Style.spark(self,start,7*_impact,ink)
+			draw_line(start, start+Vector2(-side*11,side*7)*_impact,ink,2,true)
+		draw_rect(Rect2(Vector2.ZERO,size).grow(-3),ink,false,1.8,true)
+	if not posture and not movement and key.is_empty() and not weapon_icon:
 		draw_string(BodyFont, Vector2(0, size.y - 11), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, text_ink)
 	if not key.is_empty():
 		if not movement:
 			var span := BodyFont.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
 			keycap(self, Rect2(2,2,span+10,24), key_ink)
 		draw_string(BodyFont, key_pos, key, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, key_ink)
-	if edge > 0:
-		draw_texture_rect_region(Symbols, Rect2((center - Vector2.ONE * edge * 0.5).round(), Vector2.ONE * edge), glyph_cell, tint)

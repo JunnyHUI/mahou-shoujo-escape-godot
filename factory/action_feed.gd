@@ -147,6 +147,7 @@ func _process(delta: float) -> void:
 	_arrange(delta)
 
 func _arrange(delta: float) -> void:
+	if lines.is_empty(): return
 	var corner := size
 	if play_corner != Vector2.ZERO:
 		corner = play_corner
@@ -154,7 +155,12 @@ func _arrange(delta: float) -> void:
 		var sheet := get_global_transform().affine_inverse() * beside.get_global_rect()
 		corner = Vector2(sheet.position.x, sheet.end.y)
 	elif commands:
-		corner = get_global_transform().affine_inverse() * commands.field_corner()
+		var anchor: Vector2 = commands.field_corner()
+		if commands.preview.visible:
+			var popup: Rect2 = commands.preview.get_global_rect()
+			if popup.end.x > anchor.x - lines[0].size.x and popup.position.x < anchor.x:
+				anchor.y = minf(anchor.y, popup.position.y - 8)
+		corner = get_global_transform().affine_inverse() * anchor
 	for i in lines.size():
 		var entry := lines[i]
 		var target := (lines[0].size.y + 6.0) * i

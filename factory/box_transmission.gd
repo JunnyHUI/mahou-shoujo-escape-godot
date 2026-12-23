@@ -51,7 +51,7 @@ func _draw() -> void:
 	draw_polyline(panel + PackedVector2Array([panel[0]]),Color(accent,0.55),1.2,true)
 	draw_rect(Rect2(12,10,18,12),accent,false,1.5)
 	draw_rect(Rect2(16,14,10,3),accent)
-	draw_string(Face,Vector2(38,21),"拘束盒",HORIZONTAL_ALIGNMENT_LEFT,-1,14,accent)
+	draw_string(Face,Vector2(38,21),speaker.title,HORIZONTAL_ALIGNMENT_LEFT,-1,14,accent)
 	for i in 4:
 		var height := 4 + 7 * absf(sin(7 * remaining + i))
 		draw_rect(Rect2(w-29+i*5,21-height,2,height),accent)

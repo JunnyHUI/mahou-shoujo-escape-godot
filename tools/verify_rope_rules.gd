@@ -34,8 +34,10 @@ func _check_worn(body: Body) -> void:
 func _check_uniform(body: Body, rules: Alert, start: bool) -> void:
 	var sleeve := body.binding_at(&"armbinder")
 	check((sleeve != null) == (rules.value >= 70), "uniform: sleeve threshold")
-	if sleeve:
-		check(sleeve.kind == (Kind.REINFORCED_ARMBINDER if rules.value >= 90 else Kind.ARMBINDER), "uniform: sleeve grade")
+	if sleeve and sleeve.kind == Kind.JACKET:
+		check(body.primary_family == Family.LEATHER and rules.value < 90 and body.jacket_upper(), "uniform: two-piece jacket")
+	elif sleeve:
+		check((sleeve.kind in Binding.REINFORCED_SLEEVES if rules.value >= 90 else sleeve.kind == Kind.ARMBINDER), "uniform: sleeve grade")
 		check(sleeve.reinforcements.size() == (2 if rules.value >= 90 else 0), "uniform: bands")
 		for shoulder in Upper.SHOULDERS:
 			check(body.binding_at(shoulder).kind == Kind.SHOULDER_STRAP, "uniform: outer strap")
@@ -47,17 +49,20 @@ func _check_uniform(body: Body, rules: Alert, start: bool) -> void:
 	var taped := Binding.TAPE_SLOTS.any(body.is_worn)
 	check(not taped or rules.tier == 3, "uniform: no extra hand bindings below 70")
 	for part in Binding.PALM_AND_FINGERS:
-		check(body.is_worn(part) == (not taped and rules.tier == 3), "uniform: tape and individual pieces are alternatives")
+		check(body.is_worn(part) == (not taped and rules.tier == 3 and not body.wearing_jacket() and not body.wearing_prayer_sleeve()), "uniform: tape and individual pieces are alternatives")
 	for part in Binding.PALM_AND_FINGERS + Binding.TAPE_SLOTS + [&"toes", &"wrist", &"ankle"]:
 		var piece := body.binding_at(part)
 		if not piece: continue
 		if piece.family == Family.CUFF:
 			check(piece.has_lock and piece.durability == 999.0, "uniform: metal uses original durability")
-			if part == &"ankle": check(piece.kind == (Kind.SHORT_ANKLE_SHACKLES if rules.value < 70 else Kind.ANKLE_SHACKLES), "uniform: ankle variant by alert")
+			if part == &"ankle": check(piece.kind == (Kind.SHORT_ANKLE_SHACKLES if rules.value < 70 else Kind.ANKLE_SHACKLES) or (rules.value < 100 and piece.kind == Kind.ANKLE_STOCKS), "uniform: ankle variant by alert")
 		else:
 			var ratio := rules.fit
 			check(is_equal_approx(piece.remaining_ratio(Method.STRUGGLE), ratio) and piece.state() == (Binding.State.FITTED if rules.value < 40 else Binding.State.TIGHT), "uniform: alternative fit " + part)
 	var low_start := start and rules.tier == 1
+	if rules.tier < 2:
+		check(body.is_worn(&"below_knee"), "uniform: early knee binding")
+		check(body.is_worn(&"thigh_root") == low_start, "uniform: thigh added only on low start")
 	var needs_set := body.primary_family == Family.ROPE and (low_start or rules.tier >= 2)
 	var wrist := body.binding_at(&"wrist")
 	var needs_chest := rules.tier >= 2 or (rules.tier == 1 and (start or body.primary_family == Family.LEATHER))
@@ -65,21 +70,24 @@ func _check_uniform(body: Body, rules: Alert, start: bool) -> void:
 	if needs_set:
 		check(not wrist or wrist.kind == Kind.HANDCUFFS, "uniform: only cuffs coexist with a wrist rope")
 	else:
-		check(wrist and wrist.kind in [body.default_kind(&"wrist"),Kind.HANDCUFFS], "uniform: standalone wrist alternatives")
+		if body.wearing_jacket() or body.wearing_prayer_sleeve():
+			check(not wrist, "uniform: outer restraint replaces wrist piece")
+		else:
+			check(wrist and wrist.kind in [body.default_kind(&"wrist"),Kind.HANDCUFFS], "uniform: standalone wrist alternatives")
 	check((body.upper_rope != null) == needs_set, "upper set by material, alert and custody")
 	if needs_set and body.upper_rope:
 		check(body.upper_rope.grade == rules.tier + 1, "upper set alert grade")
 		if rules.value >= 70: check(body.upper_rope.back == Upper.Back.STRAIGHT, "uniform: straight inside sleeve")
 		for point in Upper.slots_for(body.upper_rope.back, body.is_worn(&"armbinder")):
 			var item := body.binding_at(point)
-			check(item != null and item.upper_rope == body.upper_rope and is_equal_approx(item.durability, 120.0 * rules.fit), "uniform set piece " + point)
+			check(item != null and item.upper_rope == body.upper_rope and is_equal_approx(item.durability, 108.0 * rules.fit), "uniform set piece " + point)
 
 func _generation(family: Binding.Family) -> void:
 	var rope := family == Family.ROPE
 	var rules := Alert.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 105
-	for points in [0, 20, 40, 69, 70, 89, 90, 99, 100]:
+	for points in [0, 19, 20, 39, 40, 69, 70, 89, 90, 99, 100]:
 		var body := _body(family)
 		rules.value = points
 		rules.apply_uniform(body, rng)
@@ -109,13 +117,13 @@ func _generation(family: Binding.Family) -> void:
 				if not point: break
 				if rope and point in Binding.CHEST_SLOTS and body.binding_at(point).kind not in Binding.RINGS:
 					check(supported and body.binding_at(point).is_chest_rope, "chest: random rope follows the front tie")
-			check(body.is_worn(&"mouth") and body.is_worn(&"eyes") == (points >= 40), "random: head gear by alert in both families")
+			check(body.is_worn(&"mouth") and body.is_worn(&"eyes") == (points >= 20), "random: head gear by alert in both families")
 			check(body.is_worn(&"neck") == (not drone), "random: only inspection adds collar")
-			check(body.is_worn(&"vagina_outer") == (points >= 40), "random: shared gear threshold")
+			check(body.is_worn(&"vagina_outer") == (points >= 20), "random: shared gear threshold")
 			if Binding.has_separate_tape(body._worn):
 				check(not Binding.PALM_AND_FINGERS.any(body.is_worn), "random: no hand pieces under separate tape")
 			check(body.is_worn(&"armbinder") == (not drone and points >= 70), "inspection: sleeve threshold")
-			check(body.is_worn(Binding.SUIT_FRONT) == (not drone and points == 100), "inspection: outer suit threshold")
+			check(body.is_worn(Binding.SUIT_FRONT) == (not drone and points == 100 and not body.wearing_stocks), "inspection: outer suit threshold")
 			if rope: check(body.is_worn(body.chest_belt_slot()) == (points >= 40), "chest: random rope pool threshold")
 			check(body.is_worn(&"ankle") and body.is_worn(&"toes"), "random candidates fill legs")
 			check((body.upper_rope != null) == rope, "patrol or drone fills complete upper set")
@@ -171,10 +179,11 @@ func _tools() -> void:
 			rope.has_lock = true
 			check(not rope.has_lock and not rope.allows(Method.PICK) and not rope.allows(Method.KEY), "rope cannot be locked or picked")
 			var initial := rope.max_durability
+			var slip_initial := rope.slip_max_durability
 			for item in [rope,belt]:
 				item.apply_tool(Method.CUT, 0.1)
 			check(is_equal_approx(initial - rope.max_durability, 2.0 * (initial - belt.max_durability)), "double cutting")
-			check(rope.slip_max_durability == initial / 2.0 and rope.slip_durability == initial / 2.0, "cut only affects struggle")
+			check(rope.slip_max_durability == slip_initial and rope.slip_durability == slip_initial, "cut only affects struggle")
 			for item in [rope,belt]:
 				item.apply_tool(Method.OIL, 0.1)
 			check(rope.slip_max_durability == belt.slip_max_durability and rope.oiled_slips == 3, "normal oil")
@@ -205,12 +214,12 @@ func _cut_in_game(actor) -> void:
 	check(actor.escape.start(&"mid_thigh", Method.CUT, hand), "start held cut")
 	actor.escape.advance(0.1)
 	actor.escape.cancel()
-	check(knife.uses_spent == 0 and item.durability == 120, "cancelled cut")
+	check(knife.uses_spent == 0 and item.durability == 108, "cancelled cut")
 	for use in 2:
 		check(actor.escape.start(&"mid_thigh", Method.CUT, hand), "restart cut")
 		actor.escape.advance(20.0)
 		check(knife.uses_spent == use+1, "spend one use")
-		if use == 0: check(item.durability == 24 and item.slip_durability == 60, "live rope cut")
+		if use == 0: check(is_equal_approx(item.durability,21.6) and item.slip_durability == 54, "live rope cut")
 	check(not body.has_bindings(), "second cut removes rope")
 
 func _chest_queue() -> void:
@@ -330,7 +339,7 @@ func _chest_saves() -> void:
 	p = current_scene.player
 	body = p.body
 	var patrol = current_scene.get_node("PatrolEncounter")
-	check(body.binding_at(Outer).is_chest_rope and body.binding_at(Outer).slip_durability == 0 and body.binding_at(Outer).durability == legacy.actor.wear[Outer].durability, "chest: supported legacy wrap keeps durability")
+	check(body.binding_at(Outer).is_chest_rope and body.binding_at(Outer).slip_durability == 0 and is_equal_approx(body.binding_at(Outer).durability,legacy.actor.wear[Outer].durability * 0.9), "chest: supported legacy wrap keeps durability")
 	check(not p.escape.target and not current_scene.get_node("Overlay/Location/StruggleTrial").live, "chest: cancel obsolete QTE")
 	check(not patrol._last_loadout.has(Outer) and not patrol._last_locks.has(Outer) and patrol._last_count == previous-1, "chest: clean orphaned inspection baseline")
 	legacy.actor.wear.erase(Upper.CHEST_ANCHORS[1])
@@ -421,6 +430,7 @@ func _layered_custody() -> void:
 	body.equip_binding(Chest, Kind.ROPE)
 	body.equip_binding(&"armbinder")
 	check(not body.is_worn(&"armbinder") and body.upper_rope.back == Upper.Back.PRAYER, "layers: incompatible rear blocks direct fitting")
+	patrol.rng.seed = 5 # Exercise the zippered suit in this layer-removal test.
 	patrol.alert.value = 70
 	patrol.apply_custody()
 	check(body.upper_rope.front == Upper.Front.JAPANESE and body.upper_rope.back == Upper.Back.STRAIGHT, "layers: custody retains front and changes rear")

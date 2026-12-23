@@ -26,7 +26,7 @@ func run() -> void:
 	check(not current_scene.try_interact(hook,&"interact"), "no ankle interaction")
 	for point in [Toes,Sole]:
 		body.equip_binding(point, Binding.Kind.FINE_BELT)
-		check(not hook.available(p,point), "foot must pass slip threshold")
+		check(hook.available(p,point) and not body.binding_at(point).allows(Method.SLIP), "foot can hook for struggle before slip threshold")
 		body.binding_at(point).set_fit(0.5)
 		check(hook.available(p,point), "supine medium foot")
 	hook.mount_height = hook.Height.HIGH

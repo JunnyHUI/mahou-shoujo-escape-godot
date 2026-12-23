@@ -284,13 +284,6 @@ window.plates = [
   "key": "hero_latex_suit_back"
  },
  {
-  "group": "基础立绘",
-  "name": "地图像素人物",
-  "a": "pixel_top/field_actor.png",
-  "b": "factory/art/pearl/field_actor.png",
-  "key": "field_actor"
- },
- {
   "group": "皮带",
   "name": "上胸带 · 红",
   "a": "factory/art/portrait_layers.png",

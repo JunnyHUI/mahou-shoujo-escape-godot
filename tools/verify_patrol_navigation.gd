@@ -146,8 +146,65 @@ func check_traffic() -> void:
 	check(displaced.distance_to(a.position) <= a.speed * DT + 0.01, "no snap to circuit after recoil")
 	for tick in 50: a._physics_process(DT)
 	check(a.mode == Patrol.Mode.PATROL, "resume circuit after recoil")
+	await check_recovery(enc, a, center)
 	unload_current_scene()
 	await create_timer(0.4).timeout
+
+func check_recovery(enc, bot: Patrol, center: Vector2) -> void:
+	# The authored return point is temporarily inside a solid obstruction.
+	var left := center - Vector2(40,0)
+	var right := center + Vector2(40,0)
+	bot.assign_circuit(PackedVector2Array([left,right,right+Vector2.DOWN*12,left+Vector2.DOWN*12]),0)
+	bot._distance = bot._route.get_closest_offset(center - bot._start)
+	var blocked := bot._distance
+	bot.mode = Patrol.Mode.RETURN
+	var obstacle := wall(center,Vector2(12,12))
+	await physics_frame
+	# Losing sight must not send the unit into the obstruction until the stall timer fires.
+	var origin := center - Vector2(0,24)
+	bot.position = origin
+	bot.mode = Patrol.Mode.CHASE
+	bot.lose_actor()
+	bot.memory_left = DT
+	bot._update_behavior(DT)
+	var home: Vector2 = bot._start + bot._route.sample_baked(bot._distance)
+	check(bot.mode == Patrol.Mode.RETURN and bot.position == origin, "search ends without teleporting")
+	check(home.distance_to(center) > bot.hull_radius + 6, "rejoin clear part of obstructed circuit after cloak")
+
+	# A point can also become blocked while the unit is already returning.
+	bot.position = left
+	bot._distance = blocked
+	var biggest := 0.0
+	for tick in 360:
+		await physics_frame
+		var before := bot.position
+		bot._update_behavior(DT)
+		biggest = maxf(biggest,bot.position.distance_to(before))
+		if bot.mode == Patrol.Mode.PATROL: break
+	check(bot.mode == Patrol.Mode.PATROL and bot._distance != blocked, "bypass blocked return point")
+	check(biggest <= bot.speed * DT + 0.1, "recovery respects movement speed")
+
+	# An inspection cannot skip its destination to rejoin the patrol.
+	bot.position = left
+	bot.mode = Patrol.Mode.RETURN
+	enc._visitor = bot
+	var saved := bot._distance
+	var sidestep := false
+	# Allow time to walk to the closest reachable grid point before the stall.
+	for tick in 270:
+		await physics_frame
+		bot.move_toward_point(center,DT)
+		if bot._detour_left > 0.0 and bot.position.distance_to(bot._travel_origin) > 8.0:
+			sidestep = true
+			break
+	check(sidestep and enc._visitor == bot and bot._distance == saved, "stalled visitor sidesteps without losing assignment")
+	obstacle.free()
+	for tick in 180:
+		await physics_frame
+		bot.move_toward_point(center,DT)
+		if bot.position.distance_to(center) < 0.1: break
+	check(bot.position.distance_to(center) < 0.1, "reach inspection goal after blockage clears")
+	enc._visitor = null
 
 func run() -> void:
 	await check_routes()

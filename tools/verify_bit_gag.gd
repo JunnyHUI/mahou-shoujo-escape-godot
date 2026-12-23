@@ -54,7 +54,7 @@ func _spells(p) -> void:
 	p.pleasure.value = 91
 	_odds(p.UNLOCK, Spell.Method.MOUTH, 0)
 	p.magic_proficiency = 10
-	_odds(p.UNLOCK, Spell.Method.MOUTH, 50)
+	_odds(p.UNLOCK, Spell.Method.MOUTH, 30)
 	p.pleasure.value = 0
 	_odds(p.PERCEPTION, Spell.Method.HANDS, 100)
 	p.magic_proficiency = p.build.points.z
@@ -178,15 +178,15 @@ func _plug(p, panel, sheet) -> void:
 	var plug = body.binding_at(Mouth)
 	var worn_count: int = body.worn_restraints
 	var core = body.binding_at(Core)
-	check(plug.level == 3 and plug.durability == 120.0 and core != null, "level 3 plug with core")
+	check(plug.level == 3 and plug.durability == 108.0 and core != null, "level 3 plug with core")
 	if not core: return
-	check(core.durability == 48.0 and not core.has_slip_track and not core.lockable, "core durability")
+	check(core.durability == 43.0 and not core.has_slip_track and not core.lockable, "core durability")
 	check(panel.gag.texture == Art.get_frame_texture(&"plug",0) and body.breathless and plug.deep_gag, "silver plug")
 	_odds(p.UNLOCK, Spell.Method.NONE, 0)
 	for way in Method.values():
 		check(core.allows(way) == (way == Method.STRUGGLE), "core method %d" % way)
 	body.apply_tool(Core,Method.CUT,1.0)
-	check(not body.take_off(Core) and core.durability == 48.0, "no removal shortcut")
+	check(not body.take_off(Core) and core.durability == 43.0, "no removal shortcut")
 	sheet._select(Core)
 	check(body.add_lock(Mouth) and not p.escape.can_start(Core,Method.STRUGGLE) and sheet.struggle.disabled, "lock blocks core")
 	check(body.unlock(Mouth) and p.escape.can_start(Core,Method.STRUGGLE), "unlock restores core")
@@ -200,16 +200,16 @@ func _plug(p, panel, sheet) -> void:
 	check(not Slots._valid_bindings(data,bad), "orphan core rejected")
 	Run._restore_actor(p,data)
 	plug = body.binding_at(Mouth)
-	check(not p.escape.can_start(Core,Method.STRUGGLE) and is_equal_approx(body.binding_at(Core).durability,19.2), "restored core lock and wear")
+	check(not p.escape.can_start(Core,Method.STRUGGLE) and is_equal_approx(body.binding_at(Core).durability,14.2), "restored core lock and wear")
 	check(body.unlock(Mouth), "unlock restored plug")
 	check(p.escape.start(Core,Method.STRUGGLE), "start core struggle")
 	check(body.add_lock(Mouth), "relock during struggle")
 	p.escape.advance(0.2)
-	check(not p.escape.target and is_equal_approx(body.binding_at(Core).durability,19.2), "relock stops struggle")
+	check(not p.escape.target and is_equal_approx(body.binding_at(Core).durability,14.2), "relock stops struggle")
 	check(body.unlock(Mouth) and p.escape.start(Core,Method.STRUGGLE), "restart core struggle")
 	p.escape.advance(120.0)
 	check(body.worn_restraints == worn_count, "core does not add walking penalty")
-	check(not body.is_worn(Core) and body.binding_at(Mouth) == plug and plug.durability == 120.0, "core releases alone")
+	check(not body.is_worn(Core) and body.binding_at(Mouth) == plug and plug.durability == 108.0, "core releases alone")
 	check(panel.gag.texture == Art.get_frame_texture(&"plug",1) and not body.breathless and not plug.deep_gag, "open plug")
 	_odds(p.UNLOCK, Spell.Method.MOUTH, 50)
 	Run._restore_actor(p,Run._actor(p))
@@ -227,7 +227,7 @@ func _random_gear() -> void:
 	# Isolate the target site from equipment draws.
 	body.equip_binding(&"nipples",Kind.VIBRATION_RING)
 	for i in Alert.Binding.EGG_SLOTS.size(): body.equip_egg(&"anus_inner")
-	check(body.equip_beads() and body.equip_wand(2), "fill accessory slots for mouth rolls")
+	check(body.equip_beads() and body.equip_wand(2) and body.equip_insert(2), "fill accessory slots for mouth rolls")
 	var rules := Alert.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1215
@@ -248,11 +248,11 @@ func _random_gear() -> void:
 			check(gag.kind == Kind.HARNESS_GAG and gag.dildo_gag, "high drone gag")
 		body._remove_binding(&"eyes")
 		var site := rules.add_random(body, rng, true)
-		if alert < 40:
-			check(site == &"", "no drone blindfold below 40")
+		if alert < 20:
+			check(site == &"", "no drone blindfold below 20")
 			body.equip_binding(&"eyes")
 		else:
-			check(site == &"eyes" and body.binding_at(site).level == (4 if alert >= 70 else 3), "drone blindfold grade")
+			check(site == &"eyes" and body.binding_at(site).level == (4 if alert >= 70 else (3 if alert >= 40 else 2)), "drone blindfold grade")
 		check(rules.add_random(body, rng, true) == &"" and body.binding_at(Mouth) == gag, "drone skips occupied sites")
 		body._remove_binding(Mouth)
 		var kinds := {}
@@ -287,11 +287,11 @@ func _cloth(hud, p) -> void:
 			options.select(i)
 			options.item_selected.emit(i)
 	check(matches == 1 and sheet.selected_name.text == "白布口塞" and sheet.marks.visible and sheet.marks.level == 1, "cloth: single fitting option")
-	check(sheet.studio.texture.texture == panel.ClothGag, "cloth: preview")
+	check(sheet.studio.source == preload("res://items/models/gear/cloth_gag.glb"), "cloth: preview")
 	sheet.equip.pressed.emit()
 	sheet._close()
 	var item = p.body.binding_at(Mouth)
-	check(item.kind == Kind.CLOTH_GAG and item.level == 1 and item.max_durability == 60 and item.slip_max_durability == 30, "cloth: grade and durability")
+	check(item.kind == Kind.CLOTH_GAG and item.level == 1 and item.max_durability == 54 and item.slip_max_durability == 27, "cloth: grade and durability")
 	check(not p.inventory.slot_enabled(p.Inventory.Slot.MOUTH), "cloth: mouth blocked")
 	_odds(p.UNLOCK, Spell.Method.MOUTH, 80)
 	_odds(p.PERCEPTION, Spell.Method.HANDS, 80)
@@ -436,7 +436,7 @@ func run() -> void:
 	check(book.heading.text == "口衔" and book.studio.model != null and book.studio.source == preload("res://items/models/bit_gag.glb"), "guide model")
 	await _capture("guide")
 	book._filter("白布口塞")
-	check(book.heading.text == "白布口塞" and book.studio.texture.texture == preload("res://factory/art/white_cloth.png"), "cloth: guide")
+	check(book.heading.text == "白布口塞" and book.studio.source == preload("res://items/models/gear/cloth_gag.glb"), "cloth: guide")
 	book._close()
 	await create_timer(1.0).timeout
 	print("BIT_GAG ", checks, " checks ", errors, " errors")

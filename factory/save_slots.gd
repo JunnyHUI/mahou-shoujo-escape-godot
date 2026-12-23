@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Terms := preload("res://factory/terms.gd")
+
 const Progress := preload("res://player/escape_progress.gd")
 const Turret := preload("res://factory/restraint_turret.gd")
 const Alert := preload("res://factory/alert_rules.gd")
@@ -11,14 +13,16 @@ const Items := preload("res://factory/save_items.gd")
 const Inventory := preload("res://player/inventory.gd")
 const Upper := Binding.Upper
 const PickTrial := preload("res://factory/lockpick_trial.gd")
-const PULL := ["phase","strength","dexterity","other_region_levels","result_damage","total_pairs","completed",
-	"active_side","second_side","zones","hold_factor","_base_hold","held","ends","dwell","extension","_strokes",
-	"_final_starts","_single_near","_single_span","_single_width","_single_hold","_tension"]
+const Arm := preload("res://factory/capture_arm.gd")
+const LineTraps := preload("res://factory/line_traps.gd")
+const PULL := preload("res://player/balance_struggle.gd").SAVE_FIELDS
 const SLIDE := ["dexterity","lead","held","phase","pose","origin","return_to","released_in_margin","reset_required",
 	"feedback","last_grade","displayed_durability","exhausted","_zone_stage","green","safe","dwell","hold_factor","_base_hold"]
 
 const VERSION := 2
-const BINDING_REVISION := 2
+const CHEST_REVISION := 2
+const DURABILITY_REVISION := 3
+const BINDING_REVISION := DURABILITY_REVISION
 const COUNT := 24
 const MAGIC := "MGSV"
 const PENDING := &"pending_run"
@@ -99,14 +103,34 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 	for point in rows:
 		var row = rows[point]
 		if not row is Dictionary or not row.get("kind") is int: return false
-		if row.kind == Binding.Kind.CHASTITY_BELT:
-			var sites: Array = Binding.CrotchGear.covered
-			if not BuildMode.allows_tools() or point not in sites: return false
+		if row.kind == Binding.Kind.ANKLE_STOCKS and (point != &"ankle" or rows.has(Binding.SUIT_FRONT)): return false
+		if row.kind == Binding.Kind.PRAYER_ARMBINDER:
+			if point != &"armbinder" or section.has("upper_rope"): return false
+			var band: Variant = rows.get(Binding.JACKET_UPPER)
+			if not detached and (not band is Dictionary or band.get("kind") != Binding.Kind.REINFORCEMENT_BELT): return false
+			for inner in Alert.Body.ARM_COVERAGE + Upper.INNER_SHOULDERS.values():
+				if rows.has(inner): return false
+		if row.kind == Binding.Kind.BELL_COLLAR and point != &"neck": return false
+		if row.has("charm") or row.has("charm_elapsed"):
+			if point != &"neck" or row.kind not in [Binding.Kind.COLLAR,Binding.Kind.BELL_COLLAR]: return false
+			var grade := 4 if row.get("navy",false) else (3 if row.get("advanced",false) else 2)
+			if not row.get("charm") is int or row.charm < 1 or row.charm > Binding.charm_limit(grade): return false
+			if not row.get("charm_elapsed") is float or not (row.charm_elapsed >= 0 and row.charm_elapsed < 60): return false
+		if row.kind in Binding.JACKET_PARTS:
+			if point != (Binding.JACKET_WRIST if row.kind == Binding.Kind.JACKET else Binding.JACKET_UPPER): return false
+			if row.get("level") != 0 or row.get("zipper_open",false) or section.has("upper_rope"): return false
+			for other in [Binding.JACKET_UPPER, Binding.JACKET_WRIST]:
+				if rows.has(other) and (not rows[other] is Dictionary or rows[other].get("kind") not in Binding.JACKET_PARTS): return false
+			for blocked in Upper.SHOULDERS + [&"armbinder_wrist_band"]:
+				if rows.has(blocked): return false
+		if point in Binding.ChastityGear.covered or row.kind == Binding.Kind.CHASTITY_BELT:
+			var sites: Array = Binding.ChastityGear.covered
+			if point not in sites or row.kind != Binding.Kind.CHASTITY_BELT: return false
 			if not detached and (point != sites[0] or rows.has(sites[1])): return false
-		if point == Binding.BEADS or row.kind == Binding.Kind.BEADS:
+		if point == Binding.BEADS or row.kind in Binding.PULL_KINDS:
 			# Older saves used the template level (zero override) for medium.
 			if row.get("level") != 0 and row.get("level") not in Binding.BEAD_SIZES: return false
-			if point != Binding.BEADS or row.kind != Binding.Kind.BEADS or row.get("has_lock",false): return false
+			if point != Binding.BEADS or row.kind not in Binding.PULL_KINDS or row.get("has_lock",false): return false
 			if row.get("max_durability") != 100.0 or not (row.get("durability",0) > 0 and row.durability <= 100.0): return false
 		if row.kind == Binding.Kind.MOUTH_PLUG and (point != &"mouth" or row.get("dildo_gag", false)): return false
 		if point == Binding.PLUG_CORE or row.kind == Binding.Kind.PLUG_CORE:
@@ -150,12 +174,22 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 static func _can_restore(data: Dictionary) -> bool:
 	if data.has("vault_seed") and (not data.vault_seed is int or data.vault_seed < 0): return false
 	var revision: Variant = data.get("binding_revision",1)
-	if not revision is int or revision not in [1,BINDING_REVISION]: return false
+	if not revision is int or revision < 1 or revision > BINDING_REVISION: return false
 	var primary: Variant = data.get("primary_family", Binding.Family.LEATHER)
 	if not primary is int or primary not in [Binding.Family.LEATHER, Binding.Family.ROPE]:
 		return false
+	if not Terms.valid(data.get("terms",{})): return false
+	var term_progress: Variant = data.get("term_progress",{})
+	if not term_progress is Dictionary: return false
+	for key in term_progress:
+		if not key is String or not term_progress[key] is int or term_progress[key]<=0 or term_progress[key]>Terms.limit(key,data.get("terms",{})): return false
 	var initial_alert: Variant = data.get("initial_alert", 0)
 	if not initial_alert is int or initial_alert < 0 or initial_alert > 100: return false
+	var opening := Alert.new()
+	opening.value=initial_alert
+	var chosen: Dictionary=data.get("terms",{})
+	for key in chosen:
+		if opening.unavailable(key,chosen[key],chosen): return false
 	var seconds: Variant = data.get("run_seconds", 0.0)
 	if not seconds is float or not is_finite(seconds) or seconds < 0.0:
 		return false
@@ -171,6 +205,15 @@ static func _can_restore(data: Dictionary) -> bool:
 		if not shot is Dictionary or not shot.get("start") is Vector2 or not shot.get("at") is Vector2: return false
 		if not shot.start.is_finite() or not shot.at.is_finite(): return false
 		if not shot.get("progress") is float or not (shot.progress >= 0.0 and shot.progress <= 1.0): return false
+	if data.shift.has("mount_indices"):
+		var indices = data.shift.mount_indices
+		if not indices is Array or not data.shift.get("turrets") is Array or indices.size() != data.shift.turrets.size(): return false
+		# Accept existing seven-mount saves without shifting active projectile targets.
+		if indices.size() < Turret.BASE_COUNT or indices.size() > Turret.BASE_COUNT + 3: return false
+		var used := {}
+		for index in indices:
+			if not index is int or index < 0 or index >= Turret.SITE_COUNT or used.has(index): return false
+			used[index] = true
 	if data.shift.has("turrets"):
 		var alert := Alert.new()
 		if not data.shift.alert is int or data.shift.alert < 0 or data.shift.alert > 100: return false
@@ -187,18 +230,50 @@ static func _can_restore(data: Dictionary) -> bool:
 	var a: Dictionary = data.actor
 	if not _valid_bindings(a,a.wear) or not _valid_bindings(data.shift,data.shift.loadout):
 		return false
-	if revision == BINDING_REVISION and (not _valid_chest(a.wear) or not _valid_chest(data.shift.loadout)):
+	if primary != Binding.Family.LEATHER:
+		for rows in [a.wear, data.shift.loadout]:
+			if rows.get(&"armbinder", {}).get("kind") == Binding.Kind.PRAYER_ARMBINDER: return false
+	if revision >= CHEST_REVISION and (not _valid_chest(a.wear) or not _valid_chest(data.shift.loadout)):
 		return false
 	var w: Dictionary = data.world
+	if not Arm.valid_snapshots(w.get("arms",{})): return false
 	var items: Dictionary = data.items
 	if not data.prior is Array or not data.build.points is Vector3i or not data.build.sensitivity is Dictionary or not data.build.spells is Array:
 		return false
 	# Unversioned runs could spend all 30 points on extra slots. Restore trims their loadout.
 	var legacy_slots: bool = not data.build.has("skill_revision")
 	if not preload("res://player/skills.gd").valid(data.build.get("skills",{}),data.build.get("extra_slots",0),legacy_slots): return false
+	var spell_slots: Variant = data.build.get("extra_spell_slots",0)
+	if not spell_slots is int or spell_slots < 0 or spell_slots > preload("res://player/escape_progress.gd").EXTRA_SPELL_CAP: return false
 	var exchanged: Variant = data.build.get("exchanged", 0)
 	if not exchanged is int or exchanged < 0 or exchanged > preload("res://player/talent_build.gd").EXCHANGE_CAP: return false
+	if not a.cooldowns is Dictionary: return false
+	const Miracle := preload("res://factory/miracle.gd")
 	if not a.values is Dictionary: return false
+	var light = a.values.get("starlight",0)
+	var duration = a.values.get("miracle_time",0.0)
+	var beam = a.values.get("finale_time",0.0)
+	var axis = a.values.get("finale_axis",Vector2.UP)
+	if not light is int or light < 0 or light > 100: return false
+	if not duration is float or not (duration >= 0 and duration <= Miracle.Duration): return false
+	if not beam is float or not (beam >= 0 and beam <= Miracle.Beam+Miracle.Charge): return false
+	if not axis is Vector2 or not axis.is_normalized(): return false
+	if beam > 0 and (duration <= 0 or data.build.get("skills",{}).get(&"miracle",0) != 3): return false
+	var rank: int = data.build.get("skills",{}).get(&"firearms",0)
+	var firearm := preload("res://player/magic_firearm.gd")
+	var rounds: Variant = a.cooldowns.get("rounds",0)
+	if not rounds is int or rounds < 0 or rounds > firearm.capacity(rank,data.build.points.z + spell_slots): return false
+	var burst: Variant = a.cooldowns.get("burst_index",0)
+	if not burst is int or burst < 0 or burst >= firearm.SPRAY.size(): return false
+	var reset: Variant = a.cooldowns.get("reset_left",0.0)
+	if not reset is float or not is_finite(reset) or reset < 0 or not a.cooldowns.get("reloading",false) is bool: return false
+	var bolts: Variant = data.shift.get("bolts",[])
+	if not bolts is Array: return false
+	for shot in bolts:
+		if not shot is Dictionary or shot.get("gun_rank",0) not in [0,rank]: return false
+	if not a.values is Dictionary: return false
+	var orb_clock: Variant = a.values.get("orb_clock",0.0)
+	if not orb_clock is float or not is_finite(orb_clock) or orb_clock < 0 or orb_clock >= 12.0 or not a.values.get("orb_ready",false) is bool: return false
 	var timers: Variant = a.values.get("spell_cooldowns", {})
 	if not timers is Dictionary: return false
 	for key in timers:
@@ -207,6 +282,12 @@ static func _can_restore(data: Dictionary) -> bool:
 		return false
 	if not w.boxes is Array or w.boxes.is_empty() or not w.doors is Array or not w.springs is Array or not w.vents is Array:
 		return false
+	var rearm_timers = w.get("rearm",{})
+	if not rearm_timers is Dictionary or not w.spent is Dictionary or not w.traps is Dictionary: return false
+	for cell in rearm_timers:
+		if not cell is Vector2i or not w.spent.has(cell) or not w.traps.has(cell): return false
+		if not rearm_timers[cell] is float or not (rearm_timers[cell]>=0 and rearm_timers[cell]<=120): return false
+	if not LineTraps.valid_snapshot(w.get("lines",{}),w.doors.size()): return false
 	var stools = w.get("stools", [])
 	if not stools is Array: return false
 	for at in stools:
@@ -219,12 +300,24 @@ static func _can_restore(data: Dictionary) -> bool:
 			return false
 	if not data.survey.rows is Array or not data.shift.units is Array or not items.records is Array:
 		return false
-	if not items.held is Array or items.held.size() != 4 or not items.pockets is Array or items.pockets.size() != 2:
+	if not items.held is Array or items.held.size() != 4 or not items.pockets is Array:
+		return false
+	var pocket_count := Inventory.pocket_capacity(data.build.points.z)
+	# Older runs always serialized two slots, including unused ones below rank 5.
+	if items.pockets.size() != pocket_count and (items.pockets.size() != 2 or (pocket_count == 1 and items.pockets[1] != 0)):
 		return false
 	for row in items.records:
 		if not row is Array or row.size() < 8: return false
 		if row.size() <= 10: continue
 		if not row[10] is Dictionary: return false
+		if row[10].has("shard"):
+			if row[10].shard not in [Items.Item.Rarity.UNCOMMON, Items.Item.Rarity.RARE]: return false
+			if not row[3] is Array or row[1] != row[3].size()+1 or row[1] > Items.Item.SHARD_LIMIT: return false
+			for id in row[3]:
+				if not id is int or id < 1 or id > items.records.size(): return false
+				var member = items.records[id-1]
+				if not member is Array or member.size() <= 10 or not member[10] is Dictionary or member[10].get("shard") != row[10].shard or member[1] != 1: return false
+		if row[10].has("relic") and row[10].relic not in [Items.Item.Relic.ORB, Items.Item.Relic.DAGGER]: return false
 		if row[10].has("tool") and row[10].tool not in Progress.Pool.TOOLS: return false
 	var thighs = items.get("thighs",[0,0])
 	var garter = items.get("garter",0)
@@ -261,8 +354,27 @@ static func _can_restore(data: Dictionary) -> bool:
 	for id in knives:
 		if not id is int or id < 1 or id > items.records.size() or knives.count(id) != 1: return false
 	var cargo := {}
+	var boss_found := false
+	var destroyed = data.shift.get("destroyed",0)
+	if not destroyed is int or destroyed < 0: return false
+	var pulling := false
+	var wait = data.shift.timers.get("special_wait",0.0)
+	if not wait is float or not is_finite(wait) or wait < 0.0 or wait > 2.0: return false
 	for unit in data.shift.units:
-		if not unit is Dictionary or not unit.get("cargo",[]) is Array: return false
+		if not unit is Dictionary or not Turret.valid_dazzle(unit) or not unit.get("cargo",[]) is Array: return false
+		if unit.has("iron"):
+			if boss_found or unit.kind != Turret.Kind.BOX or not preload("res://factory/iron.gd").valid_state(unit.iron,w.doors.size()): return false
+			boss_found = true
+			if unit.iron.has("grasp"):
+				if not unit.iron.grasp is Dictionary or not Arm.valid_pull(unit.iron.grasp): return false
+				for mount in w.get("arms",{}).values():
+					if mount.phase == Arm.Phase.HOLD: return false
+		if unit.has("special"):
+			const Move := preload("res://factory/patrol_move.gd")
+			if not Move.valid(unit.special,unit.get("kind") == Turret.Kind.DRONE): return false
+			if unit.special.phase == Move.Phase.PULL:
+				if pulling: return false
+				pulling = true
 		var completed = unit.get("repair_count",0)
 		if not completed is int or completed < 0: return false
 		if data.shift.has("security"):
@@ -297,6 +409,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		if slot == Binding.BEADS:
 			if not a.wear.has(slot) or not latch.get("bead_start") is float or not (a.wear[slot].durability <= latch.bead_start and latch.bead_start <= 100.0): return false
 		if slot not in [Binding.BEADS, Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] or not _has_target(a.wear, slot): return false
+		if slot == Binding.JACKET_WRIST and a.wear[slot].kind == Binding.Kind.JACKET: return false
 		if slot in Binding.SUIT_ZIPS:
 			var row: Dictionary = a.wear[Binding.SUIT_FRONT]
 			if row.kind == Binding.Kind.LATEX_SUIT_II: return false
@@ -323,7 +436,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		if Binding.covered_by_tape(a.wear,action.slot): return false
 		if action.slot in Binding.TAPE_SLOTS and (action.get("method") != Binding.Method.STRUGGLE or action.has("tool") or a.wear.has(Binding.SUIT_FRONT)):
 			return false
-		if revision == BINDING_REVISION and action.slot in Binding.CHEST_SLOTS and action.slot == chest_rope_slot(a.wear):
+		if revision >= CHEST_REVISION and action.slot in Binding.CHEST_SLOTS and action.slot == chest_rope_slot(a.wear):
 			if action.get("method") not in Binding.CHEST_ROPE_METHODS or action.has("tool") != (action.method == Binding.Method.CUT):
 				return false
 		if action.has("tool") and (not action.tool is int or action.tool < 1 or action.tool > items.records.size()):
@@ -352,7 +465,7 @@ static func _can_restore(data: Dictionary) -> bool:
 				return false
 		elif not _has_target(a.wear,trial.slot):
 			return false
-		if revision == BINDING_REVISION and chest_rope_trial(trial,chest_rope_slot(a.wear)):
+		if revision >= CHEST_REVISION and chest_rope_trial(trial,chest_rope_slot(a.wear)):
 			return false
 	if data.has("pick"):
 		var pick = data.pick
@@ -364,6 +477,29 @@ static func _can_restore(data: Dictionary) -> bool:
 			return pick.tool_slot is int and pick.tool_slot >= 0 and pick.tool_slot < items.held.size() and items.held[pick.tool_slot] > 0
 		return data.has("action") and data.action.has("tool") and data.action.method == Binding.Method.PICK
 	return true
+
+# The old whitebox prototype used the inner wrap's two slots.
+static func _upgrade_trial_belt(data: Dictionary) -> void:
+	for section in ["actor","shift"]:
+		if not data.get(section) is Dictionary: continue
+		var rows = data[section].get("wear" if section == "actor" else "loadout")
+		if not rows is Dictionary or rows.has(Binding.CHASTITY) or rows.has(&"anus"): continue
+		var old = rows.get(&"vagina_outer")
+		if not old is Dictionary or old.get("kind") != Binding.Kind.CHASTITY_BELT: continue
+		rows.erase(&"vagina_outer")
+		rows[Binding.CHASTITY] = old
+		if section == "shift":
+			if not data.shift.get("timers") is Dictionary: continue
+			var locks = data.shift.timers.get("_last_locks")
+			if locks is Dictionary and locks.has(&"vagina_outer"):
+				locks[Binding.CHASTITY] = locks[&"vagina_outer"]
+				locks.erase(&"vagina_outer")
+		else:
+			for key in ["action","trial","cast"]:
+				var field := "_cast_slot" if key == "cast" else "slot"
+				if data.get(key) is Dictionary and data[key].get(field) in Binding.CrotchGear.covered:
+					data.erase(key)
+					if key == "action": data.erase("pick")
 
 static func _read(file: String) -> Dictionary:
 	if not FileAccess.file_exists(file):
@@ -383,6 +519,7 @@ static func _read(file: String) -> Dictionary:
 		return {"error":"存档不完整"}
 	if not data.id is String or data.id.length() != 32 or not data.time is String or not data.room is String:
 		return {"error":"存档信息异常"}
+	if data.debug is bool and data.debug: _upgrade_trial_belt(data)
 	if not data.debug is bool or not data.seed is int or not _can_restore(data):
 		return {"error":"存档数据异常"}
 	if data.debug and not BuildMode.allows_tools():

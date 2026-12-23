@@ -30,3 +30,101 @@ zh	en	ja
 切换为像素人物	Switch to sprite	ドット絵に切り替え
 立绘兼容模式	Portrait compatibility	立ち絵の互換モード
 保存天赋	Save talents	才能を保存
+历史记录	History	履歴
+换成白丝连体衣	Switch to white	白に着替える
+换成黑丝连体衣	Switch to black	黒に着替える
+无法存档　·　危险值 ×2	No saves · Danger ×2	セーブ不可・危険度 ×2
+白丝连体衣  ⇄	White suit  ⇄	白のスーツ  ⇄
+黑丝连体衣  ⇄	Black suit  ⇄	黒のスーツ  ⇄
+致谢	Credits	クレジット
+菜单	Menu	メニュー
+衣装选择尚未保存	Outfit not saved	衣装の選択が未保存です
+音量与按键设置	Audio & controls	音量とキー設定
+存档　F5	Save　F5	セーブ　F5
+已上锁	Locked	施錠中
+已存 %02d	Saved %02d	保存済み %02d
+收押条例　危险值 %d	Rules · Danger %d	収容規則　危険度 %d
+硬核模式无法存档	Saving disabled in Hardcore	ハードコアではセーブできません
+读档　F9	Load　F9	ロード　F9
+返回暂停菜单	Back to pause menu	ポーズメニューに戻る
+初始装备	Starting gear	初期装備
+危险值×2 · 无法存档	Danger ×2 · No saves	危険度×2・セーブ不可
+取消条例	Remove rule	規則を解除
+已选条例　%d	Selected　%d	選択中　%d
+提高	Increase	上げる
+本局条例	Active rules	今回の規則
+清空条例	Clear rules	全解除
+特别收押条例	Special rules	特別収容規則
+警戒 40 解锁	Alert 40 required	警戒度40で解放
+警戒加分  +%d	Alert bonus  +%d	警戒ボーナス  +%d
+返回天赋	Back to talents	才能に戻る
+降低	Decrease	下げる
+体能限制	Stamina limits	体力制限
+拘束规格	Restraints	拘束仕様
+感官负荷	Sensory load	感覚負荷
+魔法干扰	Interference	魔法妨害
+警备部署	Security	警備配置
+厂区管制	Factory controls	工場規制
+陷阱强化	Trap upgrades	罠強化
+收押规格	Detention	収容条件
+1 点天赋兑换 1 个技能栏	1 talent point per skill slot	才能1点でスキル枠を1つ追加
+先卸下技能	Remove a skill first	先にスキルを外してください
+先腾出 %d 栏	Free %d slots first	先に%d枠空けてください
+击败铁男	Defeat Iron Man	鉄男を倒す
+切换至 %d 级	Switch to Lv. %d	Lv.%dに変更
+包含低等级效果	Includes lower ranks	下位効果を含む
+天赋与法术　→	Talents & spells　→	才能と魔法　→
+尚未解锁	Locked	未解放
+差 %d 栏	Need %d more slots	あと%d枠必要
+已用技能栏　	Slots used　	使用枠　
+已解锁	Unlocked	解放済み
+已解锁 %d / %d	Unlocked %d / %d	解放済み %d / %d
+已选	Selected	選択中
+当前技能	Current skills	現在のスキル
+扩 %d 栏 · 花 %d 点	+%d slots · %d pts	+%d枠・%d点
+技能栏	Skill slots	スキル枠
+技能栏已满（%d）	Slots full (%d)	空き枠なし（%d）
+携带「魔力刃」时生效	Requires Mana Blade	魔力刃の装備が必要
+收起对比	Hide comparison	比較を閉じる
+未装备技能	No skills equipped	スキル未装備
+未解锁	Locked	未解放
+未解锁　·　占 %d 栏	Locked · %d slots	未解放・%d枠
+等级对比	Compare ranks	レベル比較
+下一步	Next	次へ
+先卸下法术	Remove a spell first	先に魔法を外してください
+先腾出 1 点天赋	Free 1 talent point first	先に才能を1点戻してください
+兑换一个额外法术栏	Buy a spell slot	魔法枠を1つ追加
+可选法术	Optional spells	選択魔法
+均分	Split evenly	均等配分
+已用技能栏　%d / %d	Slots used　%d / %d	使用枠　%d / %d
+每点法力 +1 栏	+1 slot per Magic	魔力1点で+1枠
+法术栏　%d / %d	Spells　%d / %d	魔法枠　%d / %d
+还有 %d 点敏感度未分配	%d sensitivity points left	感度が%d点残っています
+退回一个额外法术栏	Refund a spell slot	追加魔法枠を1つ返す
+额外天赋点	Bonus points	追加才能ポイント
+额外法术栏	Extra spell slots	追加魔法枠
+只读配对	Read-only pairing	読み取り専用ペアリング
+确认安全说明后连接官方服务。	Read the safety notes before connecting.	安全上の注意を確認してから公式サービスに接続してください。
+郊狼  ✓	Coyote  ✓	Coyote  ✓
+郊狼已配对	Coyote paired	Coyote 接続済み
+郊狼配对	Pair Coyote	Coyote ペアリング
+备份	Backup	バックアップ
+已保存至 %02d	Saved to %02d	%02dに保存しました
+暂无存档	No saves	セーブなし
+最新　%02d	Latest　%02d	最新　%02d
+最近存档	Recent saves	最近のセーブ
+空档　%02d	Empty　%02d	空き　%02d
+覆盖当前存档？	Overwrite save?	上書きしますか？
+读取后，未保存的进度会丢失。	Loading discards unsaved progress.	ロードすると未保存の進行状況が失われます。
+跳到最新存档	Go to latest save	最新のセーブへ
+跳到首个空存档	Go to first empty slot	最初の空き枠へ
+较新存档	Newer	新しい順
+较早存档	Older	古い順
+天赋点	Talent points	才能ポイント
+已兑换魔法币	Converted to coins	魔法コインに交換済み
+带回物品	Recovered items	持ち帰った品
+录像带	Video tape	ビデオテープ
+打开箱柜  %d	Containers opened  %d	開けた箱  %d
+撤离收益	Escape rewards	脱出報酬
+闪现	Blink	瞬間移動
+耀光	Flare	閃光

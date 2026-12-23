@@ -1,5 +1,7 @@
 extends "res://factory/factory.gd"
 
+const Terms := preload("res://factory/terms.gd")
+
 const SceneArt := preload("res://pixel_top/scene_art.gd")
 const Keys := preload("res://factory/key_bindings.gd")
 
@@ -9,6 +11,8 @@ var stools: Array[Stool] = []
 const FloorTraps := preload("res://factory/floor_traps.gd")
 const FloorAccess := preload("res://factory/floor_access.gd")
 var traps: FloorTraps
+const AlarmGate := preload("res://factory/alarm_gate.gd")
+var alarm_gates: Dictionary[AccessDoor,AlarmGate] = {}
 const ThinHook := preload("res://pixel_top/thin_hook.gd")
 const MapFloor:=preload("res://search_floor.gd")
 const Fixture:=preload("res://search_fixture.gd")
@@ -21,25 +25,8 @@ const Loot:=preload("res://factory_loot.gd")
 const MapPanel:=preload("res://map_view.gd")
 const Progress:=preload("res://player/escape_progress.gd")
 const ROOM_DETAILS:={
-	"旧工具间":"修理台靠着墙，台面上放着手工具。",
-	"监控室":"刷卡进门。大门钥匙卡在普通保险柜里。",
-	"档案室":"文件架和阅图桌占了房间的大半，进门要刷卡。",
-	"退件库":"退回的货物在这里拆包，旧零件堆在网筐里。",
-	"零件库":"小零件按规格分在格盘里，线材单独成卷。",
-	"暂存间":"等待转运的货物放在托盘上。",
-	"机体装配间":"装配台上固定着机身，转子和零件放在一旁。",
-	"机体测试间":"电机试台旁接着测量仪器。",
-	"束具加工间":"缝纫台旁放着卷料架和边料筐。",
-	"试制间":"样机留在台上，测试线还连着。",
-	"整机测试间":"测试平台留出了整机就位的空间。",
-	"发货间":"货物经过称重，再沿滚筒送往出口。",
-	"清洁杂物间":"水槽和清洁推车挨着墙。",
-	"旧件间":"拆下的管材和零件堆在工作台旁。",
-	"包装杂物间":"包装台上放着纸箱、胶带和单据。",
-	"员工休息室":"房里有张单人床，旁边是床头柜。",
-	"环廊":"走廊连接各个车间，转角处放着货架和推车。",
-	"出口":"穿过大门就能离开基地。",
-	"东侧出口":"穿过东侧大门就能离开基地。"
+	"监控室":"进门需刷卡。大门钥匙卡在普通保险柜里。",
+	"档案室":"进门需刷卡。"
 }
 const RunState := preload("res://factory/run_state.gd")
 var run_seed: int
@@ -48,7 +35,7 @@ var initial_alert := 0
 var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
-var layout_revision := Vaults.REVISION
+var layout_revision := MapFloor.DUCT_REVISION
 var needle_home:Vector2
 var _pickup_scan := 0.0
 var prior_duct: Array
@@ -66,7 +53,7 @@ var _tool_duct: Array[WallVent] = []
 var _duct_motion := Vector2.ZERO
 var _duct_arrival: WallVent
 var _blocked_duct: WallVent
-var current:Dictionary={}
+var _nearby_target:Node2D
 var scenery:Array[Node2D]=[]
 const SEARCH_RANGE:=72.0
 const CONTAINER_RANGE:=22.0
@@ -90,6 +77,8 @@ var _box_pocket_available:=false
 var readers:Array[AccessDoor]=[]
 var total:=0
 var escaped:=false
+const Miracle := preload("res://factory/miracle.gd")
+var miracle: Miracle
 @onready var mission:=preload("res://factory/mission_strip.gd").new()
 @onready var report:=preload("res://factory/escape_report.gd").new()
 var landmarks := MapPanel.Landmarks.new()
@@ -199,6 +188,8 @@ func _ready()->void:
 		# Wait for the patrols to attach their child visuals before freeing them.
 		for unit in $Patrols.get_children():unit.free()
 	perception.fixture_discovered.connect(landmarks.discover)
+	if player.build.skill(&"plumber") >= 3:
+		perception.fixture_discovered.connect(_preview_duct)
 	super()
 	player.crouch_pickup_ready.connect(_finish_crouch_pickup)
 	door_names.merge(new_doors,true)
@@ -242,6 +233,7 @@ func _ready()->void:
 	var exit_safe:=Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore)
 	for box in containers:
 		_initial_stock[box]=box.loot.duplicate()
+		Fixture.order_by_grade(box.loot)
 	# Preserve the fixture order and seeded spring positions of older saves.
 	var cover: Array = plan.cover if layout_revision < 2 else plan.cover + plan.aisle_cover
 	var legacy_rack: Fixture
@@ -275,6 +267,9 @@ func _ready()->void:
 	ready.connect(_index_nearby, CONNECT_ONE_SHOT)
 	player.sync_skill_room()
 	player.stamina=player.stamina_limit
+	if resume_data.is_empty():
+		if Terms.rank("weak_start"): player.stamina=player.stamina_limit*Terms.factor("weak_start")
+		if Terms.rank("empty_mana"): player.mana=0.0
 	camera.offset=Vector2.ZERO
 	camera.reset_smoothing()
 	camera.force_update_scroll()
@@ -284,11 +279,24 @@ func _ready()->void:
 	traps.rng.seed = run_seed ^ 0x54524150
 	$Floor.add_child(traps)
 	traps.configure(player,$PatrolEncounter,access)
+	for door in readers:
+		if door.get_meta(&"room") in Vaults.ROOMS:
+			var scanner := AlarmGate.new()
+			scanner.install(self,door)
+			alarm_gates[door] = scanner
+	if preload("res://factory/display_options.gd").foundry:
+		CaptureArm.install(self,access)
+		add_child(lines)
+		lines.install(self,access)
+		traps.line_exclusion = lines.overlaps
 	player.teleport_randomly = _teleport_randomly
+	player.blink_allowed = _can_blink
+	player.blink_to = _blink_to
 	var hud:Control=$Overlay/Location
 	$Overlay/Location/InventoryBar.remote_button.pressed.connect(_use_remote)
 	contents_panel.drag_item = $Overlay/Location/InventoryBar.drag_container_item
 	contents_panel.take_requested.connect(_take_listed_item)
+	contents_panel.cycle_requested.connect(cycle_pickup)
 	contents_panel.inspect_requested.connect(_inspect_listed_item)
 	contents_panel.gui_input.connect(_contents_input)
 	hud.prompt_resolved.connect(_sync_box_prompt)
@@ -302,6 +310,8 @@ func _ready()->void:
 	hud.add_child(mission)
 	hud.move_child(mission,0)
 	mission.bind(player.inventory,exit_gate,minimap,exit_safe)
+	miracle = Miracle.new()
+	miracle.install(self)
 	exit_gate.card_accepted.connect(hud.gate_accepted)
 	player.inventory.received.connect(hud.mission_pickup.bind(card_rooms.get("监控室",&"")))
 	if not resume_data.is_empty():
@@ -318,7 +328,7 @@ func _ready()->void:
 
 func _load_supplies(keys:Array)->bool:
 	var bag:=player.inventory
-	if player.magic_proficiency<5 or keys.size()>bag.pockets.size():return false
+	if keys.size()>bag.pockets.size():return false
 	var items:=keys.map(Loot.stocked)
 	if items.has(null) or bag.pockets.any(func(item):return item!=null):return false
 	# Move the seeded cards only after payment. Their original save IDs stay intact.
@@ -333,11 +343,39 @@ func _load_supplies(keys:Array)->bool:
 			sources[items[i]]=box
 			break
 		if not sources.has(items[i]):return false
-	if not player.build.progress.withdraw(keys):return false
+	if not player.build.progress.withdraw(keys,player.magic_proficiency):return false
 	for card in sources:sources[card].loot.erase(card)
 	for i in items.size():bag.pockets[i]=items[i]
 	bag.changed.emit()
 	return true
+
+func _can_blink(at: Vector2) -> bool:
+	if not at.is_finite() or at.distance_to(player.global_position) > BLINK_RADIUS or at.is_equal_approx(player.global_position): return false
+	if $Floor.location_at(at).is_empty(): return false
+	var heading := player.marker.global_rotation
+	return bed.stays_on_side(at, heading, player.posture, false) and player.marker.fit_center(player.posture, at, heading, false) != Vector2.INF
+
+func _blink_to(at: Vector2) -> bool:
+	if not _can_blink(at): return false
+	spell_fx.flash(Actor.Spell.Effect.BLINK, player.global_position)
+	_relocate_player(at)
+	return true
+
+func _relocate_player(at: Vector2) -> void:
+	if is_instance_valid(player.tow_source): player.tow_source.special.cancel(player.tow_source)
+	player._interrupt_movement()
+	if player.capture_arm:player.capture_arm.release()
+	if player.zipper_hook: player.zipper_hook.release()
+	bed.on_surface = false
+	player.apply_fitted_posture(player.posture, at)
+	player.sync_skill_room()
+	_duct_motion = Vector2.ZERO
+	_duct_arrival = null
+	_blocked_duct = null
+	_nearby_target=null
+	perception.close_detail()
+	camera.reset_smoothing()
+	camera.force_update_scroll()
 
 func _teleport_randomly() -> bool:
 	# The floor grid excludes fixed furniture, thresholds and the exit landing.
@@ -354,18 +392,7 @@ func _teleport_randomly() -> bool:
 		if traps.plates.has(cell) and not traps.spent.has(cell): continue
 		if not bed.stays_on_side(at, heading, player.posture, false): continue
 		if player.marker.fit_center(player.posture, at, heading, false) == Vector2.INF: continue
-		player._interrupt_movement()
-		if player.zipper_hook: player.zipper_hook.release()
-		bed.on_surface = false
-		player.apply_fitted_posture(player.posture, at)
-		player.sync_skill_room()
-		_duct_motion = Vector2.ZERO
-		_duct_arrival = null
-		_blocked_duct = null
-		current.clear()
-		perception.close_detail()
-		camera.reset_smoothing()
-		camera.force_update_scroll()
+		_relocate_player(at)
 		return true
 	return false
 
@@ -375,10 +402,14 @@ func _mount_duct(start: Vector2, end: Vector2) -> Array[WallVent]:
 		var vent := WallVent.new()
 		vent.mount(point, $Floor.walls)
 		add_child(vent)
+		vent.room = $Floor.location_at(vent.global_position + vent.normal * 5.0)
 		ducts.append(vent)
 		pair.append(vent)
 	pair[0].other = pair[1]
 	pair[1].other = pair[0]
+	if player.build.skill(&"plumber") >= 3:
+		for vent in pair:
+			vent.exit_label = "通往" + vent.other.room
 	return pair
 
 func _roll_tool_duct() -> Array[WallVent]:
@@ -414,10 +445,40 @@ func _place_needle()->void:
 	ground.stock(Loot.Needle,needle_height_at)
 	_register_ground(ground)
 
+func _drop_iron(unit:Patrol)->void:
+	if unit.bonus_claimed:return
+	unit.bonus_claimed=true
+	unit.cargo.append(Loot.master_key())
+	unit.cargo.append(Loot.recording(Progress.Skills.RARE[drop_rng.randi_range(0,Progress.Skills.RARE.size()-1)],3))
+	var vault=mission.vault
+	if vault:
+		for item in vault.loot:
+			if item.key_for==exit_gate.access_code:
+				vault.loot.erase(item)
+				unit.cargo.append(item)
+				vault.searched=vault.loot.is_empty()
+				vault.restocked.emit()
+				perception.restocked(vault)
+				mission._update_goal()
+				break
+	_drop_cargo(unit)
+	var rank:=player.build.progress.defeat_iron()
+	if rank<0:
+		player.action_reported.emit("铁男奖励保存失败",&"enemy")
+	elif rank>0:
+		player.action_reported.emit(("%s  %d 级" % [Progress.Skills.NAMES[&"miracle"],rank] if rank<=3 else "稀有碎片 +1")+"  ·  魔法币 +15",&"info")
+		if rank==1:miracle.transform_now(true)
+
 func _drop_enemy_loot(unit:Patrol)->void:
+	if unit.iron:
+		_drop_iron(unit)
+		return
+	if unit.kind != Patrol.Kind.TURRET:miracle.gain(20 if unit.elite else 10)
 	if not unit.bonus_claimed:
 		unit.cargo.append(Loot.enemy_key(drop_rng))
 		unit.bonus_claimed=true
+	if unit.kind in [Patrol.Kind.DRONE,Patrol.Kind.BOX]:
+		unit.cargo.append(Loot.shard(Actor.Item.Rarity.RARE if unit.kind==Patrol.Kind.BOX else Actor.Item.Rarity.UNCOMMON))
 	_drop_cargo(unit)
 
 func _drop_cargo(unit:Patrol)->void:
@@ -500,6 +561,17 @@ func _renew_vaults()->void:
 	$PatrolEncounter.renew_vault_cards(cards)
 
 func reset_after_custody()->void:
+	miracle.finish(true)
+	var boss=$PatrolEncounter.iron_unit
+	if boss and boss.health>0:
+		boss.release()
+		boss.panel=null
+		boss.upgrade=0
+		if boss != $PatrolEncounter._carrier: boss.disengage()
+	for door in openables:door.breached=false
+	Terms.counters.clear()
+	player.spell_cooldowns.erase("terms_fatigue")
+	if player.capture_arm:player.capture_arm.release()
 	for stool in stools:
 		stool.relocate(stool.home)
 	if layout_revision >= Vaults.REVISION: _renew_vaults()
@@ -509,7 +581,9 @@ func reset_after_custody()->void:
 	_duct_motion = Vector2.ZERO
 	for vent in ducts:
 		vent.restore_grille()
+	if lines:lines.custody()
 	if traps:traps.reset_layout()
+	for scanner in alarm_gates.values(): scanner.reroll(vault_seed)
 	_cancel_hold()
 	var keep:=player.inventory.custody_protection(player.build.skill(&"pyramid"),drop_rng)
 	var loose:Array[Actor.Item]=[]
@@ -528,10 +602,9 @@ func reset_after_custody()->void:
 	for unit:Patrol in $PatrolEncounter.units:
 		retained.append_array(unit.cargo)
 	Loot.redistribute(_initial_stock,loose,retained,drop_rng)
-	total=0
 	for box in containers:
+		Fixture.order_by_grade(box.loot)
 		box.searched=box.loot.is_empty()
-		if box.searched:total+=1
 		box.queue_redraw()
 		box.restocked.emit()
 		perception.restocked(box)
@@ -542,7 +615,7 @@ func reset_after_custody()->void:
 	_close_after_custody()
 	perception.contents_changed()
 	_refresh_counter()
-	player.action_reported.emit("箱柜已重新配货",&"open")
+	player.action_reported.emit("箱柜物品已重置",&"open")
 
 func _close_after_custody()->void:
 	# A moving unit can momentarily obstruct a leaf. Retry after it clears.
@@ -563,6 +636,9 @@ func _scatter_environment(plan:Dictionary)->FloorAccess:
 	for group in [containers,scenery]:
 		for prop in group:solids.append(prop.survey_bounds().abs())
 	solids.append_array($Floor.walls)
+	if preload("res://factory/display_options.gd").foundry:
+		lines = LineTraps.new()
+		lines.surfaces = solids.duplicate()
 	var access := FloorAccess.new($Floor, solids, player.position, Actor.RIM_RADIUS)
 	var blocked := access.blocked
 	for vent in ducts:
@@ -654,20 +730,27 @@ func _spring_landing(spring: ManaSpring, access: FloorAccess) -> Vector2:
 
 func _scatter_ducts(plan: Dictionary, blocked: Array[Rect2]) -> void:
 	var rooms: Array = plan.wall_layouts.keys()
+	var legacy := layout_revision < MapFloor.DUCT_REVISION
 	rooms.erase("监控室")
-	var sites := ThinHook.wall_sites($Floor,blocked,rooms,WallVent.HALF_WIDTH+2.0)
+	if not legacy: rooms.erase("档案室")
+	var sites := ThinHook.wall_sites($Floor, blocked, rooms, WallVent.HALF_WIDTH+2.0)
 	rooms = rooms.filter(func(room): return room != "旧工具间" and not sites[room].is_empty())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed ^ 0x56454e54
-	var endpoints := []
-	for i in 8:
-		var room: String = "旧工具间" if i==6 else rooms.pop_at(rng.randi_range(0,rooms.size()-1))
-		var options: Array = sites[room]
-		var point: Vector2 = options[rng.randi_range(0,options.size()-1)][0]
-		endpoints.append(point)
-		if i%2==0: continue
+	var routes := []
+	if legacy:
+		# Saved grilles, map pins and later fixtures depend on the original draw order.
+		for i in 8:
+			if i%2 == 0: routes.append([])
+			var room: String = "旧工具间" if i==6 else rooms.pop_at(rng.randi_range(0,rooms.size()-1))
+			var options: Array = sites[room]
+			routes.back().append(options[rng.randi_range(0,options.size()-1)][0])
+	else:
+		routes = _roll_duct_routes(rooms, sites, rng, 4 + mini(2, player.build.skill(&"plumber")))
+	for i in routes.size():
+		var endpoints: Array = routes[i]
 		var pair := _mount_duct(endpoints[0],endpoints[1])
-		if i==7: _tool_duct = pair
+		if i==3: _tool_duct = pair
 		var path := []
 		for pt: Vector2 in endpoints:
 			var p := (pt-MapFloor.OFFSET)/MapFloor.PLAN_SCALE
@@ -675,7 +758,30 @@ func _scatter_ducts(plan: Dictionary, blocked: Array[Rect2]) -> void:
 		plan.ducts.append(path)
 		for vent in pair:
 			blocked.append(vent.survey_bounds().grow(Actor.Footprint.CONTACT_REACH))
-		endpoints.clear()
+
+func _roll_duct_routes(rooms: Array, sites: Dictionary, rng: RandomNumberGenerator, count: int) -> Array:
+	# Reserve the escape route first. Other links may reuse rooms, never the same opening.
+	var links := []
+	var routes := []
+	for room in rooms: links.append(["旧工具间", room])
+	for i in count:
+		var link: Array = links.pop_at(rng.randi_range(0, links.size()-1))
+		var endpoints := []
+		for room in link:
+			var options: Array = sites[room]
+			var point: Vector2 = options[rng.randi_range(0, options.size()-1)][0]
+			endpoints.append(point)
+			sites[room] = options.filter(func(site): return point.distance_squared_to(site[0]) >= 44.0 * 44.0)
+		routes.append(endpoints)
+		if i == 0:
+			for a in rooms.size():
+				for b in range(a+1, rooms.size()):
+					links.append([rooms[a],rooms[b]])
+		links = links.filter(func(edge): return not sites[edge[0]].is_empty() and not sites[edge[1]].is_empty())
+	# Keep the primary tool-room pair in its usual slot for both layout versions.
+	var escape = routes.pop_front()
+	routes.insert(3,escape)
+	return routes
 
 func _scatter_hooks(blocked: Array[Rect2]) -> void:
 	var sites := ThinHook.wall_sites($Floor, blocked)
@@ -705,6 +811,7 @@ func _mount_hook(at: Vector2, normal: Vector2, height: int) -> ThinHook:
 	var hook := ThinHook.new()
 	hook.position = at
 	hook.mount_height = height
+	hook.configure_quality(hash([run_seed, player.hook_sources.size(), "finish"]) % 100)
 	hook.inward = normal
 	hook.rotation = Vector2.DOWN.angle_to(normal)
 	add_child(hook)
@@ -723,6 +830,11 @@ func make_ui(plan:Dictionary)->void:
 	$PatrolEncounter.start_shift(player.position,initial_alert,debug_factory,not resume_data.is_empty())
 	_refresh_counter()
 	minimap.security=$PatrolEncounter.security
+	player.manual_unlock.connect(func():
+		if Terms.use("alarm"):
+			$PatrolEncounter.security.alarm(player.global_position)
+			player.action_reported.emit("开锁触发了警报",&"enemy")
+	)
 	overview.security=$PatrolEncounter.security
 	ui.add_child(overview)
 	overview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -742,7 +854,7 @@ func make_ui(plan:Dictionary)->void:
 
 func room_summary(room:String)->String:
 	var gate := _door_by_room.get(room) as AccessDoor
-	if gate and gate.free_passage:return "靠近门口，门会自动打开。"
+	if gate and gate.free_passage:return "靠近时自动开门。"
 	return ROOM_DETAILS.get(room,"")
 
 func _container_status(box:Fixture)->Array:
@@ -752,7 +864,7 @@ func _container_status(box:Fixture)->Array:
 		return [&"locked","已上锁\n钥匙或撬具"]
 	if box.door.opened:return [&"open","已打开" if contents_panel.source==box else "从正面搜索"]
 	# Survey entries must stay valid when the player moves away.
-	if current.get("prop")==box and perception.selected<0:
+	if _nearby_target==box and perception.selected<0:
 		if box.door.is_gripped():return [&"held","已握住"]
 		if box.to_local(player.position).y<box.footprint.end.y:return [&"around","绕到正面"]
 		if player.global_position.distance_squared_to(box.door.interaction_point())>Openable.HAND_REACH**2:
@@ -768,7 +880,7 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 	if subject is SceneFurnishing:
 		var detail:Array=subject.detail()
 		if subject.kind=="monitor-console" and $PatrolEncounter.security.command>=0:
-			detail[1]="终端已锁定。下次收押后可再次使用。"
+			detail[1]="终端已锁定，收押后恢复"
 		return detail
 	if subject is Fixture:
 		var model:String="res://models/"+subject.kind+".glb"
@@ -778,7 +890,7 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 			var detected:Dictionary=perception.NO_CONTENTS if listed else perception.sensed_contents(subject)
 			var title:String=subject.title()
 			var marks:={"title":title,"tier":subject.tier,"kind":"keypad" if subject.passcode else subject.kind,
-				"height":subject.contact_height(),"height_label":"把手高度","state":status[0],"hint":status[1],"items":detected.items}
+				"height":subject.contact_height(),"height_label":"把手高度","state":status[0],"hint":status[1],"items":detected.items,"container":subject}
 			if subject.table:
 				marks.corner=subject.table.tabletop_height()
 				marks.height_label="桌上箱"
@@ -786,6 +898,14 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 		var description:String={"cart":"推车上码着货箱，车沿有一枚低位挂钩。","divider":"金属隔板横在通道里。","rack":"货架上放着成箱的零件。"}[subject.kind]
 		return [subject.title(),description,subject.picture,"",model,Fixture.HEIGHT[subject.kind],{"height":SceneFurnishing.height_range(subject.kind)}]
 	var info:=super(subject,inspect_contents)
+	var entrance = subject.get_parent() if subject is AccessDoor.Reader else subject
+	if entrance is AccessDoor and alarm_gates.has(entrance):
+		var requirements := alarm_gates[entrance].summary()
+		if subject == entrance:
+			info[0] = "%s · 安检门" % entrance.get_meta(&"room")
+			info[1] = requirements
+		else:
+			info[1] += "\n" + requirements
 	if subject in door_names and not info.is_empty():
 		var reader:=subject is AccessDoor
 		var automatic:bool=reader and subject.automatic_at(player.global_position)
@@ -907,10 +1027,11 @@ func _nearby_fixture(action_target:Node2D)->Variant:
 	var nearby:=_nearby()
 	for reader in nearby.readers:
 		if reader.in_front(player):return reader
-	if not action_target and current.has("duct"):return current.duct
-	if not action_target and current.has("prop"):
-		var site := nearby_crevice()
-		return site if site else current.prop
+	if not action_target and _nearby_target:
+		if _nearby_target is Fixture:
+			var site := nearby_crevice()
+			if site:return site
+		return _nearby_target
 	var native:Variant=super(action_target)
 	if native!=null and not native is Rect2:return native
 	var closest:Node2D=null
@@ -931,8 +1052,8 @@ func _nearby_fixture(action_target:Node2D)->Variant:
 			native=wall
 	return native
 
-func candidates()->Dictionary:
-	var best:Dictionary={}
+func nearest_container_or_duct()->Node2D:
+	var best:Node2D
 	var dist:=CONTAINER_RANGE
 	var p:=player.global_position
 	var nearby:=_nearby()
@@ -941,13 +1062,31 @@ func candidates()->Dictionary:
 		var d:=contact.distance_to(p)
 		if d<dist and $RoomSight.clear_between(p,contact):
 			dist=d
-			best={"prop":prop}
+			best=prop
 	for vent in nearby.ducts:
 		var d:=p.distance_to(vent.global_position)
 		if d<dist and d<=INFO_RANGE and vent.in_front(p) and vent.aligned(p) and $RoomSight.clear_between(p,vent.global_position):
 			dist=d
-			best={"duct":vent}
+			best=vent
 	return best
+
+func _container_changed(fixture:Openable)->void:
+	super(fixture)
+	var box:=fixture.get_parent() as Fixture
+	if not fixture.opened or not box or not box.searchable or box.opened_once:return
+	box.opened_once=true
+	if Terms.rank("chest") and Terms.count("chest")<2 and box.room!="旧工具间" and box.kind!="safe" and not box.passcode and not box.loot.any(func(item):return item.key_for!=&""):
+		if drop_rng.randf()<Terms.factor("chest"):
+			for site in [&"ankle",&"wrist",&"sole",&"toes"]:
+				if player.body.is_worn(site) or player.body.covered_for_tools(site): continue
+				$PatrolEncounter.alert._fit_limb(player.body,site,drop_rng,false,false,false,2)
+				if player.body.is_worn(site):
+					Terms.use("chest")
+					player.action_reported.emit("触发了箱盖机关",&"enemy")
+					break
+	total+=1
+	_refresh_counter()
+	counter.pulse_open()
 
 func _report_open(fixture:Openable)->void:
 	var box:=fixture.get_parent() as Fixture
@@ -1103,7 +1242,7 @@ func _finish_interaction(target:Node2D,slot:int,source:StringName,displacement:=
 		var keypad:=preload("res://factory/vault_keypad.gd").new()
 		keypad.stage=self
 		keypad.door=target
-		keypad.wrong_code.connect($PatrolEncounter.trigger_alarm.bind(target.interaction_point(),10,"密码错误"))
+		keypad.wrong_code.connect($PatrolEncounter.trigger_alarm.bind(target.interaction_point(),8,"密码错误"))
 		ui.add_child(keypad)
 		return true
 	if target is SceneFurnishing:
@@ -1124,7 +1263,7 @@ func _finish_interaction(target:Node2D,slot:int,source:StringName,displacement:=
 			return true
 		if target.first_available(player)==ThinHook.Binding.BEADS:
 			if not target.attach(player,ThinHook.Binding.BEADS):return false
-			player.action_reported.emit("已挂上拉珠，往外拉",&"release")
+			player.action_reported.emit("已挂上%s，往外拉" % player.body.binding_at(ThinHook.Binding.BEADS).display_name,&"release")
 			player.action_resolved.emit(true)
 			return true
 		var trial:=preload("res://factory/hook_trial.gd").new()
@@ -1181,13 +1320,13 @@ func _sync_box_prompt(target:Node2D)->void:
 	var active:=searching or target==box
 	var keyboard:bool=not $InputDevice.using_touch and not $InputDevice.using_gamepad
 	var can_cycle:=_box_options>0 and (not pickup_choices.is_empty() or (active and _box_options>1))
-	contents_panel.mark(_box_item(box) if active else null,hold_progress() if searching else -1.0,keyboard and can_cycle and not searching)
+	contents_panel.mark(_box_item(box) if active else null,hold_progress() if searching else -1.0,can_cycle and not searching and not $InputDevice.using_gamepad,keyboard)
 
 func _can_select_listed_item(box:Fixture,item:Actor.Item)->bool:
 	if get_tree().paused or not is_processing_unhandled_input() or player.locked or player.restraint_controls or player.escape.target or aimed_spell:return false
 	if bed.transferring or player.transfer_destination>=0 or player.posture_target>=0 or hold_target:return false
 	if not is_instance_valid(box) or contents_panel.source!=box or not box.loot.has(item):return false
-	return candidates().get("prop")==box and _can_view_contents(box)
+	return nearest_container_or_duct()==box and _can_view_contents(box)
 
 func _inspect_listed_item(box:Fixture,item:Actor.Item)->void:
 	if _can_select_listed_item(box,item):
@@ -1207,6 +1346,7 @@ func _take_listed_item(box:Fixture,item:Actor.Item)->void:
 			try_interact(box,&"")
 			return
 		reason="先蹲下或坐下" if box.contact_height()==Actor.Item.Height.LOW and player.posture==Actor.Posture.STANDING else "够不到，调整位置或姿势"
+	contents_panel.blocked(item)
 	_blocked(reason)
 	player.action_resolved.emit(false)
 
@@ -1249,9 +1389,7 @@ func finish_box_pickup(target:Fixture,item:Actor.Item,consumed:=false)->void:
 			if _listed_slot(target,next)>=0:_chosen_loot=next
 	target.searched=target.loot.is_empty()
 	target.item_taken.emit(item)
-	if target.searched:total+=1
 	target.queue_redraw()
-	_refresh_counter()
 	perception.observe(item)
 	perception.contents_changed(target)
 	if consumed:return
@@ -1265,6 +1403,7 @@ func _refresh_counter()->void:
 	counter.display($PatrolEncounter,debug_factory,total,containers.size())
 
 func open_map()->void:
+	if Terms.rank("map"):return
 	if escaped or get_tree().paused or player.restraint_controls or not is_processing_unhandled_input():return
 	_cancel_hold()
 	_show_overview()
@@ -1286,11 +1425,21 @@ func _input(event:InputEvent)->void:
 		return
 	super(event)
 
+func _preview_duct(subject: Node2D) -> void:
+	if subject is WallVent and not perception.known.has(subject.other):
+		remember_duct(ducts.find(subject) >> 1)
+
+func remember_duct(pair: int) -> void:
+	perception.observe(ducts[pair*2])
+	perception.observe(ducts[pair*2+1])
+	landmarks.remember_duct(pair,ducts,$Floor.active_plan.ducts)
+
 # Consume the intended scoot after collision has resolved. Actual velocity is zero
 # when the player is already against the grille. A teleport must not count as travel.
 func _advance_duct() -> void:
 	var motion := _duct_motion
 	_duct_motion = Vector2.ZERO
+	if player.capture_arm:return
 	if _duct_arrival or _blocked_duct:
 		var keys := player.movement_keys()
 		var stick := player.movement_stick()
@@ -1319,8 +1468,9 @@ func _advance_duct() -> void:
 		if not _duct_arrival.opened:
 			_duct_arrival.open_from_inside()
 			perception.survey_changed.emit()
+		remember_duct(ducts.find(vent) >> 1)
 		player.action_reported.emit("穿过了通风管道", &"info")
-		current.clear()
+		_nearby_target=null
 		camera.reset_smoothing()
 		camera.force_update_scroll()
 		return
@@ -1362,6 +1512,17 @@ func _use_remote()->void:
 	player.action_resolved.emit(used)
 
 func _unhandled_input(event:InputEvent)->void:
+	if not aimed_spell and not throw_button.button_pressed and event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
+		if $PatrolEncounter.select_decoy(get_canvas_transform().affine_inverse()*event.position):
+			get_viewport().set_input_as_handled()
+			return
+		if player.steering_decoy:
+			_begin_steering(event)
+			get_viewport().set_input_as_handled()
+			return
+		if lines and lines.inspect_at(event.position):
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("use_remote"):
 		_use_remote()
 		get_viewport().set_input_as_handled()
@@ -1376,9 +1537,9 @@ func _physics_process(delta:float)->void:
 	_scan_drops(delta)
 	for gate in readers:
 		if gate!=exit_gate:gate.advance(delta,player)
-	current=candidates() if not player.locked and not player.restraint_controls else {}
+	_nearby_target=nearest_container_or_duct() if not player.locked and not player.restraint_controls else null
 	var hud:Control=$Overlay/Location
-	var box:Fixture=current.get("prop")
+	var box:=_nearby_target as Fixture
 	var previous:Fixture=contents_panel.source
 	contents_panel.display(box if _can_view_contents(box) else null,hud.console.map_header.get_rect())
 	if previous!=contents_panel.source and (not contents_panel.source or _chosen_loot not in box.loot):_chosen_loot=null
@@ -1392,7 +1553,9 @@ func _physics_process(delta:float)->void:
 	minimap.position=Vector2(12,hud.console.poses.position.y-minimap.size.y-16)
 	minimap.follow(player.position,player.marker.global_rotation)
 	mission.visible=minimap.visible
+	if Terms.rank("map"):minimap.visible=false
 	mission.position=minimap.position-Vector2(0,mission.size.y+4)
+	if Terms.rank("map"):mission.position.y+=minimap.size.y
 	if not escaped and exit_gate.to_local(player.global_position).y < -21.8*MapFloor.PLAN_SCALE and $Floor.location_at(player.position)==exit_gate.get_meta(&"room"):
 		_finish_escape()
 
@@ -1405,4 +1568,5 @@ func _finish_escape()->void:
 	if $Overlay/Location.hero_voice.moment(&"escaped"):
 		report.exit_line = preload("res://factory/action_barks.gd").MOMENTS[&"escaped"]
 		if player.body.is_worn(&"mouth"): report.exit_line = "唔……（出来了。）"
-	report.present(player.build.progress,carried,$PatrolEncounter.alert.value,total,debug_factory)
+	carried.bonus = Progress.Bonus.new(player,$PatrolEncounter.alert.value,hardcore,$Overlay/Location/BodyInspector.names_by_point)
+	report.present(player.build.progress,carried,$PatrolEncounter.alert.value,total,debug_factory,run_seconds,initial_alert,hardcore)

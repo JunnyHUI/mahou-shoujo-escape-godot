@@ -16,7 +16,7 @@ const Spring := preload("res://factory/mana_spring.gd")
 const Plan := preload("res://factory/floor.gd")
 const HIT_CELL_SIZE := 128.0
 const AREAS := [
-	[&"cell", Plan.START_CELL, "牢房", "单人床和储物柜靠着混凝土墙，南侧牢门通往走廊。"],
+	[&"cell", Plan.START_CELL, "牢房", "南侧牢门通往走廊"],
 	[&"storage", Plan.STORAGE, "储物室", "货架和运输箱之间留有搬运通道。"],
 	[&"hall", Plan.HALL, "走廊", "这条通道连接牢房、储物室和出口大门。"],
 	[&"landing", Plan.EXIT_LANDING, "出口", "钢制门槛外是基地出口。"],
@@ -26,6 +26,7 @@ signal fixture_discovered(subject: Node2D)
 signal scanned(count: int)
 
 var _tags := Node2D.new()
+var _focus := Node2D.new()
 var directions := preload("res://factory/skill_directions.gd").new()
 var known := {}
 var sensed := {}
@@ -54,7 +55,16 @@ var _pickup_area := Rect2()
 var _near_tags: Array[int] = []
 var _near_hits: Array[int] = []
 var _cycle_order: Array[int] = []
-var selected := -1
+var _focus_glow := 0.0
+var _focus_tween: Tween
+# A line is inspectable in the field but never enters the item discovery list.
+var selected_line
+var selected := -1:
+	set(value):
+		selected = value
+		if value < 0 and _focus_tween:
+			_focus_tween.kill()
+			_focus.queue_redraw()
 var hovered := -1
 var new_count := 0
 var last_canvas := Transform2D.IDENTITY
@@ -71,6 +81,9 @@ func _ready() -> void:
 	_tags.z_index = 8
 	add_child(_tags)
 	_tags.draw.connect(_draw_tags)
+	_tags.add_child(_focus)
+	_focus.show_behind_parent = true
+	_focus.draw.connect(_draw_focus)
 	get_tree().node_added.connect(_scene_changed)
 	get_tree().node_removed.connect(_scene_changed.bind(false))
 
@@ -106,6 +119,8 @@ func on_spell_cast(spell: Spell, result: Spell.Result, _method: Spell.Method) ->
 	new_count = 0
 	if factory.get("traps"):
 		new_count += factory.traps.reveal(sight)
+		for arm in factory.capture_arms:new_count+=arm.reveal()
+		if factory.lines:new_count+=factory.lines.reveal()
 	_scan(view)
 	_scanning_spell = false
 	directions.scan(factory)
@@ -294,6 +309,8 @@ func _record_visible(key: Variant, bounds: Rect2, title: String, detail: String,
 		key.tree_exiting.connect(_forget_fixture.bind(key), CONNECT_ONE_SHOT)
 	if key is Patrol or (key is SearchFixture and key.searchable) or (key is Node and key.is_in_group(&"survey_secrets")):
 		_tag_indices.append(index)
+	if key is WallVent and not key.exit_label.is_empty():
+		title = key.exit_label
 	indices[key] = index
 	findings.append({"key":key, "bounds":bounds, "title":title, "detail":detail, "pickup":null,"box":null})
 	if key is Item:
@@ -489,7 +506,7 @@ func sensed_contents(box: SearchFixture) -> Dictionary:
 		return NO_CONTENTS
 	if _box_contents.has(box):
 		return _box_contents[box]
-	_box_contents[box] = _summarize(box.loot.filter(func(item): return sensed.has(item)))
+	_box_contents[box] = _summarize(box.loot.filter(func(item): return sensed.has(item)), true)
 	return _box_contents[box]
 
 func sensed_cargo(unit: Patrol) -> Dictionary:
@@ -502,7 +519,7 @@ func _count_item(stacks: Dictionary, item: Item, count: int) -> void:
 		stacks[key] = {"name":item.display_name, "icon":item.icon, "count":0, "rarity":item.rarity}
 	stacks[key].count += count
 
-func _summarize(loot: Array) -> Dictionary:
+func _summarize(loot: Array, by_grade := false) -> Dictionary:
 	var stacks := {}
 	for item: Item in loot:
 		if item.recording_id and item.mixed_stack():
@@ -510,6 +527,7 @@ func _summarize(loot: Array) -> Dictionary:
 		else:
 			_count_item(stacks, item, item.quantity)
 	var items := stacks.values()
+	if by_grade: SearchFixture.order_by_grade(items)
 	var labels := PackedStringArray()
 	for stack: Dictionary in items:
 		stack.label = "%s ×%d" % [stack.name, stack.count] if stack.count > 1 else stack.name
@@ -523,7 +541,7 @@ func _has_tag(entry: Dictionary) -> bool:
 	if entry.key is Patrol:
 		return entry.key.sensed_cargo > 0
 	if entry.key is WallVent:
-		return sensed.has(entry.key)
+		return not entry.key.exit_label.is_empty() or sensed.has(entry.key)
 	if entry.key is SearchFixture:
 		return entry.key.searchable and not sensed_contents(entry.key).items.is_empty()
 	return (entry.key is Item and entry.pickup != null) or (entry.key is Node and entry.key.is_in_group(&"survey_secrets"))
@@ -533,13 +551,27 @@ class TagLayout:
 	var field: Rect2
 	var obstacles: Array[Rect2] = []
 
-func _tag_layout() -> TagLayout:
-	var layout := TagLayout.new()
-	layout.field = Playfield.rect(get_viewport_rect().size)
-	for control: Control in [hud.door_prompt, hud.nudge_prompt, hud.pickup_list, hud.info_panel, magic_hud.panel]:
+	func avoid(control: Control) -> void:
 		if control.visible:
-			layout.obstacles.append(control.get_global_rect().grow(3))
+			obstacles.append(control.get_global_rect().grow(3))
+
+# Each pass owns its scratch space. A click can occur while hover signals run.
+var _hover_layout := TagLayout.new()
+var _draw_layout := TagLayout.new()
+var _click_layout := TagLayout.new()
+
+func _tag_layout(layout := TagLayout.new()) -> TagLayout:
+	layout.field = Playfield.rect(get_viewport_rect().size)
+	layout.obstacles.clear()
+	layout.avoid(hud.door_prompt)
+	layout.avoid(hud.nudge_prompt)
+	layout.avoid(hud.pickup_list)
+	layout.avoid(hud.info_panel)
+	layout.avoid(magic_hud.panel)
 	return layout
+
+func _tag_anchor(entry: Dictionary) -> Vector2:
+	return anchor_for(entry) if _has_tag(entry) else Vector2.INF
 
 func _tag(entry: Dictionary, screen: Vector2, layout := _tag_layout()) -> Rect2:
 	# A changed stack label invalidates its width and preferred offsets together.
@@ -580,14 +612,12 @@ func tag_at(screen: Vector2) -> int:
 	var layout: TagLayout
 	for i in _near_tags:
 		var entry := findings[i]
-		if not _has_tag(entry):
-			continue
-		var pos := anchor_for(entry)
+		var pos := _tag_anchor(entry)
 		if pos == Vector2.INF:
 			continue
 		if not layout:
 			canvas = get_canvas_transform()
-			layout = _tag_layout()
+			layout = _tag_layout(_click_layout)
 		if _tag(entry, canvas * pos, layout).has_point(screen):
 			return i
 	return -1
@@ -604,7 +634,7 @@ func _live_hit_at(world: Vector2) -> int:
 			var pickup: Pickup = entry.pickup.get_ref()
 			if not pickup or (factory.locker and pickup == factory.locker.shelf):
 				continue
-			if world.distance_to(pickup.global_position) <= 6 and anchor_for(entry) != Vector2.INF:
+			if world.distance_squared_to(pickup.global_position) <= 36.0 and anchor_for(entry) != Vector2.INF:
 				return i
 		elif key.contains_pointer(world):
 			return i
@@ -668,6 +698,13 @@ func enemy_at(index: int) -> Patrol:
 func show_detail(index: int) -> bool:
 	if index < 0 or anchor_for(findings[index]) == Vector2.INF:
 		return false
+	if selected != index:
+		if _focus_tween: _focus_tween.kill()
+		_focus_tween = create_tween()
+		_focus_tween.tween_method(func(light: float):
+			_focus_glow = light
+			_focus.queue_redraw(),1.0,0.0,.34)
+	selected_line = null
 	selected = index
 	var pickup := pickup_for(findings[index])
 	if pickup:
@@ -694,11 +731,12 @@ func _process(_delta: float) -> void:
 	if directions.update(factory): _tags.queue_redraw()
 	var see_cargo: bool = factory.player.build.skill(&"eye") >= 3
 	for unit: Patrol in encounter.enemies:
-		if see_cargo and unit.visible and unit.sensed_cargo != unit.cargo.size() and sight.can_see(unit.global_position,false,true):
+		if not unit.visible: continue
+		if see_cargo and unit.sensed_cargo != unit.cargo.size() and sight.can_see(unit.global_position,false,true):
 			unit.sensed_cargo = unit.cargo.size()
 			_tags.queue_redraw()
 			survey_changed.emit()
-		if unit.visible and not indices.has(unit):
+		if not indices.has(unit):
 			_fixture(unit, view)
 			if indices.has(unit):
 				survey_changed.emit()
@@ -730,7 +768,7 @@ func _process(_delta: float) -> void:
 			var label_rect := Rect2()
 			if at != Vector2.INF:
 				if not layout:
-					layout = _tag_layout()
+					layout = _tag_layout(_hover_layout)
 				label_rect = _tag(entry, canvas * at, layout)
 				over_ui = over_ui or label_rect.has_point(pointer)
 			if entry.get("last_point") != at or entry.get("last_tag") != label_rect:
@@ -744,6 +782,7 @@ func _process(_delta: float) -> void:
 	if selected >= 0:
 		var subject: Variant = findings[selected].key
 		if anchor_for(findings[selected]) == Vector2.INF:
+			if _has_tag(findings[selected]): tags_changed = true
 			selected = -1
 			survey_changed.emit()
 		elif subject is Spring and ceili(subject.remaining) != _spring_units:
@@ -782,20 +821,26 @@ func _build_cycle_order() -> void:
 		if i == selected or entry.key is Item or _in_survey_area(entry, null):
 			_cycle_order.append(i)
 
-func cycle() -> void:
+func cycle(step := 1) -> void:
 	_sync_nearby(sight.view())
 	if _cycle_order.is_empty():
 		_build_cycle_order()
 	var start := _cycle_order.find(selected)
+	if start < 0 and step < 0: start = 0
 	for offset in _cycle_order.size():
-		var index := _cycle_order[(start + 1 + offset) % _cycle_order.size()]
+		var index := _cycle_order[posmod(start + step * (1 + offset), _cycle_order.size())]
 		if show_detail(index):
 			return
 	close_detail()
 
-func close_detail() -> void:
+func show_line(device) -> void:
 	selected = -1
+	selected_line = device
+	_tags.queue_redraw()
 	survey_changed.emit()
+
+func close_detail() -> void:
+	show_line(null)
 
 func _draw() -> void:
 	if hovered >= 0 and not findings[hovered].key is Item and not findings[hovered].key is StringName:
@@ -813,6 +858,18 @@ func _draw() -> void:
 		draw_rect(rect, Color("#93b4ed30"), true)
 		draw_rect(rect, Color("#a8c7f2cc"), false, .4)
 
+func _draw_focus() -> void:
+	if selected < 0 or _focus_glow <= 0: return
+	var anchor := anchor_for(findings[selected])
+	if anchor == Vector2.INF: return
+	var at := get_canvas_transform() * anchor
+	var radius := 13.0 + 18.0 * _focus_glow * _focus_glow
+	_focus.draw_set_transform_matrix(_focus.get_global_transform_with_canvas().affine_inverse())
+	for corner in 4:
+		var angle := PI * .25 + corner * PI * .5
+		_focus.draw_arc(at,radius,angle-.42,angle+.42,9,Color("#111b2c",_focus_glow),5,true)
+		_focus.draw_arc(at,radius,angle-.42,angle+.42,9,Color(Style.Mint,_focus_glow),2.5,true)
+
 func _draw_tags() -> void:
 	_sync_nearby(sight.view())
 	var canvas := get_canvas_transform()
@@ -821,13 +878,11 @@ func _draw_tags() -> void:
 	var layout: TagLayout
 	for i in _near_tags:
 		var entry := findings[i]
-		if not _has_tag(entry):
-			continue
-		var pos := anchor_for(entry)
+		var pos := _tag_anchor(entry)
 		if pos == Vector2.INF:
 			continue
 		if not layout:
-			layout = _tag_layout()
+			layout = _tag_layout(_draw_layout)
 		var screen := canvas * pos
 		var tag := _tag(entry, screen, layout)
 		var tint := Color("#b7cdf6")
@@ -841,6 +896,9 @@ func _draw_tags() -> void:
 		var b := tag.end
 		_tags.draw_colored_polygon(PackedVector2Array([a+Vector2(0,5),a+Vector2(5,0),Vector2(b.x,a.y),b-Vector2(0,5),b-Vector2(5,0),Vector2(a.x,b.y)]),fill)
 		_tags.draw_line(Vector2(a.x,b.y),b-Vector2(5,0),tint,1,true)
+		if i == selected:
+			_tags.draw_line(a+Vector2(6,1),Vector2(b.x,a.y+1),Style.Mint,2,true)
+			_tags.draw_circle(screen,5,Style.Mint,false,1.5,true)
 		var inset := 8
 		if entry.key is Item:
 			_tags.draw_texture_rect(entry.cover.icon,Rect2(a+Vector2(4,2),Vector2(22,21)),false)

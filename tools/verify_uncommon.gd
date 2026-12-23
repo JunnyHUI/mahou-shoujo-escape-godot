@@ -39,7 +39,7 @@ func verify_stats(p, rank: int) -> void:
 	var force: int = p.current_strength
 	var dex: int = p.current_dexterity
 	p.sync_focus(true)
-	check(p.current_strength==force+2 and p.current_dexterity==dex+(2 if rank>=2 else 0),"focus traits")
+	check(p.current_strength==force and p.current_dexterity==dex,"focus no longer changes attributes")
 	check(p.dodge_ready==(rank==3),"focus dodge tier")
 	p.sync_focus(false)
 	check(p.current_strength==force and p.current_dexterity==dex,"end focus")
@@ -158,6 +158,45 @@ func verify_combat(stage) -> void:
 	drone._update_behavior(0.02)
 	check(not drone.provoked_chase and drone.mode!=drone.Mode.CHASE,"lost target ends pursuit")
 
+func verify_intercepts(stage) -> void:
+	var p = stage.player
+	var e = stage.get_node("PatrolEncounter")
+	var sight = stage.get_node("Sight")
+	e._mount_turret(p.global_position + Vector2.RIGHT * 48)
+	var gun = e.turrets.back()
+	gun.set_physics_process(false)
+	await physics_frame
+	for hits in [1,2,3]:
+		var strong: bool = hits != 1
+		var wave := Bolt.new()
+		stage.add_child(wave)
+		wave.direction = Vector2.RIGHT
+		wave.damage = 9 if strong else 6
+		wave.launch_wave(p,sight,strong)
+		var shot := {"dir":Vector2.LEFT,"travel":17.0,"reach":100.0,"grade":4}
+		check(not gun._advance_round(shot.duplicate(),.04),"windup cannot block")
+		wave._physics_process(.13)
+		check(gun._advance_round(shot.duplicate(),.04) and wave.interceptions == 1,"moving wave blocks incoming round")
+		if hits == 3:
+			var before: int = gun.health
+			wave._physics_process(.25)
+			check(before-gun.health == 5,"strong wave continues at half damage after first block")
+			wave.free()
+			continue
+		if strong:
+			var data = State._take(wave,State.FLIGHT)
+			wave.free()
+			wave = Bolt.new()
+			stage.add_child(wave)
+			State._put(wave,State.FLIGHT,data)
+			wave.resume_flight(p,sight)
+			check(gun._advance_round(shot.duplicate(),.04) and wave.interceptions == 2,"restored strong wave blocks second round")
+		check(not gun._advance_round(shot.duplicate(),.04),"interception limit")
+		var hp: int = gun.health
+		wave._physics_process(.25)
+		check(gun.health == hp and wave.is_queued_for_deletion(),"final block consumes wave before it hits turret")
+		wave.free()
+
 func unload_fixture() -> void:
 	# The dummy audio driver runs on real time even with fixed physics frames.
 	for channel in current_scene.find_children("*","AudioStreamPlayer",true,false):
@@ -195,14 +234,14 @@ func run() -> void:
 	click(bar.boost)
 	check(t.ranged_wave and t.strong_wave,"mode and boost switches")
 	p.marker.global_rotation=Vector2.UP.angle_to(p.global_position.direction_to(post.global_position))
-	p.mana=4
+	p.mana=9
 	t.punch_held=true
 	t.advance(0.01,true)
-	check(t.wave_left==0.0 and p.mana==4,"insufficient mana")
+	check(t.wave_left==0.0 and p.mana==9,"insufficient mana")
 	p.mana=20
 	t.advance(0.01,true)
 	t.cancel_input()
-	check(t.wave_left==2 and p.mana==15 and not t.ready_for(t.Move.PUNCH),"paid once plus cooldown")
+	check(t.wave_left==2 and p.mana==10 and not t.ready_for(t.Move.PUNCH),"paid once plus cooldown")
 	var data = State.capture(s)
 	check(Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"save in flight")
 	await scene_changed
@@ -217,6 +256,10 @@ func run() -> void:
 	t.ranged=false
 	check(t.ready_for(t.Move.PUNCH),"melee independent of ranged cooldown")
 	await verify_combat(s)
+	await unload_fixture()
+	s = stage_with(3)
+	await physics_frame
+	await verify_intercepts(s)
 	await unload_fixture()
 	print("UNCOMMON ",checks," checks ",errors," errors")
 	quit(int(errors>0))

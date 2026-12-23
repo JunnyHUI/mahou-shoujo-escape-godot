@@ -4,7 +4,115 @@ const Alert := preload("res://factory/alert_rules.gd")
 const B := State.Binding
 const Site := B.BEADS
 var hits := []
+const Hook := B.Kind.ANAL_HOOK
+const Neck := &"neck"
+
+func check_anchors() -> void:
+	var sample := Alert.Body.new()
+	root.add_child(sample)
+	check(not sample.equip_beads(3,false,Hook),"hook needs anchor")
+	sample.equip_binding(&"wrist",B.Kind.BELT)
+	check(not sample.equip_beads(3,false,Hook),"wrist belt cannot anchor")
+	sample.take_off(&"wrist")
+	sample.primary_family = B.Family.ROPE
+	sample.equip_binding(&"wrist",B.Kind.ROPE)
+	check(sample.equip_beads(3,false,Hook) and not sample.equip_beads(),"wrist rope and exclusion")
+	var item := sample.binding_at(Site)
+	if not item:
+		sample.free()
+		return
+	var pulses := []
+	sample.bead_pulses.connect(func(n,g): pulses.append([n,g]))
+	var pulse := sample._pulse_damage(item)
+	var paid := []
+	sample.stimulate(0,1,paid.append)
+	check(paid.is_empty(),"below linked threshold")
+	sample.stimulate(0,1,paid.append)
+	sample.stimulate(0,2,paid.append,true)
+	sample.stimulate(0,2,paid.append,false,true)
+	check(paid==[pulse,pulse*2,pulse*2],"linked walk and posture tension")
+	sample.equip_binding(Neck,B.Kind.BELL_COLLAR)
+	sample.apply_tool(Neck,B.Method.CUT,0.01)
+	check(pulses==[[0,pulse]],"linked collar damage")
+	var none: Array[StringName] = []
+	sample._apply_escape_wear(&"wrist",B.Method.STRUGGLE,2,2,INF,none,Callable(),Callable(),false)
+	check(pulses.size()==2,"linked wrist damage")
+	check(sample.take_off(Neck) and item.durability==50 and sample.active_gear[item].stamina_interval==2,"one anchor remains")
+	check(sample.take_off(&"wrist") and item.durability==25 and sample.active_gear[item].stamina_interval==3,"last anchor released")
+	check(item.bead_count()==1 and item.bead_strength()==3,"single weakened hook")
+	sample.stimulate(0,3,paid.append,true)
+	check(paid.size()==4 and paid.back()==pulse*2,"unlinked movement")
+	sample.equip_binding(Neck,B.Kind.COLLAR)
+	check(sample.active_gear[item].stamina_interval==2,"late collar")
+	sample.apply_tool(Neck,B.Method.CUT,1.0)
+	check(pulses.size()==3 and item.durability==12.5,"sever pulse and halve once")
+	sample.take_off(Site)
+	check(pulses.back()[0]==1 and pulses.back()[1]==5*(5+sample.sensitivity(&"anus")),"single exit half full strand")
+	for rear in [0,1,2]:
+		check(sample.equip_upper_rope(0,rear,2,1.,true) and sample.has_hook_anchor(),"upper rope wrist anchor")
+		check(sample.equip_beads(3,false,Hook),"upper rope fitting")
+		sample.remove_upper_rope()
+		check(sample.binding_at(Site).durability==50 and not sample.has_hook_anchor(),"set release once")
+		sample.take_off(Site)
+	sample.free()
+	var rules := Alert.new()
+	var rng := RandomNumberGenerator.new()
+	rules.value = 40
+	rng.seed = 870
+	var rolled := {}
+	for i in 60:
+		var body := Alert.Body.new()
+		root.add_child(body)
+		body.equip_binding(Neck,B.Kind.COLLAR)
+		if i%2: rules.stimulus_trap(body,rng)
+		else: rules._try_accessory(body,rng,false)
+		if body.is_worn(Site) and body.binding_at(Site).kind==Hook: rolled[i%2]=true
+		body.free()
+	check(rolled.size()==2,"hook in trap and accessory pools")
+
+func check_hook_scene() -> void:
+	change_scene_to_file(Slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var p = current_scene.player
+	var b = p.body
+	var view = current_scene.get_node("Overlay/Location").console.bead_view
+	b.equip_binding(Neck,B.Kind.COLLAR)
+	check(b.equip_beads(3,false,Hook) and view.visible and not view.strand.visible and view.picture.texture.resource_path.ends_with("anal_hook.png"),"static hook picture")
+	p.strength=10
+	p.pleasure.value=0.
+	check(p.escape.start(Site,B.Method.STRUGGLE) and b.binding_at(Site).durability==90,"hook struggle")
+	check(p.escape.start(Site,B.Method.UNTIE) and p.escape.bead_steps==1 and not p.escape.bead_risk(),"single pull")
+	view.show_pull(p.escape)
+	check(p.escape.drag_bead(1.,1.) and view.closing and view.free_back.visible and view.picture.texture==null,"static free back")
+	check(view.free_back.transform.x.x<0 and view.free_back.transform.y.y>0 and (view.free_back.transform*Vector2(804,1350)).is_equal_approx(view.picture.size*.5),"mirror free back about center")
+	await create_timer(1.1).timeout
+	check(not view.visible,"hook closes")
+	p.pleasure.value=0.
+	b.equip_beads(4,false,Hook)
+	var wall = p.hook_sources[3]
+	p.apply_fitted_posture(p.Posture.SITTING,wall.global_position + wall.inward*12.)
+	p.marker.global_rotation=Vector2.DOWN.angle_to(-wall.inward)
+	check(wall.attach(p,Site),"wall hook attach")
+	if not p.zipper_hook: return
+	wall.pull(wall.inward,.5)
+	check(b.binding_at(Site).durability==70,"partial wall pull")
+	b.take_off(Neck)
+	var data=State.capture(current_scene)
+	check(Slots._can_restore(data) and data.actor.wear[Site].durability==35,"save without anchor")
+	if not Slots.load_run(self,data):
+		check(false,"load unlinked hook")
+		return
+	await scene_changed
+	await physics_frame
+	p=current_scene.player
+	b=p.body
+	check(p.zipper_hook and b.binding_at(Site).kind==Hook and b.binding_at(Site).durability==35,"restored hook")
+	if p.zipper_hook: p.zipper_hook.pull(p.zipper_hook.inward,2.)
+	check(not b.is_worn(Site) and not p.zipper_hook,"wall release")
+
 func run() -> void:
+	check_anchors()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 156
 	for level in [2,3,4]:
@@ -171,6 +279,7 @@ func run() -> void:
 		p.pleasure.value=0.
 		p.strength=7
 		check(p.escape.bead_margin()==0 and p.escape.can_start(Site,B.Method.STRUGGLE),"small strength gate")
+	await check_hook_scene()
 	unload_current_scene()
 	await create_timer(.3).timeout
 	print("BEADS ",checks," checks ",errors," errors")

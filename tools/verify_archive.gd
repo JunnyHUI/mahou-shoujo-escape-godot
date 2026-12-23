@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tools/touch_input.gd"
 
 const Menu := preload("res://factory/archive_menu.gd")
 const Build := preload("res://player/talent_build.gd")
@@ -41,10 +41,9 @@ func rates() -> void:
 	var seen := {}
 	var nonfeatured := 0
 	var cards := [0,0]
-	var purple := [[0,0,0],[0,0,0]]
+	var purple := [0,0,0]
 	for i in 300000:
 		var due: bool = a.choice_due
-		var tape: bool = a.tape_due
 		var r := Pool.roll(a,rng)
 		seen[r.id] = true
 		if r.stars==5 and r.id!=Pool.CHOICE:
@@ -54,25 +53,38 @@ func rates() -> void:
 		elif r.id in Pool.CARDS: violations += 1
 		if r.stars == 4:
 			var kind := 0 if r.id == Pool.COMMON_CHOICE else (1 if r.id in Menu.Skills.UNCOMMON else 2)
-			purple[int(tape)][kind] += 1
-			if a.tape_due != (kind == 2) or (kind == 2 and r.id not in Pool.UNCOMMON): violations += 1
-		elif r.id == Pool.COMMON_CHOICE or a.tape_due != tape: violations += 1
+			purple[kind] += 1
+			if kind == 2 and r.id not in Pool.UNCOMMON: violations += 1
+		elif r.id == Pool.COMMON_CHOICE or r.id in Menu.Skills.UNCOMMON: violations += 1
 		counts[r.stars-3] += 1
 		since = since+1 if r.stars==3 else 0
 		longest = maxi(longest,a.five)
-		if since>=10 or (due and r.stars==5 and r.id!=Pool.CHOICE) or (tape and r.stars==4 and r.id not in Menu.Skills.UNCOMMON and r.id!=Pool.COMMON_CHOICE): violations+=1
+		if since>=10 or (due and r.stars==5 and r.id!=Pool.CHOICE) or a.tape_due: violations+=1
 	check(longest<90 and not violations,"hard pity and guarantee transitions")
 	check(seen.has_all(Pool.COMMON+Pool.UNCOMMON+Menu.Skills.UNCOMMON+Menu.Skills.RARE+Pool.CARDS+[Pool.CHOICE,Pool.COMMON_CHOICE]),"all prizes reachable")
-	for i in 2:
-		var total: float = purple[i][0]+purple[i][1]+purple[i][2]
-		for j in 2:
-			check(absf(purple[i][j]/total - (0.5 if i else 0.25)) < 0.02,"four-star tape split %d/%d" % [i,j])
-	check(purple[1][2] == 0,"no supply on a tape guarantee")
-	print("Four-star common choice, uncommon tape, supply (normal/guaranteed): ",purple)
+	for kind in 3:
+		check(absf(float(purple[kind])/counts[1] - [0.1,0.1,0.8][kind]) < 0.01,"four-star prize share %d" % kind)
+	print("Four-star common choice, uncommon tape, supply: ",purple)
 	check(counts[1] in range(36500,41600) and counts[2] in range(4500,5100),"aggregate rates")
 	for n in cards:
 		check(absf(float(n)/nonfeatured-.25)<.035,"each room card takes a quarter of nonfeatured gold")
 	print("300k pulls: ",counts," max gap ",longest+1," cards ",cards," out of ",nonfeatured)
+	var guaranteed := [0,0]
+	violations = 0
+	for i in 10000:
+		a.four = 9
+		a.five = 0
+		a.tape_due = true
+		var prize := Pool.roll(a,rng)
+		if prize.stars == 5:
+			if not a.tape_due: violations += 1
+			continue
+		if prize.stars != 4 or a.tape_due: violations += 1
+		if prize.id == Pool.COMMON_CHOICE: guaranteed[0] += 1
+		elif prize.id in Menu.Skills.UNCOMMON: guaranteed[1] += 1
+		else: violations += 1
+	check(violations == 0,"legacy guarantee survives gold and pays out once on purple")
+	check(guaranteed[0] > 0 and absf(float(guaranteed[0]) / (guaranteed[0]+guaranteed[1]) - 0.5) < 0.02,"legacy tape split")
 
 func economy() -> void:
 	var cfg := ConfigFile.new()
@@ -83,6 +95,10 @@ func economy() -> void:
 	p.run_id = "edge"
 	var bag := Progress.Inventory.new()
 	var knife := Loot.tool(4)
+	check(knife.maximum_uses==6 and Loot.Knife.maximum_uses==6,"six uses per knife")
+	check(Loot.stocked("knife/6").remaining_uses==1 and Loot.stocked("knife/9").remaining_uses==1 and Loot.stocked("knife/10")==null,"legacy knife wear")
+	check(Loot.tool(6).maximum_uses==6 and Loot.tool(6).effect_fraction==0.15,"six uses per leather shears")
+	check(Loot.stocked("shears/6").remaining_uses==1 and Loot.stocked("shears/7").remaining_uses==1 and Loot.stocked("shears/8")==null,"legacy shears wear")
 	knife.uses_spent = 4
 	bag.pockets.assign([knife,Loot.Capsule.duplicate()])
 	bag.thighs[0] = Loot.master_key()
@@ -111,7 +127,7 @@ func economy() -> void:
 	check(copy.choose(&"toes",false) and copy.choose(&"home",false)==false and copy.choose(&"eye",false) and copy.choose(&"current",false),"per-quality exchange")
 	check(copy.archive.shards==[0,0,0] and copy.skill_level(&"toes")==1,"consume exactly two")
 	check(p.draw_prizes(1).is_empty() and p.archive.coins==13,"stale writers cannot charge")
-	check(not copy.withdraw(["knife/4","knife/4"]) and not copy.withdraw(["unknown/0"]),"reject excess")
+	check(not copy.withdraw(["knife/4","knife/4"],5) and not copy.withdraw(["unknown/0"],5),"reject excess")
 	check(copy.draw_prizes(2).is_empty(),"no invalid count")
 	var old := copy.archive.duplicate(true)
 	old.version += 1
@@ -141,6 +157,16 @@ func economy() -> void:
 	menu.stage._process(4.5)
 	check(menu.view==Menu.View.RESULT and not menu.stage.sky_plane.visible,"normal finish restores result view")
 	check(copy.archive.coins==2 and copy.archive.draws==11 and copy.draw_prizes(10).is_empty(),"single and insufficient funds")
+	menu._open(Menu.View.HISTORY)
+	check(menu.log_indices.size()==11 and menu.log_rows.get_child_count()==10 and menu.log_prev.disabled,"history newest page")
+	press(menu.log_next)
+	check(menu.log_page==1 and menu.log_rows.get_child_count()==1 and menu.log_next.disabled,"history final partial page")
+	press(menu.filters[3])
+	check(menu.log_page==0 and 0 in menu.log_indices and menu.log_next.disabled,"five star filter resets page and retains original index")
+	for index in menu.log_indices:
+		check(copy.archive.history[index].stars==5,"history filter excludes other grades")
+	menu._back()
+	check(menu.view==Menu.View.BANNER and copy.archive.draws==11,"history back does not spend")
 	projector(menu)
 	menu.free()
 	var prev := Progress.storage_path
@@ -215,6 +241,59 @@ func press(b: Button) -> void:
 		event.pressed = down
 		root.push_input(event,true)
 
+func hat_reward() -> void:
+	var config := ConfigFile.new()
+	var old := Pool.initial()
+	old.erase("santa_hat")
+	old.draws = 199
+	old.coins = 11
+	config.set_value("escape","credit",0)
+	config.set_value("escape","archive",old)
+	config.save(Progress.storage_path)
+	var menu := Menu.new()
+	menu.view = Menu.View.BANNER
+	root.add_child(menu)
+	await process_frame
+	var p := menu.profile
+	var button := menu.sheet.get_node("SantaHat/Toggle") as Button
+	check(p.readable and not p.wears_santa_hat and button.disabled and not p.toggle_santa_hat(), "legacy 199 draws: hat locked")
+	var invalid := p.archive.duplicate(true)
+	invalid.santa_hat = Pool.Hat.ON
+	check(not Pool.valid(invalid), "reject early hat unlock")
+	menu._pull(1)
+	menu.stage.end()
+	await process_frame
+	var stale := Progress.new()
+	var before := p.archive.duplicate(true)
+	button = menu.sheet.get_node("SantaHat/Toggle")
+	check(p.archive.draws == 200 and not button.disabled and not p.wears_santa_hat, "single reaches claim on result page")
+	press(button)
+	check(p.wears_santa_hat and Progress.new().wears_santa_hat and not stale.toggle_santa_hat(), "claim equips, persists and rejects stale toggle")
+	before.revision += 1
+	before.santa_hat = Pool.Hat.ON
+	check(p.archive == before, "hat leaves wallet, history and pity intact")
+	menu._back()
+	await process_frame
+	press(menu.sheet.get_node("SantaHat/Toggle"))
+	check(Progress.new().archive.santa_hat == Pool.Hat.OFF, "unequip persists after leaving results")
+	menu._pull(10)
+	menu.stage.end()
+	await process_frame
+	check(p.archive.draws == 210 and p.archive.santa_hat == Pool.Hat.OFF, "more draws preserve choice")
+	press(menu.sheet.get_node("SantaHat/Toggle"))
+	check(Progress.new().wears_santa_hat and p.archive.coins == 0, "free re-equip on result page")
+	menu.free()
+	old.draws = 195
+	config.set_value("escape","archive",old)
+	config.save(Progress.storage_path)
+	var crossing := Progress.new()
+	check(crossing.draw_prizes(10).size() == 10 and crossing.archive.draws == 205 and crossing.toggle_santa_hat(), "ten pulls cross milestone")
+	old.draws = 250
+	config.set_value("escape","archive",old)
+	config.save(Progress.storage_path)
+	var veteran := Progress.new()
+	check(veteran.readable and veteran.archive.santa_hat == Pool.Hat.UNCLAIMED and veteran.toggle_santa_hat(), "past draws qualify without another pull")
+
 func common_choice() -> void:
 	var cfg := ConfigFile.new()
 	var old := Pool.initial()
@@ -227,6 +306,11 @@ func common_choice() -> void:
 	cfg.save(Progress.storage_path)
 	var p := Progress.new()
 	check(p.readable and p.archive.common_vouchers == 0 and p.archive.vouchers == 1 and p.archive.tape_due and p.archive.four == 9,"legacy voucher and pity migration")
+	var odds := Menu.new()
+	odds.view = Menu.View.ODDS
+	root.add_child(odds)
+	var shows_guarantee := func(node): return node is Label and node.text.contains("下次四星保底")
+	check(odds.sheet.get_children().any(shows_guarantee),"show pending legacy guarantee")
 	check(not p.choose(&"power",true),"rare voucher cannot pay for common tape")
 	var data := p.archive.duplicate(true)
 	var rng := RandomNumberGenerator.new()
@@ -239,6 +323,10 @@ func common_choice() -> void:
 	check(prize.id == Pool.COMMON_CHOICE and prize.stars == 4 and not data.tape_due,"guaranteed common choice resets pity")
 	Pool.grant(data,p.tapes,prize)
 	check(p._commit(data,p.tapes) and Progress.new().archive == data and data.common_vouchers == 1 and data.stock.is_empty(),"common choice saved separately")
+	odds.profile = Progress.new()
+	odds._open(Menu.View.ODDS)
+	check(not odds.sheet.get_children().any(shows_guarantee),"clear paid guarantee from odds")
+	odds.free()
 	var bad := data.duplicate(true)
 	bad.common_vouchers = -1
 	check(not Pool.valid(bad),"reject negative common tickets")
@@ -263,18 +351,106 @@ func common_choice() -> void:
 		if button.accessibility_name == Menu.Skills.NAMES[&"power"]: press(button)
 	await process_frame
 	check(available == Menu.Skills.COMMON.size() and menu.selected == &"power","common selection grid")
+	var plumber: Button = menu.tape_cards[&"plumber"]
+	check(plumber.get_rect().end.y < 648 and not plumber.get_rect().intersects(menu.tape_cards[&"power"].get_rect()),"common grid clears redemption panel")
+	press(plumber)
+	check(menu.selected == &"plumber" and not menu.tape_confirm.disabled, "plumber common voucher preview")
+	var same_sheet := menu.sheet
+	press(menu.tape_cards[&"swift"])
+	check(menu.sheet==same_sheet and menu.selected==&"swift" and not menu.tape_confirm.disabled and menu.profile.archive.common_vouchers==1,"preview preserves grid and voucher")
+	press(menu.tape_cards[&"power"])
+	check(menu.tape_effect.text.contains(Menu.Skills.description(&"power",1)),"preview uses next rank effect")
 	for button in menu.sheet.get_children():
 		if button is Button and button.text == "确认兑换":
 			press(button)
 			break
+	check(not menu.selected and menu.tape_confirm.disabled,"redeem clears confirmation")
+	press(menu.tape_cards[&"power"])
+	check(menu.tape_confirm.disabled and menu.tape_title.text.contains("3 盘"),"insufficient ticket previews progress only")
 	var saved := Progress.new()
 	check(saved.skill_level(&"power")==1 and saved.archive.vouchers==1 and saved.archive.common_vouchers==0 and not saved.choose(&"swift",true),"single common redemption leaves rare ticket")
 	menu.free()
 
+func packing_controls() -> void:
+	var menu := Menu.new()
+	menu.capacity = 2
+	menu.view = Menu.View.PACK
+	var card := Pool.stock_key(Pool.CARDS[0])
+	var stock := {"knife/4":1,"knife/0":2,"master_key/0":1,"capsule/0":2}
+	for tool in Pool.TOOLS: stock[Pool.stock_key(tool)] = 1
+	stock[card] = 2
+	menu.profile.archive.stock = stock.duplicate()
+	root.add_child(menu)
+	for i in 4: await process_frame
+	var grid := menu.stock_grid
+	var scroll := grid.get_parent() as ScrollContainer
+	var at := (grid.get_child(4) as Control).get_global_rect().get_center()
+	finger(0,at,true)
+	drag(0,at-Vector2(0,60))
+	await process_frame
+	finger(0,at-Vector2(0,60),false)
+	await process_frame
+	check(scroll.scroll_vertical==60 and menu.selection.is_empty(),"pack: drag on an item scrolls without adding it")
+	finger(0,at,true)
+	drag(0,at+Vector2(0,90))
+	drag(0,at+Vector2(0,65))
+	finger(0,at+Vector2(0,65),false)
+	await process_frame
+	check(scroll.scroll_vertical==25 and menu.selection.is_empty(),"pack: reverse at edge without a dead zone")
+	finger(0,at,true)
+	finger(0,at,false,true)
+	check(menu.selection.is_empty(),"pack: cancelled touch leaves selection alone")
+	finger(0,at,true)
+	drag(0,at-Vector2(0,35))
+	drag(0,at)
+	finger(0,at,false)
+	check(menu.selection.is_empty(),"pack: returning to pressed item after drag does not add it")
+	check(menu.cards["knife/0"].button.get_index()<menu.cards["knife/4"].button.get_index(),"pack: highest durability first")
+	press(menu.filters[1])
+	await process_frame
+	check(not menu.cards[card].button.visible and menu.cards["knife/4"].button.visible,"pack: filter tools")
+	tap(menu.cards["knife/4"].button)
+	check(menu.selection==["knife/4"] and menu.cards["knife/4"].button.disabled,"pack: select worn knife")
+	press(menu.filters[3])
+	for i in 3: await process_frame
+	press(menu.cards[card].button)
+	check(menu.selection==["knife/4",card] and menu.cards[card].button.disabled,"pack: one card per room")
+	press(menu.filters[2])
+	for i in 3: await process_frame
+	press(menu.cards["master_key/0"].button)
+	check(menu.proposed=="master_key/0" and menu.launch.disabled and menu.selection[0]=="knife/4","pack: preview does not spend")
+	menu._send()
+	check(not menu.sending,"pack: cannot launch during swap")
+	menu._back()
+	check(not menu.proposed and not menu.launch.disabled and menu.selection.size()==2,"pack: back cancels swap first")
+	press(menu.cards["master_key/0"].button)
+	press(menu.pockets[0].button)
+	check(menu.selection==["master_key/0",card] and not menu.cards["knife/4"].button.disabled,"pack: replace in place and return old stock")
+	press(menu.undo)
+	check(menu.selection==["knife/4",card],"pack: undo restores wear")
+	press(menu.clear)
+	check(menu.selection.is_empty() and menu.clear.disabled,"pack: clear all")
+	press(menu.undo)
+	check(menu.selection==["knife/4",card] and menu.stock_grid==grid and menu.stock_page==2,"pack: undo clear keeps filter and controls")
+	press(menu.pockets[0].button)
+	check(menu.selection==[card] and menu.profile.archive.stock==stock,"pack: remove compacts slots without profile writes")
+	menu.free()
+
 func expedition() -> void:
 	var build := Build.new()
-	build.points.z = 4
-	check(not Menu.prepare(null,build,Callable(),Callable()),"no backpack below five")
+	var host := Control.new()
+	root.add_child(host)
+	for rank in [0,4,5,9,10]:
+		build.points.z = rank
+		var limit := 1 if rank < 5 else (2 if rank < 10 else 3)
+		check(Menu.prepare(host,build,func(): pass,func(_keys): pass),"pack before launch at %d" % rank)
+		var window := host.get_child(-1) as Menu
+		check(window.capacity == limit,"packing capacity at %d" % rank)
+		window._toggle_item("knife/4",-1)
+		window._toggle_item("capsule/0",-1)
+		check(window.selection.size() == mini(2,limit),"packing limit at %d" % rank)
+		window.free()
+	host.free()
 	build.points.z = 5
 	build.sensitivity[&"sole"] = 2
 	check(build.save(),"loadout")
@@ -282,12 +458,16 @@ func expedition() -> void:
 	await scene_changed
 	await create_timer(.5).timeout
 	var title := current_scene
+	press(title.get_node("Menu/More"))
+	await process_frame
 	press(title.get_node("Menu/Warehouse"))
 	await process_frame
 	var depot = title.get_child(-1)
 	check(depot is Menu and depot.view==Menu.View.DEPOT,"title warehouse")
 	if not depot is Menu: return
 	depot._back()
+	await process_frame
+	press(title.get_node("Menu/Return"))
 	await process_frame
 	press(title.get_node("Menu/StarPool"))
 	await process_frame
@@ -301,6 +481,12 @@ func expedition() -> void:
 	var talent = title.get_child(-1)
 	talent._save()
 	await process_frame
+	const TermsMenu := preload("res://factory/terms_menu.gd")
+	var terms = title.get_child(-1)
+	check(terms is TermsMenu,"departure terms")
+	if not terms is TermsMenu: return
+	terms.accept()
+	await process_frame
 	var menu = title.get_child(-1)
 	check(menu is Menu and menu.view==Menu.View.PACK,"departure screen")
 	if not menu is Menu: return
@@ -310,9 +496,9 @@ func expedition() -> void:
 	menu._back()
 	await process_frame
 	check(Progress.new().archive.stock.has("knife/4") and not has_meta(Pool.PENDING),"cancel leaves stock untouched")
-	press(title.start_button)
-	await process_frame
-	title.get_child(-1)._save()
+	terms = title.get_child(-1)
+	check(terms is TermsMenu,"return to departure terms")
+	terms.accept()
 	await process_frame
 	menu = title.get_child(-1)
 	menu._toggle_item("knife/4",-1)
@@ -322,7 +508,7 @@ func expedition() -> void:
 	await physics_frame
 	var stage = current_scene
 	var items = stage.player.inventory.pockets
-	check(items[0]!=null and items[1]!=null and items[0].remaining_uses==6 and items[1].supply_id==&"capsule","real backpack")
+	check(items[0]!=null and items[1]!=null and items[0].remaining_uses==2 and items[1].supply_id==&"capsule","real backpack")
 	check(not has_meta(Pool.PENDING) and not Progress.new().archive.stock.has("knife/4"),"remove once at launch")
 	var snapshot := State.capture(stage)
 	var broken := snapshot.duplicate(true)
@@ -336,9 +522,9 @@ func expedition() -> void:
 	await physics_frame
 	stage = current_scene
 	items = stage.player.inventory.pockets
-	check(items[0].supply_id==&"knife" and items[0].remaining_uses==6 and items[1].supply_id==&"capsule","saved tool identity")
+	check(items[0].supply_id==&"knife" and items[0].remaining_uses==2 and items[1].supply_id==&"capsule","saved tool identity")
 	stage.reset_after_custody()
-	check(items[0].remaining_uses==6 and stage.player.inventory.pockets[0]==items[0],"protected during custody")
+	check(items[0].remaining_uses==2 and stage.player.inventory.pockets[0]==items[0],"protected during custody")
 	var cargo := Progress.Cargo.new(stage.player.inventory,stage.exit_gate.access_code)
 	stage.report.present(stage.player.build.progress,cargo,20,0,false)
 	check(stage.report.saved and Progress.new().archive.stock.get("knife/4")==1,"unused items return to storage")
@@ -348,7 +534,7 @@ func expedition() -> void:
 	stage.report.get_child(-1)._send()
 	await scene_changed
 	await physics_frame
-	check(current_scene.player.inventory.pockets[0].remaining_uses==6 and not Progress.new().archive.stock.has("knife/4"),"equipment on restart")
+	check(current_scene.player.inventory.pockets[0].remaining_uses==2 and not Progress.new().archive.stock.has("knife/4"),"equipment on restart")
 	unload_current_scene()
 	await process_frame
 
@@ -393,8 +579,9 @@ func keycards() -> void:
 	var invalid := data.duplicate(true)
 	invalid.stock[Pool.stock_key(Pool.CARDS[0],1)]=1
 	check(not Pool.valid(invalid),"room cards cannot have wear")
-	check(not p.withdraw([keys[0],keys[0]]) and Progress.new().archive==data,"cannot pay for duplicate access")
+	check(not p.withdraw([keys[0],keys[0]],5) and Progress.new().archive==data,"cannot pay for duplicate access")
 	var menu := Menu.new()
+	menu.capacity = Progress.Inventory.pocket_capacity(5)
 	menu.view = Menu.View.PACK
 	root.add_child(menu)
 	for key in keys:
@@ -433,10 +620,51 @@ func keycards() -> void:
 	unload_current_scene()
 	await process_frame
 
+func check_capacity(rank: int) -> void:
+	var b := Build.new()
+	b.points = Vector3i(0,0,rank)
+	b.sensitivity.clear()
+	b.adjust_sensitivity(&"sole",b.sensitivity_remaining())
+	check(b.save(),"capacity build %d" % rank)
+	var seeded := b.progress.archive.duplicate(true)
+	seeded.stock["capsule/0"] = 4
+	check(b.progress._commit(seeded,b.progress.tapes),"capacity stock")
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	var before := State.capture(current_scene)
+	var count := 3 if rank == 10 else 1
+	check(before.items.pockets.size() == count and Slots._can_restore(before),"empty bag save %d" % rank)
+	before.items.pockets = [0,0]
+	check(Slots.load_run(self,bytes_to_var(var_to_bytes(before))), "old two-slot save %d" % rank)
+	await scene_changed
+	await physics_frame
+	var bag = current_scene.player.inventory
+	check(bag.pockets.size() == count, "resize old save %d" % rank)
+	var keys := []
+	keys.resize(count+1)
+	keys.fill("capsule/0")
+	check(not current_scene._load_supplies(keys) and Progress.new().archive.stock["capsule/0"] == 4, "no overdraw %d" % rank)
+	keys.pop_back()
+	check(current_scene._load_supplies(keys) and Progress.new().archive.stock["capsule/0"] == 4-count,"exact capacity %d" % rank)
+	var save := State.capture(current_scene)
+	check(Slots.load_run(self,bytes_to_var(var_to_bytes(save))), "full save %d" % rank)
+	await scene_changed
+	await physics_frame
+	bag = current_scene.player.inventory
+	check(bag.pockets.size() == count and bag.pockets.all(func(item):return item and item.supply_id == &"capsule"),"restored full bag %d" % rank)
+	current_scene.reset_after_custody()
+	check(not bag.pockets.has(null), "custody preserved full bag %d" % rank)
+	unload_current_scene()
+	await process_frame
+
 func run() -> void:
 	var base := "user://archive_test_%d" % Time.get_ticks_usec()
 	Build.storage_path = base+"_build.cfg"
 	rates()
+	Progress.storage_path = base+"_hat.cfg"
+	await hat_reward()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.storage_path))
 	Progress.storage_path = base+"_common.cfg"
 	await common_choice()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.storage_path))
@@ -445,10 +673,12 @@ func run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.storage_path))
 	Progress.storage_path = base+".cfg"
 	economy()
+	await packing_controls()
 	await expedition()
 	var archive := Progress.storage_path
 	Progress.storage_path = base+"_cards.cfg"
 	await keycards()
+	for rank in [0,10]: await check_capacity(rank)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(archive))
 	for file in [Progress.storage_path,Build.storage_path]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))

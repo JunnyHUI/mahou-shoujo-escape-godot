@@ -6,9 +6,11 @@ const Sight := preload("res://factory/sight.gd")
 const SPEED := 180.0
 const TURN_RATE := 8.0
 const MAX_TRAVEL := 288.0
-const IMPACT_SECONDS := 0.12
+const IMPACT_SECONDS := 0.18
 
+var gun_rank := 0
 var wave := false
+var interceptions := 0
 var windup := 0.0
 var direction := Vector2.UP
 var target: Patrol
@@ -21,20 +23,26 @@ var _normal := Vector2.ZERO
 var _trail := PackedVector2Array()
 var _source: CharacterBody2D
 var _sight: Sight
-var _ray := PhysicsRayQueryParameters2D.new()
+var _ray: PhysicsRayQueryParameters2D
+
+static func make_ray(source: CharacterBody2D) -> PhysicsRayQueryParameters2D:
+	var ray := PhysicsRayQueryParameters2D.new()
+	ray.collision_mask = 1 | Patrol.AIRBORNE_LAYER
+	ray.exclude = [source.get_rid()]
+	ray.hit_from_inside = true
+	return ray
 
 func _setup(source: CharacterBody2D, sight: Sight) -> void:
 	_source = source
 	_sight = sight
-	_ray.collision_mask = 1 | Patrol.AIRBORNE_LAYER
-	_ray.exclude = [source.get_rid()]
-	_ray.hit_from_inside = true
+	_ray = make_ray(source)
 	z_index = 3
 	process_physics_priority = 4
 
 func launch_wave(source: CharacterBody2D, sight: Sight, strong: bool) -> void:
 	_setup(source,sight)
 	wave = true
+	add_to_group(&"wave_shots")
 	charge = 1.0 if strong else 0.0
 	windup = Moves.WAVE_WINDUP
 	_remaining = Moves.WAVE_REACH
@@ -43,30 +51,85 @@ func launch_wave(source: CharacterBody2D, sight: Sight, strong: bool) -> void:
 
 func launch(source: CharacterBody2D, sight: Sight, tip: Vector2) -> void:
 	_setup(source, sight)
+	if gun_rank: _remaining = Moves.Firearm.RANGE[gun_rank] - source.marker.global_position.distance_to(tip)
 	# The arrow may extend through a thin door while the body is flush against it.
 	global_position = source.marker.global_position
 	_travel_to(tip)
 	_update_visibility()
 
 func resume_flight(source: CharacterBody2D, sight: Sight) -> void:
+	if wave: add_to_group(&"wave_shots")
 	# The muzzle segment was already tested before saving.
 	_setup(source, sight)
 	_update_visibility()
 
-func _travel_to(end: Vector2) -> void:
+# Turrets advance before bolts. Sweep relative motion up to the first obstruction.
+func intercept_fraction(start: Vector2, end: Vector2, delta: float) -> float:
+	if not wave or is_queued_for_deletion() or _impact_left > 0 or windup > 0: return INF
+	var motion := direction * minf(SPEED * delta, _remaining)
+	var radius := 10.0 + 2.4 * charge
+	var offset := start - global_position
+	var t := 0.0 if offset.length_squared() <= radius * radius else Geometry2D.segment_intersects_circle(offset, end - global_position - motion, Vector2.ZERO, radius)
+	if t < 0.0: return INF
 	_ray.from = global_position
-	_ray.to = end
-	var hit := get_world_2d().direct_space_state.intersect_ray(_ray)
-	if hit.is_empty():
-		global_position = end
+	_ray.to = global_position + motion * t
+	var space := get_world_2d().direct_space_state
+	if t > 0.0 and not space.intersect_ray(_ray).is_empty(): return INF
+	_ray.from = _ray.to
+	_ray.to = start.lerp(end,t)
+	if not space.intersect_ray(_ray).is_empty(): return INF
+	return t
+
+func intercept_round(point: Vector2) -> void:
+	interceptions += 1
+	if charge > 0.0 and interceptions == 1:
+		damage = maxi(1, roundi(damage * 0.5))
 		return
-	global_position = hit.position
-	_hit_patrol = hit.collider is Patrol or (wave and hit.collider.is_in_group(&"melee_targets"))
-	_normal = hit.normal if hit.normal != Vector2.ZERO else -direction
-	if _hit_patrol:
-		hit.collider.take_hit(damage, false)
-		if wave and charge > 0.0 and hit.collider is Patrol:
-			hit.collider.push_back(direction * Moves.PUSH_DISTANCE)
+	global_position = point
+	_impact_left = IMPACT_SECONDS
+	_update_visibility()
+
+# The preview only queries the segment. A flying bolt alone applies the hit.
+static func trace(stage: Node2D, ray: PhysicsRayQueryParameters2D, start: Vector2, end: Vector2, is_wave := false) -> Dictionary:
+	ray.from = start
+	ray.to = end
+	var hit := stage.get_world_2d().direct_space_state.intersect_ray(ray)
+	if is_wave or (not stage.lines and stage.capture_arms.is_empty()): return hit
+	var stop: Vector2 = hit.get("position",end)
+	var closest := 2.0
+	var target_arm
+	for arm in stage.capture_arms:
+		if not arm.bolt_target(): continue
+		var pivot: Vector2 = arm.global_position + arm.pivot_offset()
+		var fraction := 0.0 if start.distance_squared_to(pivot) <= arm.HIT_RADIUS*arm.HIT_RADIUS else Geometry2D.segment_intersects_circle(start,stop,pivot,arm.HIT_RADIUS)
+		if fraction >= 0 and fraction < closest:
+			closest = fraction
+			target_arm = arm
+	var sensor: Array = stage.lines.bolt_hit(start,stop,closest) if stage.lines else []
+	if not sensor.is_empty():
+		return {"position":start.lerp(stop,sensor[1]), "sensor":sensor[0]}
+	if target_arm:
+		return {"position":start.lerp(stop,closest), "arm":target_arm}
+	return hit
+
+func _travel_to(end: Vector2) -> void:
+	var hit := trace(get_parent(),_ray,global_position,end,wave)
+	global_position = hit.get("position",end)
+	if hit.is_empty(): return
+	_normal = hit.get("normal", -direction)
+	if _normal == Vector2.ZERO: _normal = -direction
+	if hit.has("arm"):
+		_hit_patrol = true
+		hit.arm.take_hit(damage)
+	elif hit.has("sensor"):
+		_hit_patrol = true
+		get_parent().lines.destroy(hit.sensor,global_position)
+	else:
+		_hit_patrol = hit.collider is Patrol or ((wave or gun_rank) and hit.collider.is_in_group(&"melee_targets"))
+		if _hit_patrol:
+			hit.collider.take_hit(damage, false)
+			if wave and charge > 0.0 and hit.collider is Patrol:
+				hit.collider.push_back(direction * Moves.PUSH_DISTANCE)
 	target = null
 	_impact_left = IMPACT_SECONDS
 
@@ -80,7 +143,6 @@ func _physics_process(delta: float) -> void:
 			_travel_to(global_position + direction * 12.0)
 			_remaining -= 12.0
 		_update_visibility()
-		queue_redraw()
 		return
 	if _impact_left > 0.0:
 		_impact_left = maxf(0.0, _impact_left - delta)
@@ -94,7 +156,8 @@ func _physics_process(delta: float) -> void:
 			if not offset.is_zero_approx():
 				var rate := maxf(TURN_RATE, 2.2 * SPEED / maxf(offset.length(), 1.0))
 				direction = Vector2.from_angle(rotate_toward(direction.angle(), offset.angle(), rate * delta))
-		var step := minf(SPEED * delta, _remaining)
+		var speed: float = Moves.Firearm.SPEED[gun_rank] if gun_rank else SPEED
+		var step := minf(speed * delta, _remaining)
 		_trail.append(global_position)
 		if _trail.size() > 6:
 			_trail.remove_at(0)
@@ -103,16 +166,17 @@ func _physics_process(delta: float) -> void:
 		if _remaining <= 0.0 and _impact_left == 0.0:
 			queue_free()
 	_update_visibility()
-	queue_redraw()
 
 func _update_visibility() -> void:
 	visible = _sight.can_see(global_position, false, true)
+	if visible: queue_redraw()
 
 func _draw_wave() -> void:
 	draw_set_transform(Vector2.ZERO,direction.angle())
 	var size := 6.0 + 2.4 * charge
 	var t := 1.0 - _impact_left / IMPACT_SECONDS
 	if _impact_left > 0.0:
+		draw_circle(Vector2.ZERO,size*(1.0+t),Color("#44dfff",0.32*(1.0-t)))
 		draw_arc(Vector2.ZERO,size*(1.0+t),0,TAU,24,Color(0.4,0.85,1.0,1.0-t),1.3,true)
 		for i in 12:
 			var ray := Vector2.from_angle(i*TAU/12)*size
@@ -124,6 +188,16 @@ func _draw_wave() -> void:
 		size *= 0.22 + 0.65 * progress
 	else:
 		var phase := _remaining * 0.14
+		# Two counter-rotating wakes frame the core without obscuring the target.
+		for side in [-1,1]:
+			var wake := PackedVector2Array()
+			for i in 13:
+				var u := i / 12.0
+				wake.append(Vector2(0.5-3.5*u,side*(0.84+0.34*sin(phase+u*PI))*(1.0-u*0.64))*size)
+			draw_polyline(wake,Color("#327cfa69"),2.6,true)
+			draw_polyline(wake,Color("#bcfeff"),0.6,true)
+		if charge > 0:
+			draw_arc(Vector2.ZERO,size*1.5,-1.32,1.32,22,Color("#fff3a6"),0.88,true)
 		var outline := PackedVector2Array()
 		for i in 22:
 			var angle := -PI + TAU*i/22.0
@@ -152,6 +226,13 @@ func _draw_wave() -> void:
 	draw_circle(Vector2(size*0.16,0),size*0.57,Color.WHITE)
 
 func _draw() -> void:
+	if gun_rank and _impact_left <= 0.0:
+		var tint: Color = Moves.Firearm.TINT[gun_rank]
+		var tail := -direction * minf(12.0 + gun_rank * 5.0, Moves.Firearm.RANGE[gun_rank] - _remaining)
+		draw_line(tail,Vector2.ZERO,Color(tint,0.25),3.6,true)
+		draw_line(tail,Vector2.ZERO,tint,1.5,true)
+		draw_line(tail*.35,Vector2.ZERO,Color.WHITE,1.0,true)
+		return
 	if wave:
 		_draw_wave()
 		return
@@ -160,6 +241,7 @@ func _draw() -> void:
 		var t := 1.0 - _impact_left / IMPACT_SECONDS
 		# A wall sheds fragments back into the room. A direct hit blooms in all directions.
 		var ink := Color("#ffdc96") if _hit_patrol else Color("#ceb6ff")
+		draw_circle(Vector2.ZERO,radius*(2.0+t),Color(ink,0.28*(1.0-t)))
 		var arc := PI if _hit_patrol else 1.23
 		var start := _normal.angle() - arc
 		for i in 9:
@@ -170,13 +252,22 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, radius * (1.0 - t), Color("#f6edff"), true, -1, true)
 		return
 	var previous := Vector2.ZERO
+	var last_offset := Vector2.ZERO
 	for i in range(_trail.size() - 1, -1, -1):
 		var point := to_local(_trail[i])
 		var weight := (i + 1.0) / _trail.size()
 		if previous.distance_squared_to(point) > 0.01:
+			var lateral := (point-previous).normalized().orthogonal()
+			var offset := lateral*radius*sin(i*1.2+_remaining*0.09)*(1.0-weight)*2.0
+			for side in [-1,1]:
+				draw_line(previous+last_offset*side,point+offset*side,Color("#dfcdff",weight*0.65),0.48,true)
+			last_offset = offset
 			draw_line(previous, point, Color(0.73, 0.61, 1.0, weight * 0.75), radius * weight * 1.5, true)
 			draw_line(previous, point, Color(0.92, 0.89, 1.0, weight), radius * weight * 0.52, true)
 		previous = point
+	for side in [-1,1]:
+		var angle: float = direction.angle()+side*PI*0.5
+		draw_arc(Vector2.ZERO, radius*(2.3+charge*0.45), angle-0.65,angle+0.65,9,Color("#ebcaff"),0.5,true)
 	draw_circle(Vector2.ZERO, radius * 1.9, Color("#ad83f352"), true, -1, true)
 	draw_circle(Vector2.ZERO, radius * 1.2, Color("#c49bff"), true, -1, true)
 	draw_circle(Vector2.ZERO, radius * 0.74, Color("#fff8ff"), true, -1, true)

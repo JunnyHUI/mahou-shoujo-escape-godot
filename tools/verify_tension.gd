@@ -76,6 +76,9 @@ func run() -> void:
 	check(is_equal_approx(p.pleasure.value,1.65), "tension includes sensitivity and tightness")
 	p.spend_stamina(7.0)
 	check(is_equal_approx(p.pleasure.value,4.95), "two pulses on one payment")
+	var worn = body.binding_at(&"vagina_outer")
+	var original_fit = worn.durability
+	worn.receive_escape_damage(8.0,State.Binding.Method.STRUGGLE,true)
 	var data = State.capture(current_scene)
 	check(slots._can_restore(data) and slots.load_run(self,data), "tension save")
 	await scene_changed
@@ -83,6 +86,27 @@ func run() -> void:
 	body = p.body
 	var gear: Gear = body.active_gear[body.binding_at(&"vagina_outer")]
 	check(gear.spent == 1.0, "new save preserves remainder")
+	var encounter = current_scene.get_node("PatrolEncounter")
+	worn = body.binding_at(&"vagina_outer")
+	current_scene._seize(false)
+	encounter._remember_loadout()
+	encounter._decoy_count = encounter._last_count
+	encounter._decoy_locks = encounter._last_locks.duplicate()
+	encounter._inspection_result(true)
+	check(worn.durability < original_fit,"decoy ignores loose belt")
+	encounter._inspection_result()
+	check(worn.durability == original_fit and gear.spent == 1.0,"inspection restores original fit after save without resetting cost")
+	check(body.retighten_tension()==0,"no repeated tightening")
+	body.equip_binding(&"nipples",State.Binding.Kind.BELT,false,false,false,false,0.75)
+	var checked = body.binding_at(&"nipples")
+	var baseline = checked.durability
+	checked.receive_escape_damage(40.0,State.Binding.Method.STRUGGLE,true)
+	encounter._inspection_result()
+	check(checked.durability == baseline,"restore partial fit without escalating")
+	body.take_off(&"nipples")
+	worn.receive_escape_damage(8.0,State.Binding.Method.STRUGGLE,true)
+	encounter._inspection_result()
+	check(is_equal_approx(worn.durability,original_fit*1.2),"restore before applying inspection penalty")
 	var timing = data.actor.wear[&"vagina_outer"].timing
 	timing.erase("stamina_interval")
 	timing.spent = 4.0

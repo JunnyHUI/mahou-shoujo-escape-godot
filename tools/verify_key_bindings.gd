@@ -22,6 +22,23 @@ func run() -> void:
 	var manager := root.get_node("KeyboardBindings") as Keys
 	manager.reload_keys()
 	check(Keys.valid(Keys.defaults), "defaults valid")
+	for code in [KEY_HOME, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN, KEY_BACKSPACE, KEY_EQUAL, KEY_MINUS, KEY_0, KEY_KP_ADD, KEY_KP_SUBTRACT, KEY_KP_0]:
+		var reserved := Keys.defaults.duplicate()
+		reserved[&"map"] = code
+		check(not manager.save_layout(reserved), "map rejects navigation key %d" % code)
+	var legacy := {"map":KEY_HOME, "interact":KEY_M, "punch":KEY_X}
+	check(Options.store_option("keyboard", "bindings", legacy), "legacy fixture")
+	manager.reload_keys()
+	check(Keys.valid(Keys.bindings) and Keys.bindings[&"interact"] == KEY_M and Keys.bindings[&"map"] not in Keys.MapCommands, "repair map only when M is taken")
+	check(Keys.bindings[&"punch"] == KEY_X and Keys.bindings[&"interrupt"] != KEY_X,"preserve legacy X")
+	check(manager.save_layout(Keys.defaults), "clear legacy fixture")
+	var font := preload("res://factory/art/fonts/body.otf")
+	for key in [KEY_KP_ADD, KEY_KP_SUBTRACT, KEY_KP_MULTIPLY, KEY_KP_DIVIDE, KEY_KP_PERIOD]:
+		var caption := Keys.key_name(key)
+		check(caption.length() == 4 and caption.begins_with("Num"), "short keypad label")
+		for box in [Vector2i(42,25), Vector2i(56,18), Vector2i(70,19)]:
+			var points := Keys.fit_key(font, caption, box.x, box.y)
+			check(points >= 12 and font.get_string_size(caption,0,-1,points).x <= box.x, "key fits " + caption)
 	var invalid := Keys.defaults.duplicate()
 	invalid[&"interact"] = KEY_W
 	check(not manager.save_layout(invalid) and Keys.bindings == Keys.defaults, "reject conflicting layout")
@@ -38,15 +55,54 @@ func run() -> void:
 	change_scene_to_file("res://factory/title_screen.tscn")
 	await scene_changed
 	await process_frame
+	tap(current_scene.get_node("Menu/More"))
+	await process_frame
 	tap(current_scene.get_node("Menu/Audio"))
 	await process_frame
 	var menu = current_scene.get_node("AudioMenu")
+	await process_frame
+	var before: Rect2 = menu.keys_tab.get_global_rect()
 	tap(menu.keys_tab)
 	await process_frame
 	await process_frame
+	check(before.is_equal_approx(menu.keys_tab.get_global_rect()), "settings: tabs stay in place when switching pages")
 	var kb = menu.keyboard
 	check(kb.is_visible_in_tree() and not menu.audio_page.visible, "keyboard tab")
+	tap(kb.tabs["交互"])
+	await process_frame
+	kb.listen(&"map")
+	press_key(KEY_HOME)
+	check(kb.listening == &"map" and kb.status.text == "该键用于地图操作" and Keys.label(&"map") == "M", "map conflict explained")
+	press_key(KEY_ESCAPE)
+	tap(kb.tabs["移动"])
+	await process_frame
+	press_key(KEY_PAGEUP)
+	check(kb.page=="小游戏","keys: previous group via page up")
+	press_key(KEY_PAGEDOWN)
+	check(kb.page=="移动","keys: next group via page down")
+	tap(kb.lookup)
+	press_key(KEY_R)
+	var hit := root.gui_get_focus_owner()
+	check(kb.lookup.button_pressed and "1 /" in kb.status.text,"keys: shared key lookup")
+	press_key(KEY_R)
+	check(root.gui_get_focus_owner()!=hit and Keys.bindings==Keys.defaults,"keys: lookup cycles without edits")
+	press_key(KEY_ESCAPE)
+	check(not kb.cancel.visible and kb.lookup.has_focus(),"keys: exit lookup without leaving settings")
+	tap(kb.tabs["移动"])
+	await process_frame
+	await process_frame
 	check(kb.reset.disabled, "reset disabled at defaults")
+	var wheel := InputEventMouseButton.new()
+	wheel.pressed = true
+	wheel.position = kb.grid.get_global_rect().get_center()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	root.push_input(wheel,true)
+	check(kb.page == "小游戏","keys: wheel wraps to final group")
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	root.push_input(wheel,true)
+	await process_frame
+	await process_frame
+	check(kb.page == "移动","keys: wheel returns to movement")
 	tap(kb.buttons[&"move_north"])
 	press_key(KEY_UP)
 	check(kb.listening == &"move_north" and not kb.confirm.visible, "arrow reserved")
@@ -57,6 +113,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	check(kb.caps[&"move_north"].text == "W → S", "preview exchange")
+	check(kb.caps[&"move_south"].text == "S → W" and Keys.label(&"move_south") == "S", "preview second binding without committing")
 	check(kb.confirm.visible and Keys.label(&"move_north") == "W", "conflicting key needs confirmation")
 	if DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().is_empty():
 		await create_timer(0.25).timeout
@@ -64,6 +121,29 @@ func run() -> void:
 		root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0].path_join("keys.png"))
 	tap(kb.confirm)
 	check(Keys.label(&"move_north") == "S" and Keys.label(&"move_south") == "W", "swap")
+	await process_frame
+	await process_frame
+	tap(kb.restores[&"move_north"])
+	check(kb.confirm.visible and Keys.label(&"move_north") == "S","keys: individual restore previews collision")
+	press_key(KEY_ESCAPE)
+	tap(kb.buttons[&"move_north"])
+	press_key(KEY_E)
+	check("交互" in kb.status.text and kb.confirm.visible,"keys: cross-page conflict")
+	await process_frame
+	await process_frame
+	tap(kb.confirm)
+	check(Keys.label(&"interact") == "S","keys: cross-page exchange")
+	tap(kb.tabs["战斗"])
+	await process_frame
+	await process_frame
+	tap(kb.undo)
+	check(kb.page == "移动" and Keys.label(&"interact") == "E" and Keys.label(&"move_north") == "S","keys: undo restores both pages")
+	await process_frame
+	await process_frame
+	tap(kb.redo)
+	check(Keys.label(&"interact")=="S" and Keys.label(&"move_north")=="E","keys: redo exchanges both bindings")
+	tap(kb.undo)
+	check(Keys.label(&"interact")=="E" and kb.redo.visible,"keys: redo remains available")
 	check(Keys.fall_code(key_event(KEY_S)) == KEY_W and Keys.fall_label(KEY_W) == "S", "balance uses directions")
 	check(key_event(KEY_UP).is_action("move_north"), "arrow preserved")
 	for action in Keys.defaults:
@@ -75,9 +155,22 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	tap(kb.buttons[&"interact"])
-	press_key(KEY_X)
-	check(key_event(KEY_X).is_action("interact") and not key_event(KEY_E).is_action("interact"), "new interaction replaces old")
-	check("按住 X" in str(Help.topics(false)), "help uses new key")
+	press_key(KEY_Y)
+	check(kb.future.is_empty() and not kb.redo.visible,"keys: new edit clears redo")
+	check(key_event(KEY_Y).is_action("interact") and not key_event(KEY_E).is_action("interact"), "new interaction replaces old")
+	await process_frame
+	await process_frame
+	tap(kb.restores[&"interact"])
+	check(Keys.label(&"interact") == "E" and Keys.label(&"move_north") == "S","keys: single restore leaves movement alone")
+	var undo := key_event(KEY_Z)
+	undo.ctrl_pressed = true
+	root.push_input(undo,true)
+	undo.pressed = false
+	root.push_input(undo,true)
+	check(Keys.label(&"interact") == "Y","keys: undo single restore")
+	await process_frame
+	await process_frame
+	check("按住 Y" in str(Help.topics(false)), "help uses new key")
 	tap(kb.buttons[&"map"])
 	press_key(KEY_N)
 	tap(kb.tabs["法术栏"])
@@ -97,7 +190,7 @@ func run() -> void:
 	check(Keys.bindings == Keys.defaults, "fresh preferences use defaults")
 	Options.settings_path = file
 	manager.reload_keys()
-	check(Keys.label(&"interact") == "X" and Keys.spell_codes[0] == KEY_O, "persisted layout reloaded")
+	check(Keys.label(&"interact") == "Y" and Keys.spell_codes[0] == KEY_O, "persisted layout reloaded")
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
 	await physics_frame

@@ -63,6 +63,11 @@ func automatic_at(point: Vector2) -> bool:
 	var offset := to_local(point)
 	return free_passage or (_automatic_side(int(signf(offset.y))) and _in_sensor(offset))
 
+func break_panel() -> void:
+	_clear_scan()
+	enemy_access = true
+	super()
+
 func advance(delta: float, actor: Actor) -> void:
 	if enemy_access:
 		return

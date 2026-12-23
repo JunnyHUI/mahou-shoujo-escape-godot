@@ -37,18 +37,21 @@ class Grid extends AStarGrid2D:
 		if area.has_area():
 			dirty[area] = true
 
+	func can_stand(point: Vector2) -> bool:
+		query.transform = Transform2D(0.0, point)
+		query.motion = Vector2.ZERO
+		return space.intersect_shape(query, 1).is_empty()
+
 	func clear_between(origin: Vector2, target: Vector2) -> bool:
 		query.transform = Transform2D(0.0, origin)
 		query.motion = target - origin
 		return space.cast_motion(query)[0] >= 1.0
 
 	func _scan(area: Rect2i) -> void:
-		query.motion = Vector2.ZERO
 		for y in range(area.position.y, area.end.y):
 			for x in range(area.position.x, area.end.x):
 				var id := Vector2i(x, y)
-				query.transform = Transform2D(0.0, get_point_position(id))
-				set_point_solid(id, not space.intersect_shape(query, 1).is_empty())
+				set_point_solid(id, not can_stand(get_point_position(id)))
 
 	func _cells(bounds: Rect2) -> Rect2i:
 		var first := Vector2i((bounds.position / STEP).ceil())

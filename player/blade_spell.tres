@@ -6,7 +6,7 @@
 resource_name = "魔力刃"
 script = ExtResource("1")
 conditions = 2
-slot_cost = 2
-mana_cost = 20
+slot_cost = 1
+mana_cost = 30
 cooldown = 10.0
 effect = 8

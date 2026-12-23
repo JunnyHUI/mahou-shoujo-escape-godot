@@ -26,15 +26,18 @@ func _stimulus() -> void:
 		alert.value = [0,20,40,70][i/2%4]
 		alert.stimulus_trap(body,rng)
 		var first := body._worn.duplicate()
-		var total := int(body.nipple_rings) + int(body.is_worn(body.chest_belt_slot())) + int(body.is_worn(&"vagina_outer")) + body.egg_slots().size()
+		var total := int(body.nipple_rings) + int(body.is_worn(body.chest_belt_slot())) + int(body.is_worn(&"vagina_outer")) + body.egg_slots().size() + int(body.is_worn(Binding.BEADS)) + int(body.is_worn(Binding.INSERT)) + int(body.is_worn(Binding.WAND))
 		check(total == [2,2,2,3][i/2%4], "trap: compatible device count by alert without a front tie")
 		for item in first.values(): seen[item.kind] = true
+		var plate := body.binding_at(Binding.CHASTITY)
+		check(plate != null and plate.has_lock, "trap: automatic extra lock")
+		var eggs := body.egg_slots()
 		for j in 3: alert.stimulus_trap(body,rng)
-		check(body.nipple_rings and body.egg_slots().size() == 3, "fill remaining accessory slots")
+		check(body.nipple_rings and body.egg_slots() == eggs and body.binding_at(Binding.CHASTITY) == plate, "repeat traps respect existing cover")
 		for item in first.values():
-			check(item in body._worn.values() or (item.kind == Binding.Kind.TENSION_RING and body.motor != null), "only passive rings can be upgraded")
+			check(item in body._worn.values() or (item.kind == Binding.Kind.TENSION_RING and body.nipple_rings), "only passive rings can be upgraded")
 		body.free()
-	check(seen.size() == 6 and seen.has_all(Binding.CROTCH_KINDS), "both materials, chest wrap, ring variants and egg")
+	check(seen.has_all(Binding.CROTCH_KINDS + [Binding.Kind.CHASTITY_BELT,Binding.Kind.VIBRATION_EGG,Binding.Kind.TENSION_RING,Binding.Kind.VIBRATION_RING,Binding.Kind.BELT]), "both materials, chest wrap, ring variants and egg")
 
 func _step(stage, kind: int) -> void:
 	var traps = stage.traps
@@ -87,10 +90,10 @@ func _plate_effects() -> void:
 	check(body.unlock(&"mouth") and mask.has_lock and not gag.has_lock, "trap: two separate locks")
 	gag.set_fit(0.5)
 	_step(stage, t.Kind.HEAD)
-	check(body.binding_at(&"mouth") == gag and gag.has_lock and gag.durability == 45.0 and body.binding_at(&"eyes") == mask, "trap: relock without refitting")
+	check(body.binding_at(&"mouth") == gag and gag.has_lock and gag.durability == 40.5 and body.binding_at(&"eyes") == mask, "trap: relock without refitting")
 	body.equip_binding(&"mouth", Binding.Kind.BALL_GAG, true)
 	body.equip_egg(&"vagina_inner")
-	for row in [[0,600,60,10],[20,600,60,10],[40,720,75,15],[70,900,90,20]]:
+	for row in [[0,600,60,8],[20,600,60,8],[40,720,75,12],[70,900,90,16]]:
 		e.change_alert(row[0] - e.alert.value)
 		_step(stage, t.Kind.MARK)
 		_step(stage, t.Kind.VIBRATION)

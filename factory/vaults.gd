@@ -29,6 +29,7 @@ static func card(room: String, run_seed: int = -1, returned := {}) -> Item:
 		item.display_name = room + "密码卡"
 		item.icon = preload("res://items/vault_card.svg")
 		item.key_for = key
+		item.inspect_model = preload("res://items/models/gear/vault_monitor.glb") if room == ROOMS[0] else preload("res://items/models/gear/vault_archive.glb")
 		item.maximum_uses = 0
 		item.reusable = true
 	item.inspection_note = room + "电子保险箱"

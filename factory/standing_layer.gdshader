@@ -26,6 +26,9 @@ varying vec2 wand_pos;
 #ifdef RING_LAYER
 uniform float bell_angle = 0.0;
 #endif
+#ifdef COLLAR_LAYER
+uniform float bell_angle = 0.0;
+#endif
 uniform bool rope_rings = false;
 uniform float ring_light = -1.0;
 // Never compile either accessory mask into the body or face layers.
@@ -64,6 +67,14 @@ void vertex() {
 		vec2 d = p - pivot;
 		p = pivot + vec2(d.x*cos(a)-d.y*sin(a),d.x*sin(a)+d.y*cos(a));
 	}
+#endif
+	#ifdef COLLAR_LAYER
+	// Pin the strap and the outside of the feathered patch to the neckline.
+	vec2 d = p - vec2(333.0, 468.0);
+	float weight = smoothstep(0.0, 11.0, d.y) * (1.0 - smoothstep(40.0, 51.0, d.y))
+		* (1.0 - smoothstep(18.0, 36.0, abs(d.x)));
+	float a = bell_angle * 0.52 * weight;
+	p += vec2(d.x*cos(a)-d.y*sin(a), d.x*sin(a)+d.y*cos(a)) - d;
 #endif
 	VERTEX = standing_position(p);
 	if (eye_profile == SECOND_TIER_EYES) {

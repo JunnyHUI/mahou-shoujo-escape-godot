@@ -1,10 +1,17 @@
 extends "res://tools/verify_box_interaction.gd"
 
-func send_key(code: Key) -> void:
+func swipe_on(control: Control, delta: Vector2) -> void:
+	var at := control.get_global_rect().get_center()
+	finger(0,at,true)
+	drag(0,at+delta)
+	finger(0,at+delta,false)
+
+func send_key(code: Key, shift := false) -> void:
 	for down in [true,false]:
 		var event := InputEventKey.new()
 		event.keycode = code
 		event.physical_keycode = code
+		event.shift_pressed = shift
 		event.pressed = down
 		root.push_input(event,true)
 
@@ -12,6 +19,15 @@ func shoulder(button: JoyButton) -> void:
 	for down in [true,false]:
 		var event := InputEventJoypadButton.new()
 		event.button_index = button
+		event.pressed = down
+		root.push_input(event,true)
+
+func right_click(at: Vector2) -> void:
+	for down in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = at
+		event.global_position = at
+		event.button_index = MOUSE_BUTTON_RIGHT
 		event.pressed = down
 		root.push_input(event,true)
 
@@ -26,6 +42,15 @@ func check_contents() -> void:
 	finger(0,at,false,true)
 	await refresh()
 	check(not paused and not detail.visible and box.loot == initial, "cancelled lens tap has no action")
+	var current = panel.selected
+	var row: Vector2 = panel.buttons[second].get_global_rect().get_center()
+	right_click(row)
+	await refresh()
+	check(paused and detail.item == second and not stage._hold_item, "inspection: secondary click previews without taking")
+	wheel_up(detail.exhibit)
+	right_click(row)
+	await refresh()
+	check(not paused and not detail.visible and box.loot == initial and panel.selected == current, "inspection: secondary click during page change restores pickup focus")
 	var edge := Vector2(panel.buttons[second].get_global_rect().end.x-2,at.y)
 	finger(0,edge,true)
 	finger(0,edge,false)
@@ -36,7 +61,7 @@ func check_contents() -> void:
 	var panel_size: Vector2 = detail.panel.size
 	detail.measure.grab_focus()
 	await refresh()
-	check(detail.caption.visible and detail.caption.text.contains(second.rarity_label()) and detail.caption.text.contains("耐久"), "inspection: keyboard focus explains grade and wear")
+	check(detail.caption.visible and detail.caption.text.contains(second.rarity_label()) and detail.value.text == "剩余 %s 次" % second.wear_label(), "inspection: keyboard focus explains grade with visible uses")
 	detail.exhibit.grab_focus()
 	await refresh()
 	check(not detail.caption.visible and detail.panel.size == panel_size, "inspection: leaving facts collapses the caption without moving the panel")
@@ -60,9 +85,33 @@ func check_contents() -> void:
 	tap(detail.pager.get_child(-1))
 	await refresh()
 	check(detail.item == first and detail.exhibit.source == first.inspect_model, "next wraps to first and updates model")
+	swipe_on(detail.section,Vector2(-85,4))
+	await refresh()
+	check(detail.item == second and paused,"swipe text advances")
+	swipe_on(detail.section,Vector2(10,75))
+	check(detail.item == second,"vertical gesture keeps item")
+	swipe_on(detail.section,Vector2(85,0))
+	await refresh()
+	check(detail.item == first,"swipe text returns")
 	var yaw: float = detail.exhibit.yaw
 	send_key(KEY_RIGHT)
 	check(detail.item == first and detail.exhibit.yaw != yaw, "arrow still rotates the preview")
+	for down in [true,false]:
+		var reset := InputEventMouseButton.new()
+		reset.button_index = MOUSE_BUTTON_LEFT
+		reset.position = detail.exhibit.get_global_rect().get_center()
+		reset.global_position = reset.position
+		reset.double_click = down
+		reset.pressed = down
+		root.push_input(reset,true)
+	check(detail.exhibit.yaw==yaw and not detail.exhibit.dragging,"double click resets angle")
+	var original_size: float = detail.exhibit.camera.size
+	tap(detail.exhibit.view_keys[2])
+	await create_timer(.25).timeout
+	check(detail.exhibit.camera.size < original_size and detail.exhibit.view_keys[1].visible, "inspection: zoom updates camera while paused")
+	send_key(KEY_RIGHT)
+	send_key(KEY_0)
+	check(is_equal_approx(detail.exhibit.camera.size,original_size) and detail.exhibit.yaw == yaw and not detail.exhibit.view_keys[1].visible, "inspection: reset restores zoom and angle")
 	send_key(KEY_PAGEUP)
 	check(detail.item == initial[2], "page up wraps to last")
 	send_key(KEY_PAGEDOWN)
@@ -97,6 +146,27 @@ func check_contents() -> void:
 	tap(detail.tiles[1])
 	await refresh()
 	check(detail.item == box.loot[6], "tap uses shifted strip index")
+	send_key(KEY_HOME)
+	check(detail.item==first and detail.tiles.front().button_pressed,"home resets strip")
+	send_key(KEY_END)
+	check(detail.item==box.loot.back() and detail.tiles.back().button_pressed,"end selects last")
+	var before = panel.selected
+	tap(detail.pin_button)
+	await refresh()
+	check(detail.reference.disabled and detail.rail.is_visible_in_tree(),"inspection: pinned source on long list")
+	swipe_on(detail.rail,Vector2(-detail.rail.size.x*.49,0))
+	await refresh()
+	check(detail.item == first and detail.reference.text.contains(box.loot.back().wear_label()), "inspection: scrub to first keeps last condition")
+	check(detail.difference.visible and detail.difference.text == "-2","inspection: matching tools compare remaining uses")
+	send_key(KEY_RIGHT)
+	var turn: float = detail.exhibit.yaw
+	tap(detail.reference)
+	await refresh()
+	check(detail.item == box.loot.back() and detail.reference.text.contains(first.wear_label()) and panel.selected == before, "inspection: swap preserves pickup target")
+	check(detail.difference.text == "+2" and detail.exhibit.yaw == turn,"inspection: swap keeps camera and reverses delta")
+	send_key(KEY_C)
+	check(not detail.difference.visible and not detail.reference.visible,"inspection: keyboard releases reference")
+	send_key(KEY_C)
 	send_key(KEY_ESCAPE)
 	await refresh()
 	check(not paused and panel.scroll.scroll_vertical == offset and panel.selected == first, "escape restores scrolled list")
@@ -148,7 +218,21 @@ func check_ground() -> void:
 	check(survey.show_detail(survey.indices.get(b.item,-1)), "inspectable survey result")
 	hud._inspect_finding()
 	check(paused and detail.item == b.item and not detail.pager.visible, "survey does not expose neighboring items")
-	detail.close()
+	finger(0,Vector2(12,12),true)
+	finger(0,Vector2(12,12),false)
+	await refresh()
+	check(not paused and not detail.visible and survey.selected==survey.indices[b.item],"backdrop returns to finding")
+	var original: int = survey.selected
+	var card = hud.get_node("MagicHUD").panel
+	send_key(KEY_C)
+	var next: int = survey.selected
+	check(next!=original,"cycle finding")
+	send_key(KEY_C,true)
+	check(survey.selected==original,"reverse keyboard cycle")
+	swipe_on(card,Vector2(-70,0))
+	check(survey.selected==next,"swipe finding")
+	wheel_up(card)
+	check(survey.selected==original,"wheel back to finding")
 	stage.select_pickup(a)
 	await refresh()
 	tap(prompt.lens)
@@ -187,13 +271,18 @@ func check_inventory() -> void:
 	bag.select(left)
 	check(bag.receive(oil,left,height,height), "inventory oil fixture")
 	bag.move_pocket_item(left,pocket,height)
+	for i in 3: knife.use_once()
 	check(bag.receive(knife,left,height,height), "inventory knife fixture")
 	await refresh()
 	tap(bar.caption)
 	await refresh()
 	check(detail.item == knife and detail.section.text.contains(bag.slot_label(left)), "caption opens active tool")
+	check(detail.value.text == "剩余 3/6 次" and detail.marks.visible, "inspection: knife remaining uses visible without focus")
+	check(not detail.reference.visible and not detail.rail.visible,"inspection: new inventory resets comparison")
+	tap(detail.pin_button)
 	tap(detail.tiles[1])
 	await refresh()
+	check(detail.reference.text.contains(knife.wear_label()) and bag.selected == left,"inspection: pocket comparison preserves selection")
 	check(detail.item == oil and detail.section.text.contains("空间背包"), "carried item source follows preview")
 	detail.close()
 	bag.remove_at(left)
@@ -204,6 +293,17 @@ func check_inventory() -> void:
 	check(paused and detail.item == oil and not detail.pager.visible, "inspect pocket with empty hands")
 	send_key(KEY_ESCAPE)
 	check(not paused and bag.selected == left and not bag.item_at(left) and bag.pockets[0] == oil and actor.mana == mana, "pocket preview costs nothing and moves nothing")
+
+	for i in 3:
+		check(bag.receive(stage.Loot.shard(2),left,height,height), "inspection: stack shard")
+	for remaining in [3,2,1]:
+		await refresh()
+		tap(bar.caption)
+		await refresh()
+		check(detail.value.text == "剩余使用次数　%d 次" % remaining and not detail.marks.visible, "inspection: one use per shard")
+		check(detail.measure.accessibility_name.contains(detail.value.text), "inspection: accessible uses")
+		detail.close()
+		bag.use_held(left)
 
 func check_facilities() -> void:
 	var detail = hud.detail_window

@@ -12,17 +12,20 @@ const Fingers := &"fingers"
 const Wrist := &"wrist"
 const Ankle := &"ankle"
 const Short := Kind.SHORT_ANKLE_SHACKLES
+const Stocks := Kind.ANKLE_STOCKS
 const Joined := Kind.ANKLE_SHACKLES
 const Effect := Body.Status.Id
 const Cuff := Kind.FINGER_CUFFS
 const Hand := preload("res://player/inventory.gd").Slot.LEFT_HAND
 const Cases := {
+	Stocks: [Ankle, "stocks", "木枷"],
 	Kind.HANDCUFFS: [Wrist, "hand", "手铐"],
 	Cuff: [Fingers, "finger", "手指铐"],
 	Short: [Ankle, "short_ankle", "踝短镣"],
 	Joined: [Ankle, "ankle", "踝镣铐"],
 }
 const Models := {
+	Stocks: "res://items/models/ankle_stocks.glb",
 	Kind.HANDCUFFS: "res://items/models/handcuffs.glb",
 	Cuff: "res://items/models/finger_cuffs.glb",
 	Short: "res://items/models/short_ankle_shackles.glb",
@@ -47,6 +50,9 @@ func _pool(family: Binding.Family, point: StringName) -> void:
 		if other != point: body.equip_binding(other)
 	# Isolate the target site from equipment draws.
 	body.equip_binding(&"nipples",Kind.VIBRATION_RING)
+	body.equip_beads()
+	body.equip_insert()
+	body.equip_wand()
 	for i in Alert.Binding.EGG_SLOTS.size(): body.equip_egg(&"anus_inner")
 	for drone in [false, true]:
 		for points in [0, 19, 20, 39, 40, 69, 70, 89, 90, 100]:
@@ -54,6 +60,7 @@ func _pool(family: Binding.Family, point: StringName) -> void:
 			var seen := {}
 			var expected := ordinary.duplicate()
 			expected.append((Short if points < 70 else Joined) if point == Ankle else Binding.CUFFS_BY_SLOT[point][0])
+			if point == Ankle: expected.append(Stocks)
 			var valid := true
 			for i in 192:
 				var chosen := rules.add_random(body, rng, drone, i % 2 == 0)
@@ -62,7 +69,11 @@ func _pool(family: Binding.Family, point: StringName) -> void:
 					body._remove_binding(chosen)
 					continue
 				if chosen == &"armbinder" and points >= 70 and not drone:
+					# Jackets and prayer sleeves replace the inner arms. Reset the fixture after either draw.
 					body._remove_binding(chosen)
+					body._remove_binding(Binding.JACKET_UPPER)
+					for arm in Body.LIMBS[0]:
+						if arm != point and not body.is_worn(arm): body.equip_binding(arm)
 					continue
 				if chosen != point:
 					valid = false
@@ -78,13 +89,15 @@ func _pool(family: Binding.Family, point: StringName) -> void:
 	rules.value = 70
 	rules.fit_uniform_piece(body, point, rng)
 	var equipped := body.binding_at(point)
-	check(equipped and (equipped.kind in ordinary or _fixed(equipped, Joined if point == Ankle else Binding.CUFFS_BY_SLOT[point][0])), "custody uses compatible gear")
+	check(equipped and (equipped.kind in ordinary or (point == Ankle and _fixed(equipped, Stocks)) or _fixed(equipped, Joined if point == Ankle else Binding.CUFFS_BY_SLOT[point][0])), "custody uses compatible gear")
 	var normal := body.inspection_snapshot()
 	body._remove_binding(point)
 	for kind in Cases:
 		if Cases[kind][0] != point: continue
 		body.equip_binding(point, kind, false, false, true, true, 1.5)
 		var current := body.binding_at(point)
+		# Use an ordinary sleeve here so the occupied inner site survives.
+		rng.seed = 2
 		var added := [rules.add_random(body, rng, true),rules.add_random(body, rng, false)]
 		check(added == [Binding.TAPE_OUTER, &"armbinder"] and body.binding_at(point) == current, "high alert can add sleeve and tape over occupied sites")
 		check(_fixed(current, kind) and rules.add_random(body, rng, false) == &"", "occupied slot")
@@ -456,9 +469,30 @@ func _no_hands(kind: Binding.Kind) -> void:
 	check(not body.is_worn(Fingers) and not site.item and key.uses_spent == 1, "wall key spent")
 	encounter._inspection_result()
 	check(_fixed(body.binding_at(Fingers), Cuff) and _fixed(body.binding_at(Ankle), kind), "inspection restores missing cuffs and reinforces")
+	encounter.rng.seed = 5
 	encounter.alert.value = 70
 	encounter.apply_custody()
 	check(_fixed(body.binding_at(Fingers), Cuff) and _fixed(body.binding_at(Ankle), kind), "high alert custody preserves both shackles")
+
+func _check_strength(p) -> void:
+	var body: Body = p.body
+	body.equip_binding(Fingers, Cuff)
+	body.equip_binding(&"toes", Kind.TOE_CUFFS)
+	var family := body.primary_family
+	body.primary_family = Family.LEATHER
+	body.equip_binding(Ankle, Kind.LEATHER_ANKLE_CUFFS)
+	check(body.is_worn(Fingers) and body.is_worn(&"toes") and body.is_worn(Ankle) and p.strength == 5, "light cuffs preserve strength")
+	body._remove_binding(Ankle)
+	body.primary_family = family
+	body.equip_binding(Wrist, Kind.HANDCUFFS)
+	check(p.strength == 4 and p.stamina_limit == 120, "wrist penalty reduces base stamina")
+	body.equip_binding(Ankle, Joined)
+	check(p.strength == 3 and p.current_strength == 3 and p.stamina_limit == 115, "metal wrist and ankle penalties stack")
+	p.strength = 1
+	check(p.strength == 0 and p.build.points.x == 1, "strength floor preserves talent")
+	p.strength = 5
+	for point in [Fingers, &"toes", Ankle, Wrist]: body._remove_binding(point)
+	check(p.strength == 5 and p.stamina_limit == 125, "strength recovers on removal")
 
 func run() -> void:
 	_legacy()
@@ -471,6 +505,7 @@ func run() -> void:
 	root.add_child(stage)
 	current_scene = stage
 	await physics_frame
+	_check_strength(stage.player)
 	for kind in Cases:
 		var point: StringName = Cases[kind][0]
 		var label: String = Cases[kind][1]
@@ -496,12 +531,14 @@ func run() -> void:
 		await physics_frame
 		p = current_scene.player
 		check(_fixed(p.body.binding_at(point), kind), "restored locked " + label)
+		check(p.strength == (5 if kind in [Cuff, Stocks] else 4), "restored strength " + label)
 		_effects(p, kind)
 		var master := Loot.master_key()
 		_hold(p, master)
 		p._advance_cooldowns(maxf(p.control_left(),p.cooldown_left(p.UNLOCK)))
 		check(p.escape.telekinesis.use(Hand, master, point), "remote master key")
 		p.escape.advance(20.0)
+		check(p.strength == 5, "unlock restores strength " + label)
 		check(not p.body.is_worn(point) and master.uses_spent == 1 and p.inventory.hand_capacity == 2, "remote master key spent")
 		await physics_frame
 		_unlock_spells(p, kind, point)
@@ -526,6 +563,7 @@ func run() -> void:
 	check(p.cast_spell(p.UNLOCK, &"wrist") == Spell.Result.STARTED, "legacy handcuff spell")
 	p._advance_cast(20.0)
 	check(not p.body.is_worn(&"wrist"), "legacy handcuffs still removable by spell")
+	check(is_equal_approx(p.cooldown_left(p.UNLOCK), p.skill_cooldown(30.0)), "unlock starts a 30 second base cooldown")
 	await _legacy_actions()
 	for kind in [Short, Joined]:
 		change_scene_to_file(Slots.DEBUG_MAP)

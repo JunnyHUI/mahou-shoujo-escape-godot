@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Terms := preload("res://factory/terms.gd")
+
 const Patrol := preload("res://factory/patrol.gd")
 const CAPS := [9,10,12,13,14,16]
 const REPAIR := [[300,240,180,120,90,60],[360,300,240,180,150,120]]
@@ -21,7 +23,7 @@ func active(id: Command) -> bool:
 
 func reduction() -> int:
 	var value: int = encounter.alert.value
-	return mini(15,value - (70 if value >= 70 else 0))
+	return mini(15,value)
 
 func execute(id: int) -> bool:
 	if command >= 0 or id < 0 or id >= ACTIONS.size(): return false
@@ -31,7 +33,7 @@ func execute(id: int) -> bool:
 	var message := "%s · %d秒" % [ACTIONS[id],remaining]
 	if id == Command.RECORDS:
 		message = "警戒 −%d" % reduction()
-		encounter.change_alert(-15)
+		encounter.change_alert(-15,true)
 	elif id == Command.INSPECTION:
 		if encounter._visitor:
 			encounter._visitor.disengage()
@@ -42,12 +44,12 @@ func execute(id: int) -> bool:
 	return true
 
 func limit() -> int:
-	return CAPS[encounter.alert.security_stage]
+	return CAPS[encounter.alert.security_stage]+Terms.rank("drones")
 
 func live_count() -> int:
 	var count := 0
 	for unit: Patrol in encounter.units:
-		if unit.health > 0 and not unit.is_queued_for_deletion(): count += 1
+		if not unit.iron and unit.health > 0 and not unit.is_queued_for_deletion(): count += 1
 	return count
 
 static func repair_seconds(kind: int, stage: int, completed: int) -> float:
@@ -55,6 +57,7 @@ static func repair_seconds(kind: int, stage: int, completed: int) -> float:
 
 func disabled(unit: Patrol) -> void:
 	unit.repair_left = repair_seconds(unit.kind, encounter.alert.security_stage, unit.repair_count)
+	unit.repair_left -= REPAIR[unit.kind][encounter.alert.security_stage]*Terms.factor("elite" if unit.elite else "repair")
 	unit.boot_left = 0.0
 
 func alarm(at: Vector2) -> String:
@@ -125,7 +128,7 @@ func advance(delta: float) -> void:
 					retire(unit)
 					if unit.is_queued_for_deletion() and unit.health > 0: count -= 1
 					continue
-		if unit.health > 0 or repair_delta <= 0.0: continue
+		if unit.iron or unit.health > 0 or repair_delta <= 0.0: continue
 		if unit.boot_left > 0.0:
 			unit.boot_left = maxf(0.0,unit.boot_left-repair_delta)
 			if unit.boot_left > 0.0: continue
@@ -153,7 +156,7 @@ func redeploy() -> void:
 		var regular: Array[Patrol] = []
 		var routes := []
 		for unit: Patrol in encounter.units:
-			if unit.kind != kind or unit.is_queued_for_deletion(): continue
+			if unit.iron or unit.kind != kind or unit.is_queued_for_deletion(): continue
 			unit.repair_count = 0
 			if unit.reinforcement:
 				if unit != encounter._carrier: retire(unit)

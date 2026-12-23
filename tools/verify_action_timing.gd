@@ -101,6 +101,7 @@ func check_strikes(p: Actor, bar) -> void:
 
 func check_bolts(p: Actor, magic) -> void:
 	var shots := []
+	var meter = magic.readouts[p.BOLT]
 	p.bolt_fired.connect(func(_dir,_target,charge,_damage): shots.append(charge))
 	p.magic_proficiency = 10
 	p.mana = 80.0
@@ -135,8 +136,14 @@ func check_bolts(p: Actor, magic) -> void:
 	key_tap(KEY_L)
 	p.advance_condition(0.12,true)
 	check(p.casting == p.BOLT and is_zero_approx(p.bolt_charge), "held digit keeps ownership and starts charging only at readiness")
+	magic._process(Tick)
+	check(meter.last_clock.y == meter.Phase.CHARGE and meter.cast_fill == 0 and not meter.clock.visible, "instant held bolt starts with empty ring")
 	p.advance_condition(0.09,true)
+	magic._process(Tick)
+	check(is_equal_approx(meter.cast_fill,p.bolt_charge) and meter.cast_fill > 0 and meter.cast_fill < 1, "charge follows shot strength")
 	press(KEY_2,false)
+	magic._process(Tick)
+	check(meter.cast_fill == 0 and meter.cooldown_fraction > 0 and meter.clock.visible, "release replaces charge with cooldown")
 	check(shots.size() == 2 and shots.back() > 0.0 and p.mana == before-cost*2, "held digit release fires the charged shot")
 	p._advance_cooldowns(1.0)
 	p._start_cooldown(key,0.08)
@@ -187,7 +194,25 @@ func check_bolts(p: Actor, magic) -> void:
 	key_tap(KEY_L)
 	p.advance_condition(0.09,true)
 	check(p.casting == p.BOLT and is_zero_approx(p.cast_progress) and p.mana == before-cost, "a queued tap still needs the normal chant")
+	magic._process(Tick)
+	check(meter.last_clock.y == meter.Phase.CAST and meter.clock.visible, "normal bolt begins with chant")
 	p.cancel_cast()
+	magic._process(Tick)
+	check(meter.last_clock.y == meter.Phase.READY and meter.cast_fill == 0, "cancel clears chant")
+	p.press_bolt(&"test")
+	var chant := p.cast_windup_seconds(p.BOLT)
+	p.advance_condition(chant * .5,true)
+	magic._process(Tick)
+	check(meter.last_clock.y == meter.Phase.CAST and is_equal_approx(meter.cast_fill,.5), "chant uses its own full scale")
+	p.advance_condition(chant * .5,true)
+	magic._process(Tick)
+	check(meter.last_clock.y == meter.Phase.CHARGE and is_zero_approx(meter.cast_fill), "normal charge starts from zero")
+	p.advance_condition(p.cast_seconds(p.BOLT)*p.BOLT_CHARGE_CASTS + .1,true)
+	magic._process(Tick)
+	check(meter.cast_fill == 1 and not meter.clock.visible and p.casting == p.BOLT, "full ring waits for release")
+	p.cancel_cast()
+	magic._process(Tick)
+	check(meter.cast_fill == 0 and meter.last_clock.y == meter.Phase.READY, "cancel clears full ring")
 
 func run() -> void:
 	root.size = Vector2i(1280,800)

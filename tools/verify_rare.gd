@@ -6,10 +6,12 @@ func rare_stage(rank: int):
 	var stage = load(Slots.DEBUG_MAP).instantiate()
 	var build = stage.get_node("Player").build
 	build.skills.clear()
-	build.extra_slots = 9
 	build.points = Vector3i(2,5,0)
-	for id in Skills.RARE: build.skills[id] = rank
+	# Firearms replace Wave Punch and are exercised separately in verify_firearms.
+	for id in Skills.RARE:
+		if id != &"firearms": build.skills[id] = rank
 	build.skills[&"wave"] = 1
+	build.extra_slots = Skills.cost(build.skills) - Skills.BASE_SLOTS
 	seed(34651)
 	root.add_child(stage)
 	current_scene = stage
@@ -27,10 +29,13 @@ func verify_magic(p, rank: int) -> void:
 	check(is_equal_approx(p.techniques.wave_left,2.0*factor),"wave cooldown")
 	var spell := Spell.new()
 	spell.conditions=Spell.Method.HANDS
-	p.pleasure.value=62.5
-	check(is_equal_approx(p.cast_chance(spell,Spell.Method.HANDS),0.75),"strict 75 percent boundary")
-	p.pleasure.value=62.4
-	check((p.cast_chance(spell,Spell.Method.HANDS)==1.0)==(rank>=2),"lucky cast")
+	for mirrored in [false,true]:
+		if mirrored: p.build.skills[&"ecstasy"] = rank
+		else: p.build.skills.erase(&"ecstasy")
+		p.pleasure.value=37.5 if mirrored else 62.5
+		check(is_equal_approx(p.cast_chance(spell,Spell.Method.HANDS),0.75),"strict 75 percent boundary")
+		p.pleasure.value=37.6 if mirrored else 62.4
+		check((p.cast_chance(spell,Spell.Method.HANDS)==1.0)==(rank>=2),"lucky cast")
 	p.pleasure.value=0
 	var body=p.body
 	body.equip_binding(&"fingers")

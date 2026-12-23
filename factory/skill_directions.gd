@@ -3,6 +3,8 @@ extends RefCounted
 const COLORS := [Color("#8edaff"),Color("#ff938b"),Color("#ffda87")]
 var targets := {}
 var enemy_until := 0.0
+# Perception already redraws on scan and camera or player movement.
+var _last_positions: Dictionary[int, Vector2] = {}
 
 func _pool(stage, index: int) -> Array:
 	match index:
@@ -18,6 +20,7 @@ func _eligible(stage, index: int, node) -> bool:
 
 func scan(stage) -> void:
 	targets.clear()
+	_last_positions.clear()
 	var rank: int = stage.player.build.skill(&"sense")
 	if not rank: return
 	enemy_until = stage.run_seconds + 10.0
@@ -33,9 +36,18 @@ func scan(stage) -> void:
 
 func update(stage) -> bool:
 	if targets.is_empty(): return false
-	for i in targets.keys():
-		if not _eligible(stage,i,targets[i]): targets.erase(i)
-	return true
+	var changed := false
+	for i in COLORS.size():
+		if not targets.has(i): continue
+		var node = targets[i]
+		if not _eligible(stage,i,node):
+			targets.erase(i)
+			_last_positions.erase(i)
+			changed = true
+		elif _last_positions.get(i) != node.global_position:
+			_last_positions[i] = node.global_position
+			changed = true
+	return changed
 
 func save(stage) -> Dictionary:
 	var data := {}

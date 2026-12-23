@@ -3,6 +3,7 @@ extends Node
 const Inventory := preload("res://player/inventory.gd")
 const Clips := [preload("res://factory/audio/bell_0.wav"), preload("res://factory/audio/bell_1.wav"), preload("res://factory/audio/bell_2.wav")]
 const SMALL_RADIUS := 50.0
+const MONITOR_RADIUS := SMALL_RADIUS * 1.2
 enum Volume { SMALL, MEDIUM, LARGE }
 var actor
 var hand: int:
@@ -31,7 +32,7 @@ func setup(player) -> void:
 
 func can_hold(slot: int) -> bool:
 	var inv: Inventory = actor.inventory
-	return actor.body.bell_ring() != null and actor.body.arm_grade == 0 and Inventory.is_hand(slot) and inv.slot_enabled(slot) and inv.handle_slot != slot and inv.item_at(slot) == null
+	return actor.body.loudest_bell() != null and actor.body.arm_grade == 0 and Inventory.is_hand(slot) and inv.slot_enabled(slot) and inv.handle_slot != slot and inv.item_at(slot) == null
 
 func toggle(slot: int) -> void:
 	if hand == slot:
@@ -66,7 +67,7 @@ func _on_effort(_item, continuing: bool) -> void:
 	if not continuing: ring(Volume.MEDIUM)
 
 func walk(distance: float, sprinting: bool, delta: float) -> void:
-	if not actor.body.bell_ring(): return
+	if not actor.body.loudest_bell(): return
 	var upright: bool = actor.posture == actor.Posture.STANDING
 	stride_left -= actor.stride_fraction(distance, delta)
 	while stride_left <= 0.0:
@@ -74,7 +75,7 @@ func walk(distance: float, sprinting: bool, delta: float) -> void:
 		ring(Volume.MEDIUM if upright and sprinting else Volume.SMALL)
 
 func ring(power: int, shared_impact := false) -> bool:
-	var item = actor.body.bell_ring()
+	var item = actor.body.loudest_bell()
 	if not item or hand >= 0: return false
 	var volume := mini(Volume.LARGE, power + int(item.level >= 4))
 	voices[volume].play()

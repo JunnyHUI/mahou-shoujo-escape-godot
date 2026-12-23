@@ -24,6 +24,7 @@ var drop_label := Label.new()
 var touch := false
 var touch_at := Vector2.INF
 var icon: TextureRect
+var _preview_slot := INVALID
 
 func _init(player: Actor, slot: Variant, bounds: Control, buttons: Array[Button], controlled: Actor.Item = null) -> void:
 	actor = player
@@ -89,6 +90,7 @@ func _slot_at(point: Vector2) -> int:
 	return slot
 
 func _align_preview(point: Vector2, slot: int) -> void:
+	_preview_slot = slot
 	if not touch or not icon: return
 	var offset := PREVIEW_OFFSET
 	if slot >= 0 and (not source is int or slot != source):
@@ -99,8 +101,10 @@ func _on_ground(point: Vector2) -> bool:
 	# This full-screen drag layer receives drops over the HUD as well as the map.
 	var hud = get_parent()
 	if not hud._prompt_bounds().has_point(point): return false
-	if panel.get_global_rect().has_point(point) and hud.console.bag.item_row.get_global_rect().grow(6).has_point(point): return false
-	for control: Control in [hud.console.poses, hud.door_prompt, hud.nudge_prompt, hud.pickup_list, hud.info_panel,
+	if panel.get_global_rect().has_point(point): return false
+	var tray: Control = hud.console.bag.item_row
+	if tray.is_visible_in_tree() and tray.size.y > 0 and tray.get_global_rect().grow(6).has_point(point): return false
+	for control: Control in [hud.console.poses, hud.console.spell_dock, hud.door_prompt, hud.nudge_prompt, hud.pickup_list, hud.info_panel,
 			hud.get_node("MagicHUD").panel, hud.event_log.list, hud.factory.get("minimap"), hud.factory.get("mission"),
 			hud.factory.get("contents_panel")]:
 		if control and control.is_visible_in_tree() and control.get_global_rect().has_point(point):
@@ -127,6 +131,12 @@ func _hint(at: Vector2, text: String, tint: Color) -> void:
 	if drop_label.get_theme_color("font_color") != tint:
 		drop_label.add_theme_color_override("font_color", tint)
 	var pos := at - Vector2(drop_label.size.x * 0.5, 60 + drop_label.size.y)
+	if _preview_slot >= 0:
+		var inverse := get_global_transform().affine_inverse()
+		var center := inverse * slots[_preview_slot].get_global_rect().get_center()
+		var top := inverse * slots[0].get_global_rect().position
+		pos.x = center.x - drop_label.size.x * 0.5
+		pos.y = minf(pos.y, top.y - 8 - drop_label.size.y)
 	if pos.y < 6: pos.y = at.y + 24
 	pos.x = clampf(pos.x, 6, size.x - drop_label.size.x - 6)
 	drop_label.position = pos.round()
@@ -135,7 +145,9 @@ func _action(slot: int, target: int) -> String:
 	if target == GROUND: return "丢弃"
 	if slot == INVALID or slot == source: return ""
 	if Actor.Inventory.is_thigh(slot) or Actor.Inventory.is_thigh(source):
-		if target == INVALID: return "双手受限" if actor.body.arm_grade > 1 else "需要可用的手部栏位"
+		if target == INVALID:
+			var reason := actor.thigh_move_block(source, slot)
+			return reason if not reason.is_empty() else "暂时无法存取"
 		return "放入大腿根" if Actor.Inventory.is_thigh(slot) else "取到" + actor.inventory.slot_label(slot)
 	if target == INVALID:
 		if maxi(source, slot) >= SLOTS.size() and actor.mana < Actor.POCKET_COST: return "魔力不足"

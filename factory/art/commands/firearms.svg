@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="896" height="128" viewBox="0 0 448 64">
+<defs>
+<linearGradient id="steel" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset=".42" stop-color="#c8ddf4"/><stop offset=".5" stop-color="#7584a8"/><stop offset="1" stop-color="#434e72"/></linearGradient>
+<linearGradient id="brass" x2="0" y2="1"><stop stop-color="#fff3b4"/><stop offset=".55" stop-color="#efa841"/><stop offset="1" stop-color="#af5a32"/></linearGradient>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round" stroke="#121b32" stroke-width="2">
+<g transform="translate(14 -1)">
+<path d="M22 22L37 30 28 57 8 55 17 29 11 24Z" fill="#3e415b" stroke="#ffcf82"/>
+<path d="M38 29Q38 39 46 37M32 42H48L52 30" fill="none" stroke="#f9d591" stroke-width="3"/>
+<path d="M15 25L20 10H82L91 14V26L67 29 62 34H30Z" fill="url(#steel)" stroke="#d6edff"/>
+<path d="M21 12H89V18H18Z" fill="url(#brass)" stroke="none"/>
+<path d="M18 23L23 13M23 23L28 13M28 23L33 13M65 22H86M51 14H61M18 9H25M80 9H85"/>
+<path d="M24 34L28 40 22 47 19 41Z" fill="#ffda7f" stroke="none"/>
+<path d="M8 56L28 59" stroke="#ffdf97" stroke-width="3"/>
+</g>
+<g transform="translate(128)">
+<path d="M4 30L29 24H41V35L29 33 5 46Z M43 31L52 34 46 51 38 48Z" fill="#b8653d" stroke="#ffd48f"/>
+<path d="M61 31Q62 47 78 54L87 46Q74 39 74 29Z" fill="#3a5072" stroke="#91bcdb"/>
+<path d="M34 21H68L82 25V33H34Z" fill="url(#steel)" stroke="#c2d3e9"/>
+<path d="M72 18H95L97 30H72Z" fill="#b86a39" stroke="#f5bf74"/>
+<path d="M98 25H123M113 24V15L109 22M120 22V28M29 25L32 17M45 21L50 15H66" fill="none" stroke="#c3d7e7" stroke-width="3"/>
+<path d="M77 21H90M40 28H55M68 35Q70 43 78 47" fill="none" stroke="#273350"/>
+<path d="M59 26L64 22 69 26 64 30Z" stroke="none" fill="#82faff"/>
+</g>
+<g transform="translate(256)">
+<path d="M4 26L31 23 38 27H79V34L53 36 38 36 31 45 25 42 26 35 5 42Z" fill="#5b4a92" stroke="#ddcbff"/>
+<path d="M32 23H78V29H32Z M54 35H65V44H54Z" fill="url(#steel)" stroke="#c4cfee"/>
+<path d="M79 28H122M108 26H124V30H108Z M47 21V16M64 21V16" stroke="#d9e1ff" stroke-width="2.6"/>
+<path d="M34 12H65L72 9H81V20H72L65 17H34Z" fill="#364061" stroke="#afc1f4"/>
+<path d="M79 10V19M34 11V18M52 12V8H58V12M39 29L33 34" stroke="#ffca76" stroke-width="3"/>
+<path d="M12 30L23 28 15 34Z M65 31H76" fill="#dca8ff" stroke="#e7aaff"/>
+<path d="M73 36L91 46M73 36L84 49" stroke="#a7a7d8"/>
+</g>
+<g transform="translate(384)">
+<path d="M9 15L32 4 55 15V42L32 58 9 42Z" stroke="#ffc86a" fill="#39324d"/>
+<path d="M17 43L29 27 39 35 25 50Z" fill="url(#steel)" stroke="#bce5ff"/>
+<path d="M29 27L38 17 49 14 47 24 39 35Z" fill="url(#brass)" stroke="#ffe39c"/>
+<path d="M14 42L26 52M27 29L37 37" stroke="#fff2bd" stroke-width="3"/>
+<path d="M12 8L15 16 23 19 15 22 12 30 9 22 1 19 9 16Z" fill="#fff2ba" stroke="none"/>
+<path d="M44 42H56M50 36V48" stroke="#a1ebff" stroke-width="3"/>
+</g></g></svg>

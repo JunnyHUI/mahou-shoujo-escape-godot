@@ -15,6 +15,16 @@ var _urgent := false
 var _suspended := false
 var _hand := Vector2.UP
 var _stage := 0
+var _fraction := 0.0
+var _pulse := 0.0
+var _opening: Tween
+
+func pulse_open() -> void:
+	if _opening: _opening.kill()
+	_opening = create_tween()
+	_opening.tween_method(func(t: float):
+		_pulse = t
+		queue_redraw(),1.0,0.0,.68).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _init() -> void:
 	mouse_filter = MOUSE_FILTER_PASS
@@ -51,8 +61,9 @@ func display(encounter, debug: bool, found: int, total: int) -> void:
 		_visit = "%02d:%02d" % [floori(seconds/60.0),seconds%60]
 	else:
 		_visit = "等待巡逻"
+	_fraction = float(found)/maxi(total,1)
 	_progress = "%d / %d" % [found,total]
-	text = "%s  %s · %s  %s · 搜索  %s" % [_alert, _value, _visit_title, _visit, _progress]
+	text = "%s  %s · %s  %s · 已开箱  %s" % [_alert, _value, _visit_title, _visit, _progress]
 	accessibility_name = text
 	queue_redraw()
 
@@ -69,6 +80,14 @@ func _draw() -> void:
 		var signal_color: Color = [tone,clock,Style.Mint][i]
 		var intensity := .24 if i == 1 and _urgent else .08
 		Night.wash(self,Rect2(i*column+1,0,column-2,size.y),Color(signal_color,0),Color(signal_color,intensity),true)
+		if i==2:
+			var rail := Rect2(column*2+6,size.y-4,column-12,3)
+			draw_rect(rail,Style.Rim)
+			rail.size.x *= _fraction
+			draw_rect(rail,Style.Gold if _fraction==1.0 else Style.Mint)
+			if _pulse>0:
+				draw_rect(Rect2(2*column+1,0,column-2,size.y),Color(Style.Mint,.2*_pulse))
+				Style.spark(self,rail.end-Vector2(0,3),6*_pulse,Style.Paper)
 		var show_label := expanded or (i == 1 and _suspended)
 		var value: String = [_value, _visit, _progress][i]
 		var points := 20 if FontBody.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x <= column - 48 else 16
@@ -93,12 +112,16 @@ func _draw() -> void:
 					draw_circle(center,1.9,clock,true,-1,true)
 			2:
 				draw_rect(Rect2(-11, -8, 22, 17), Style.Mint, false, 2)
-				draw_rect(Rect2(-11, -3, 22, 2), Style.Mint)
+				if _pulse>0:
+					draw_line(Vector2(-11,-4),Vector2(11,-4-8*_pulse),Style.Paper,2,true)
+				else:
+					draw_rect(Rect2(-11, -3, 22, 2), Style.Mint)
 				draw_rect(Rect2(-3, -4, 6, 6), Style.Mint)
 				draw_rect(Rect2(-7, 5, 14, 1), Style.Mint.darkened(.45))
 		if show_label:
-			var title: String = [_alert, _visit_title, "搜索"][i]
+			var title: String = [_alert, _visit_title, "已开箱"][i]
 			draw_string(FontBody, Vector2(22, -4), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.Quiet)
 		var tint := tone if i == 0 else (clock if i == 1 and _urgent else Style.Print)
+		if i==2: tint = tint.lerp(Style.Mint,_pulse)
 		draw_string(FontBody, Vector2(22, 18 if show_label else roundf(points*.35)), value, HORIZONTAL_ALIGNMENT_LEFT, -1, points, tint)
 		draw_set_transform(Vector2.ZERO)

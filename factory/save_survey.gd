@@ -23,7 +23,7 @@ static func capture(stage, book) -> Dictionary:
 	var q = stage.perception
 	var mem = q.sight.room.memory
 	var data := {"rows":mem._rows,"bounds":mem.explored_bounds,"restored":q.sight.restored,
-		"known":[],"sensed":[],"order":[]}
+		"known":[],"sensed":[],"order":[],"routes":stage.landmarks.routes.keys()}
 	var subjects := _subjects(stage)
 	var nodes := {}
 	for i in subjects.size():
@@ -57,6 +57,9 @@ static func restore(stage, book, data: Dictionary) -> void:
 			loose[node.item] = node
 	for token in data.known:
 		q.observe(_resolve(token,nodes,book))
+	for pair in data.get("routes",[]):
+		if pair is int and pair >= 0 and pair < (stage.ducts.size() >> 1):
+			stage.remember_duct(pair)
 	for token in data.sensed:
 		q.sensed[_resolve(token,nodes,book)] = true
 	for row in data.order:

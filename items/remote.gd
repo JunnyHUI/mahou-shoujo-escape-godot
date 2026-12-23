@@ -5,6 +5,7 @@ var ready_at := 0.0
 
 func _init(rare := false) -> void:
 	display_name = "遥控器"
+	inspect_model = preload("res://items/models/gear/remote_rare.glb") if rare else preload("res://items/models/gear/remote.glb")
 	icon = preload("res://items/remote.svg")
 	inspection_note = "震动装备全部关闭后，再次使用可恢复原档位。"
 	rarity = Rarity.RARE if rare else Rarity.COMMON

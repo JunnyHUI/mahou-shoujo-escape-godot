@@ -4,6 +4,8 @@ const ART := preload("res://pixel_top/decoy.svg")
 const DURATION := 90.0
 const ICE := Color("#9eeaff")
 const LILAC := Color("#cdc0ff")
+var duration := DURATION
+var selected := false
 var remaining := DURATION
 var overlap := false
 
@@ -16,10 +18,14 @@ func update_projection(seconds: float, player_position: Vector2) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	var t := DURATION - remaining
+	var t := duration - remaining
 	var intro := smoothstep(0.0, 0.32, t)
 	var fade := smoothstep(0.0, 0.55, remaining)
-	var opacity := (0.18 if overlap else 0.96) * intro * fade
+	var opacity := (0.18 if overlap and not selected else 0.96) * intro * fade
+	if selected:
+		draw_arc(Vector2.ZERO,11,0,TAU,40,ICE,0.9,true)
+		var tip := Vector2(0,-15+sin(t*5)*0.7)
+		draw_colored_polygon(PackedVector2Array([tip,tip+Vector2(-3,-3.5),tip+Vector2(3,-3.5)]),ICE)
 	var ink := Color(ICE, opacity)
 	var base := Vector2(0, 5)
 	draw_set_transform(base, 0, Vector2(1, 0.4))
@@ -48,7 +54,7 @@ func _draw() -> void:
 		draw_line(at - Vector2.UP * size, at + Vector2.UP * size, ink, 0.45)
 		draw_line(at - Vector2.RIGHT * size, at + Vector2.RIGHT * size, ink, 0.45)
 	# This gauge stays level while the projection floats.
-	var fill := maxf(0.32, 18.0 * remaining / DURATION)
+	var fill := maxf(0.32, 18.0 * remaining / duration)
 	draw_rect(Rect2(-9.5, -16, 19, 2.4), Color("#191630eb"))
 	draw_rect(Rect2(-9, -15.5, fill, 1.4), Color("#ffc784") if remaining <= 10.0 else ICE)
 	for x in [-3, 3]:

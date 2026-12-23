@@ -16,8 +16,9 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		push_error("Map landmarks: " + label)
 
-func touch(at: Vector2, pressed: bool) -> void:
+func touch(at: Vector2, pressed: bool, index := 0) -> void:
 	var finger := InputEventScreenTouch.new()
+	finger.index = index
 	finger.position = root.get_final_transform() * at
 	finger.pressed = pressed
 	Input.parse_input_event(finger)
@@ -26,6 +27,13 @@ func touch(at: Vector2, pressed: bool) -> void:
 func tap(at: Vector2) -> void:
 	touch(at, true)
 	touch(at, false)
+
+func map_key(code: Key) -> void:
+	for down in [true,false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = down
+		root.push_input(event,true)
 
 func check_tracking(stage) -> void:
 	var map = stage.overview
@@ -67,7 +75,82 @@ func check_tracking(stage) -> void:
 	await process_frame
 	var player: Vector2 = map._geometry.transform * map.player_point
 	check(map._zoom == 1 and Rect2(Vector2.ZERO,map.size).grow(-map.BarHeight).has_point(player), "locate player keeps zoom")
-	map.dismissed.emit()
+	map._zoom_button(1)
+	map._zoom_button(1)
+	var direction: Vector2 = (map._centered+map._geometry.scale*marks.sites[site]-map.size*.5).sign()
+	map._move_plan(direction*map._travel)
+	await process_frame
+	await process_frame
+	check(map._edge_site == site, "map: destination outside view has an edge arrow")
+	if map._edge_site:
+		var arrow: Vector2 = map._spots[site]
+		var tip: Vector2 = arrow + (arrow-map.size*.5).normalized()*23
+		check(map._site_at(tip,13) == site, "map: mouse can click the arrow tip")
+		tap(tip)
+		await process_frame
+		check(marks.tracked == site and not map._edge_site and map._spots.has(site), "map: edge arrow reveals destination without deselecting")
+	var start: Vector2 = map.size*.5
+	var axis := Vector2.RIGHT if map._travel.x > 0 else Vector2.DOWN
+	map._move_plan(map._travel)
+	touch(start,true)
+	for amount in [90,85]:
+		drag.position = root.get_final_transform() * (start+axis*amount)
+		Input.parse_input_event(drag.duplicate())
+		Input.flush_buffered_events()
+	touch(start+axis*85,false)
+	check(is_equal_approx((map._travel-map._pan).dot(axis),5.0), "map: pan reverses immediately after hitting limit")
+	var previous_reveal: bool = map.reveal_all
+	map.reveal_all = true
+	map._frame()
+	var player_side: Vector2 = (map._centered + map._geometry.scale * map.player_point - start).sign()
+	map._move_plan(player_side * map._travel)
+	await process_frame
+	await process_frame
+	check(map._player_edge.is_finite(), "map: offscreen player gets a bearing")
+	if map._player_edge.is_finite():
+		if map._edge_site:
+			check(map._player_edge.distance_to(map._spots[site]) > 2*map.EdgeRadius, "map: separate player and destination touch areas")
+		tap(map._player_edge)
+		await process_frame
+		await process_frame
+		check(map.visible and map._player_edge == Vector2.INF and marks.tracked == site, "map: return without losing destination")
+	map.reveal_all = previous_reveal
+	map._frame()
+	map._move_plan(Vector2.ZERO)
+	map_key(KEY_RIGHT if axis == Vector2.RIGHT else KEY_DOWN)
+	check(map._pan.dot(axis) < 0, "map: keyboard pans toward arrow")
+	map_key(KEY_0)
+	check(map._zoom == 0 and map._pan == Vector2.ZERO, "map: keyboard reset")
+	touch(start-Vector2(80,0),true)
+	touch(start+Vector2(80,0),true,1)
+	drag.index = 1
+	for span in [150,75]:
+		drag.position = root.get_final_transform() * (start+Vector2(span,0))
+		Input.parse_input_event(drag.duplicate())
+		Input.flush_buffered_events()
+		check(map._zoom == (1 if span == 150 else 0), "map: pinch zoom %d" % span)
+	touch(start+Vector2(75,0),false,1)
+	touch(start-Vector2(80,0),false)
+	check(map.visible and paused and marks.tracked == site, "map: pinch release does not click")
+	# Switching apps may drop the second finger's release.
+	touch(start-Vector2(80,0),true)
+	touch(start+Vector2(80,0),true,1)
+	map.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	touch(start-Vector2(80,0),false)
+	touch(start-Vector2(80,0),true)
+	drag.index = 0
+	drag.position = root.get_final_transform() * (start-Vector2(190,0))
+	Input.parse_input_event(drag.duplicate())
+	Input.flush_buffered_events()
+	touch(start-Vector2(190,0),false)
+	check(map.visible and map._zoom==0 and marks.tracked==site, "map: single drag after focus loss never zooms or clicks")
+	touch(start+Vector2(80,0),false,1)
+	var back := InputEventMouseButton.new()
+	back.button_index = MOUSE_BUTTON_RIGHT
+	back.pressed = true
+	root.push_input(back,true)
+	back.pressed = false
+	root.push_input(back,true)
 	await process_frame
 	check(not paused and mini._spots.has(site), "minimap retains destination")
 	stage.open_map()
@@ -158,7 +241,68 @@ func run() -> void:
 		stage.open_map()
 		check(stage.overview.landmarks == marks, "shared overview discovery")
 		await check_tracking(stage)
-		stage.overview.dismissed.emit()
+		var map = stage.overview
+		var vent_button: Button = map._filters[Marks.Kind.VENT]
+		check(map._counts[Marks.Kind.VENT]==stage.ducts.size(),"filter counts discovered vents")
+		marks.toggle_tracking(hook)
+		map._zoom_button(1)
+		var prior: Vector2 = map._pan
+		tap(vent_button.get_global_rect().get_center())
+		await create_timer(.25,true).timeout
+		await process_frame
+		await process_frame
+		check(map._kind==Marks.Kind.VENT and map._preview is Marks.Vent and marks.tracked==hook,"filter previews without replacing destination")
+		check(map._spots.has(map._preview) and not map._spots.has(box),"filter hit targets match rendered symbols")
+		var first = map._preview
+		for vent in stage.ducts:
+			check(map.player_point.distance_squared_to(marks.sites[first])<=map.player_point.distance_squared_to(marks.sites[vent]),"closest vent first")
+		var strip: Rect2 = map._scrub.get_global_rect()
+		check(map._mark_preview.visible and not map._mark_preview.get_rect().intersects(map._target.get_rect()),"map: preview and tracked controls are separate")
+		var last_at := Vector2(strip.end.x-5,strip.get_center().y)
+		tap(last_at)
+		check(map._preview==map._matches.back() and marks.tracked==hook and paused,"map: seek keeps destination")
+		touch(last_at,true)
+		var scrub := InputEventScreenDrag.new()
+		var begin := Vector2(strip.position.x+4,last_at.y)
+		scrub.position = root.get_final_transform() * begin
+		Input.parse_input_event(scrub)
+		Input.flush_buffered_events()
+		touch(begin,false)
+		check(map._preview==first and marks.tracked==hook,"map: drag from last to first")
+		tap(map._mark_preview.get_global_rect().get_center())
+		check(marks.tracked==first and map._preview==first,"map: preview button tracks without losing filter")
+		tap(map._mark_preview.get_global_rect().get_center())
+		check(not marks.tracked and map._preview==first,"map: preview button clears")
+		marks.toggle_tracking(hook)
+		map_key(KEY_END)
+		check(map._pan.is_equal_approx(map._focus_offset(marks.sites[hook])) and map._preview==first,"map: end locates target independently")
+		var shoulder := InputEventJoypadButton.new()
+		shoulder.pressed = true
+		shoulder.button_index = JOY_BUTTON_LEFT_SHOULDER
+		root.push_input(shoulder,true)
+		check(map._preview==map._matches.back() and marks.tracked==hook,"map: shoulder cycles preview only")
+		shoulder.pressed = false
+		root.push_input(shoulder,true)
+		map_key(KEY_PAGEDOWN)
+		map_key(KEY_PAGEUP)
+		check(map._preview==map._matches.back(),"cycle backward wraps")
+		tap(map._browse_buttons[1].get_global_rect().get_center())
+		check(map._preview==first and paused,"touch cycles forward without closing")
+		map_key(KEY_RIGHT)
+		var interrupted: Vector2 = map._pan
+		await create_timer(.26,true).timeout
+		check(map._pan==interrupted,"manual pan interrupts automatic travel")
+		map_key(KEY_ENTER)
+		check(marks.tracked==first,"keyboard marks preview")
+		tap(map._reset_filter.get_global_rect().get_center())
+		check(not map._scrub.visible and not map._mark_preview.visible and map._kind==-1 and not map._preview and marks.tracked==first,"reset filter keeps marker")
+		check(map._zoom==1 and map._pan==prior,"clearing filter restores viewport")
+		tap(vent_button.get_global_rect().get_center())
+		map_key(KEY_BACKSPACE)
+		check(not map._mark_preview.visible and map._pan==prior and map.visible and paused,"map: backspace restores viewport during motion")
+		marks.toggle_tracking(first)
+		tap(stage.overview._close.get_global_rect().get_center())
+		check(not paused and not stage.overview.visible, "map: close button returns to play")
 		marks.changed.connect(func(): changes += 1)
 		before = changes
 		stage.reset_after_custody()

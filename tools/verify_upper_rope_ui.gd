@@ -79,6 +79,20 @@ func _guide_grades() -> void:
 			check(impact.contains("摔倒值获得量 +25%，换姿耗时 +25%") and impact.contains("任一段背绳") and
 					impact.contains("有读条的换姿") and impact.contains("不叠加"), "guide: prayer effects, timing and last back segment")
 			await _capture("guide_grade")
+	var fixed_names := {Binding.Kind.LEATHER_ANKLE_CUFFS:"皮革踝铐", Binding.Kind.CHASTITY_BELT:"贞操带"}
+	var accessories := {Binding.Kind.CROTCH_BELT:"股间皮带", Binding.Kind.BELL_COLLAR:"铃铛项圈"}
+	for kind in fixed_names.keys() + accessories.keys():
+		var index := guide.results.find_custom(func(entry): return entry.variants[0].kind == kind)
+		check(index >= 0, "guide: graded entry %s" % kind)
+		if index < 0: continue
+		guide.index.select(index)
+		guide.index.item_selected.emit(index)
+		for grade in 3:
+			var prefix: String = Binding.BELT_GRADES[grade]
+			var caption: String = "%d 级" % (grade + 2) if kind in fixed_names else prefix
+			var title: String = fixed_names[kind] if kind in fixed_names else prefix + accessories[kind]
+			await _click(guide.grades[grade])
+			check(guide.grades[grade].text == caption and guide.heading.text == title, "guide: " + title + " " + caption)
 	var chest := guide.results.find_custom(func(entry): return entry.variants[0].is_chest_rope)
 	check(chest >= 0, "guide: separate chest rope entry")
 	if chest >= 0:
@@ -102,8 +116,8 @@ func _guide_grades() -> void:
 		await process_frame
 		if graphics: await RenderingServer.frame_post_draw
 		var facts: Dictionary = guide.active.facts
-		check(guide.grades.is_empty() and guide.studio.texture.texture == load(FieldGuide.ModelPaths[kind]) and
-				facts["等级"] == "2 级" and facts["初始耐久"] == "72" and facts["解除方式"] == "挣扎" and
+		check(guide.grades.is_empty() and guide.studio.source == load(FieldGuide.ModelPaths[kind]) and
+				facts["等级"] == "2 级" and facts["初始耐久"] == "58" and facts["解除方式"] == "挣扎" and
 				not facts.has("滑脱耐久"), "guide: tape model, fixed level and struggle only")
 	await _click(guide.back)
 	await process_frame

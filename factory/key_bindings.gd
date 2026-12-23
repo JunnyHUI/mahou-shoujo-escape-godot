@@ -11,7 +11,7 @@ const Groups := {
 		&"posture_stand":"站立", &"posture_crouch":"蹲下", &"posture_sit":"坐下", &"posture_lie":"仰躺",
 	},
 	"交互": {
-		&"interact":"交互", &"mouth_nudge":"用口拨动", &"cycle_pickup":"切换拾取目标",
+		&"interact":"交互", &"interrupt":"打断行动", &"mouth_nudge":"用口拨动", &"cycle_pickup":"切换拾取目标",
 		&"cycle_item_slot":"切换道具栏", &"transfer_item":"道具换位", &"discard_item":"丢弃道具",
 		&"use_remote":"使用遥控器", &"inspect_body":"部位详情", &"map":"地图", &"history":"事件记录",
 		&"restart":"结算后再来一局",
@@ -21,17 +21,24 @@ const Groups := {
 		&"cast_perception":"感知术", &"cycle_findings":"切换感知目标",
 	},
 	"法术栏": {
-		&"spell_1":"栏位 1", &"spell_2":"栏位 2", &"spell_3":"栏位 3", &"spell_4":"栏位 4",
-		&"spell_5":"栏位 5", &"spell_6":"栏位 6", &"spell_7":"栏位 7", &"spell_8":"栏位 8",
-		&"spell_9":"栏位 9", &"spell_10":"栏位 10", &"spell_11":"栏位 11",
+		&"spell_1":"法术栏 1", &"spell_2":"法术栏 2", &"spell_3":"法术栏 3", &"spell_4":"法术栏 4",
+		&"spell_5":"法术栏 5", &"spell_6":"法术栏 6", &"spell_7":"法术栏 7", &"spell_8":"法术栏 8",
+		&"spell_9":"法术栏 9", &"spell_10":"法术栏 10", &"spell_11":"法术栏 11",
 	},
 	"小游戏": {
 		&"trial_pause":"暂停小游戏", &"pick_hit":"撬锁确认", &"retry":"重试挣扎", &"reveal":"显示挂钩",
 	},
 }
 const SpellKeys := [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9,KEY_0,KEY_MINUS]
-const Extra := {&"map":KEY_M, &"history":KEY_H, &"restart":KEY_R, &"trial_pause":KEY_P, &"pick_hit":KEY_SPACE, &"retry":KEY_R, &"reveal":KEY_V}
+const Extra := {&"interrupt":KEY_X, &"map":KEY_M, &"history":KEY_H, &"restart":KEY_R, &"trial_pause":KEY_P, &"pick_hit":KEY_SPACE, &"retry":KEY_R, &"reveal":KEY_V}
 const Movement := [&"move_west",&"move_east",&"move_north",&"move_south"]
+# Shared with the expanded map. These shortcuts only compete with its toggle.
+const MapCommands := {
+	KEY_HOME:&"player", KEY_END:&"tracked", KEY_BACKSPACE:&"clear",
+	KEY_PAGEUP:&"previous", KEY_PAGEDOWN:&"next",
+	KEY_EQUAL:&"zoom_in", KEY_KP_ADD:&"zoom_in", KEY_MINUS:&"zoom_out", KEY_KP_SUBTRACT:&"zoom_out",
+	KEY_0:&"reset_zoom", KEY_KP_0:&"reset_zoom",
+}
 const FallKeys := [KEY_A,KEY_D,KEY_W,KEY_S]
 # Only simultaneous controls compete. The field and modal trials share R and V by default.
 const Field := 1
@@ -74,6 +81,18 @@ func reload_keys() -> void:
 			var code = saved.get(String(action))
 			if code is int and allowed(code):
 				layout[action] = code
+	# Preserve all unrelated bindings from layouts saved before map key validation.
+	if layout[&"map"] in MapCommands:
+		for candidate in [Extra[&"map"]] + range(KEY_A, KEY_Z + 1) + range(KEY_1, KEY_9 + 1) + range(KEY_F1, KEY_F12 + 1):
+			if conflict(layout, &"map", candidate) == &"":
+				layout[&"map"] = candidate
+				break
+	# Older layouts may already use X for another field action.
+	if not saved is Dictionary or not saved.has("interrupt"):
+		for code in [KEY_X] + range(KEY_A, KEY_Z + 1) + range(KEY_F1, KEY_F12 + 1):
+			if conflict(layout, &"interrupt", code) == &"":
+				layout[&"interrupt"] = code
+				break
 	_apply(layout if valid(layout) else defaults)
 
 static func allowed(code: int) -> bool:
@@ -90,7 +109,7 @@ static func conflict(layout: Dictionary, action: StringName, code: int) -> Strin
 	return &""
 
 static func valid(layout: Dictionary) -> bool:
-	if layout.size() != defaults.size(): return false
+	if layout.size() != defaults.size() or layout.get(&"map") in MapCommands: return false
 	for action in defaults:
 		if not layout.get(action) is int or not allowed(layout[action]) or conflict(layout, action, layout[action]) != &"":
 			return false
@@ -131,6 +150,11 @@ static func matches(event: InputEventKey, action: StringName) -> bool:
 static func key_name(code: int) -> String:
 	if code >= KEY_EXCLAM and code <= KEY_ASCIITILDE: return String.chr(code)
 	match code:
+		KEY_KP_ADD: return "Num+"
+		KEY_KP_SUBTRACT: return "Num−"
+		KEY_KP_MULTIPLY: return "Num×"
+		KEY_KP_DIVIDE: return "Num/"
+		KEY_KP_PERIOD: return "Num."
 		KEY_SPACE: return "空格"
 		KEY_SHIFT: return "Shift"
 		KEY_TAB: return "Tab"
@@ -140,6 +164,14 @@ static func key_name(code: int) -> String:
 		KEY_DELETE: return "Del"
 		KEY_INSERT: return "Ins"
 	return OS.get_keycode_string(code).replace("Kp ", "Num")
+
+static func fit_key(font: Font, text: String, width: float, points: int) -> int:
+	var span := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	if span <= width: return points
+	points = maxi(1, floori(points * width / span))
+	while points > 1 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > width:
+		points -= 1
+	return points
 
 static func label(action: StringName) -> String:
 	return key_name(bindings[action])

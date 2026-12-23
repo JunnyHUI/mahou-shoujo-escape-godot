@@ -46,14 +46,14 @@ func run() -> void:
 	belt = body.binding_at(SITE)
 	check(p.escape.start(SITE, Method.STRUGGLE), "start tight struggle")
 	p.escape.balance.zone_scored.emit()
-	check(belt.durability == 120.0 - 1.25, "live strength without final hand multiplier")
+	check(belt.durability == 108.0 - 1.25, "live strength without final hand multiplier")
 	p.escape.cancel()
 	belt.set_fit(0.65)
 	belt.oiled_slips = 3
 	check(p.escape.start(SITE, Method.SLIP), "start fitted slip")
 	p.escape.slip_round.stroke_resolved.emit(Slip.Grade.CLEAN)
-	check(is_equal_approx(39.0 - belt.slip_durability, stroke * 1.35 * 2) and belt.oiled_slips == 2, "oil stacks once")
-	var next_factor := 2.0 - belt.slip_durability / 60.0
+	check(is_equal_approx(35.1 - belt.slip_durability, stroke * 1.35 * 2) and belt.oiled_slips == 2, "oil stacks once")
+	var next_factor := 2.0 - belt.slip_durability / 54.0
 	var before := belt.slip_durability
 	p.escape.slip_round.stroke_resolved.emit(Slip.Grade.CLEAN)
 	check(is_equal_approx(before - belt.slip_durability, stroke * next_factor * 2), "recompute progress between strokes")
@@ -71,24 +71,24 @@ func run() -> void:
 	check(p.escape.start(SITE, Method.SLIP), "start loose channel")
 	p.escape.advance(5.0)
 	check(not body.is_worn(SITE), "channel releases target")
-	check(is_equal_approx(start_stamina - p.stamina, 3.0 * 1.362917984), "only charge elapsed time")
+	check(is_equal_approx(start_stamina - p.stamina, 3.0 * 1.226626186), "only charge elapsed time")
 	body.equip_binding(SITE, Binding.Kind.BELT)
 	belt = body.binding_at(SITE)
 	belt.set_fit(0.5)
 	belt.oiled_slips = 3
 	used = body.advance_loose_escape(SITE, Method.SLIP, p.struggle_strength_at, p.dexterity_at, 5.0, true, true)
-	check(is_equal_approx(used, 1.362917984 / 2) and belt.oiled_slips == 2, "oiled channel costs one use")
+	check(is_equal_approx(used, 1.226626186 / 2) and belt.oiled_slips == 2, "oiled channel costs one use")
 	body.equip_binding(SITE, Binding.Kind.BELT)
 	belt = body.binding_at(SITE)
-	belt.receive_escape_damage(60.0, Method.STRUGGLE, true)
+	belt.receive_escape_damage(54.0, Method.STRUGGLE, true)
 	body.advance_loose_escape(SITE, Method.STRUGGLE, p.struggle_strength_at, p.dexterity_at, 1.0, false, true)
-	check(is_equal_approx(60.0 - belt.durability, 120.0 * (exp(14.0 / 1.35 * 1.25 / 120.0) - 1)), "continuous strength scaling")
+	check(is_equal_approx(54.0 - belt.durability, 108.0 * (exp(14.0 / 1.35 * 1.25 / 108.0) - 1)), "continuous strength scaling")
 	belt.set_fit(1.0)
-	belt.receive_escape_damage(59.4, Method.STRUGGLE, true)
+	belt.receive_escape_damage(53.4, Method.STRUGGLE, true)
 	belt.has_lock = true
 	game = Balance.new(belt, 5, 42)
 	body.resolve_escape(SITE, Method.STRUGGLE, p.struggle_strength_at, p.dexterity_at, game, Slip.Grade.CLEAN)
-	check(belt.durability == 60.0 and is_equal_approx(game.result_damage, 0.6), "lock floor still caps damage")
+	check(belt.durability == 54.0 and is_equal_approx(game.result_damage, 0.6), "lock floor still caps damage")
 	current_scene.get_node("Overlay/Location/PauseMenu")._return_to_title()
 	await scene_changed
 	await create_timer(0.4).timeout

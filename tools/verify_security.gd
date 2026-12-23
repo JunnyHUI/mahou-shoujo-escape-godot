@@ -75,9 +75,9 @@ func _shutdown():
 	s.advance(2.99)
 	check(unit.health==0,"security: delay")
 	s.advance(0.02)
-	check(unit.health==42 and unit.stock==7 and unit.mode==Patrol.Mode.RETURN and unit.collision_layer>0,"security: restored")
+	check(unit.health==roundi(Patrol.DRONE_HEALTH*1.75) and unit.stock==7 and unit.mode==Patrol.Mode.RETURN and unit.collision_layer>0,"security: restored")
 	unit.take_hit(999,false)
-	check(stage.get_node("GroundItems").get_child_count()==count,"security: no second bonus")
+	check(stage.get_node("GroundItems").get_child_count()==count+1 and stage.get_node("GroundItems").get_child(-1).item.is_shard,"security: repeat drone drops only a shard")
 	check(unit.repair_left==240 and unit.repair_count==1,"security: second repair adds three minutes")
 	unit.cargo.append(stage.Loot.master_key())
 	s.advance(239.9)
@@ -87,12 +87,14 @@ func _shutdown():
 	unit.take_hit(999,false)
 	check(unit.repair_left==420 and unit.repair_count==2,"security: third repair adds six minutes")
 	check(e.units[1].repair_count==0,"security: counts are per unit")
-	check(stage.get_node("GroundItems").get_child_count()==count+1 and unit.cargo.is_empty(),"security: actual cargo survives bonus gate")
+	check(stage.get_node("GroundItems").get_child_count()==count+3 and unit.cargo.is_empty(),"security: actual cargo survives bonus gate")
 
 func _reinforce():
 	# Leave one minute on the third repair before starting the temporary alarm wave.
 	s.advance(360)
+	e._quiet_seconds = 89.0
 	for i in 6: e.trigger_alarm(stage.player.global_position)
+	check(e._quiet_seconds==0.0,"quiet: alarm resets elapsed time")
 	check(s.live_count()==16 and e.units.size()==17,"security: alarm cap")
 	var extra = e.units.back()
 	check(extra.reinforcement and extra.mode==Patrol.Mode.INVESTIGATE,"security: alarm investigation")
@@ -118,7 +120,8 @@ func _reinforce():
 	for unit in e.units:
 		if unit.kind==Patrol.Kind.BOX:
 			unit.take_hit(999,false)
-			check(unit.repair_left==120,"security: independent first box repair")
+			if unit.iron: check(unit.repair_left==0,"security: no boss repair")
+			else: check(unit.repair_left==120,"security: independent first box repair")
 	e.call_box()
 	e._advance_dispatch(4.9)
 	check(e._dispatch==null,"security: summon delay")
@@ -140,12 +143,54 @@ func run() -> void:
 	bind_stage()
 	stage.player.invisible_left = 90.0
 	for slot in stage.player.body._worn.keys(): stage.player.body._remove_binding(slot)
+	e.change_alert(19)
+	stage.player.invisible_left = 0.0
+	e.units[0].begin_chase(false)
+	e._quiet_seconds = 89.0
+	e._advance_quiet(1.0)
+	check(e._quiet_seconds==0.0,"quiet: spotted before deadline")
+	e.units[0].disengage()
+	stage.player.invisible_left = 90.0
+	e._advance_quiet(89.9)
+	check(e.alert.value==19,"quiet: too soon")
+	e._advance_quiet(0.1)
+	check(e.alert.value==17,"quiet: first period")
+	e._advance_quiet(90.0)
+	check(e.alert.value==15,"quiet: second period")
+	var listener = e.units[0]
+	var origin = listener.global_position
+	var areas: Array[Rect2] = [Rect2(origin-Vector2.ONE,Vector2.ONE*2)]
+	e._investigate_at(origin,areas,1.0)
+	listener.advance_investigation(5.0)
+	check(e.alert.value==13,"quiet: sound checked")
+	e._advance_quiet(19.5)
+	e._investigate_at(origin,areas,1.0)
+	listener.advance_investigation(5.0)
+	check(e.alert.value==13,"quiet: shared cooldown")
+	e._advance_quiet(0.5)
+	e._investigate_at(origin,areas,1.0)
+	listener.advance_investigation(5.0)
+	check(e.alert.value==11,"quiet: second sound after 20 seconds")
+	e._advance_quiet(20.0)
+	e._investigate_at(origin,areas,1.0,false)
+	listener.advance_investigation(5.0)
+	check(e.alert.value==11,"quiet: radio alarm excluded")
+	e.change_alert(8)
+	e._check_result(true)
+	e._check_result(true)
+	check(e.alert.value==6,"quiet: consecutive checks")
+	e._check_result(false)
+	e._check_result(true)
+	check(e.alert.value==4,"quiet: broken streak")
+	e._passed_last_check=false
 	_counts()
 	_shutdown()
 	await _reinforce()
 	await _terminal(0,true)
 	var box = e.units.filter(func(unit): return unit.kind==Patrol.Kind.BOX).front()
 	box.global_position = stage.player.global_position + Vector2.RIGHT*150
+	var ground := stage.get_node("GroundItems") as Node
+	var start_drops := ground.get_child_count()
 	box.take_hit(999,false)
 	s.advance(120)
 	box.take_hit(999,false)
@@ -153,13 +198,35 @@ func run() -> void:
 	s.advance(300)
 	box.take_hit(999,false)
 	check(box.repair_left==480,"security: third box repair")
+	var shards := ground.get_children().slice(start_drops).filter(func(g): return g.item and g.item.is_shard)
+	check(shards.size()==3 and shards.all(func(g): return g.item.rarity==3 and g.item.effect_fraction==0.4 and g.item.quantity==1),"security: each box death drops a rare shard")
+	var bag = stage.player.inventory
+	var left = bag.Slot.LEFT_HAND
+	var right = bag.Slot.RIGHT_HAND
+	for i in 3:
+		check(bag.receive(stage.Loot.shard(2),left,1),"security: collect shard")
+	check(bag.item_at(left).quantity==3 and not bag.can_receive(left,stage.Loot.shard(2)),"security: stack capped at three")
+	check(bag.receive(stage.Loot.shard(2),right,1) and bag.item_at(right).quantity==1,"security: fourth shard uses a new slot")
+	check(not bag.can_stack(bag.item_at(right),stage.Loot.shard(3)),"security: shard grades do not mix")
+	bag.use_held(right)
+	check(not bag.item_at(right),"security: single-use shard removed")
 	await _terminal(Security.Command.MAINTENANCE)
 	var drone = e.units[0]
 	drone.take_hit(999,false)
 	s.advance(175)
 	check(drone.repair_left==60 and not s.execute(1),"security: paused repair and single use")
+	e._quiet_seconds = 42.0
+	e._noise_cooldown = 12.0
+	e._passed_last_check = true
 	var snap := State.capture(stage)
 	check(State.Slots._can_restore(snap),"security: valid save")
+	var bad_stack := snap.duplicate(true)
+	var record: Array = bad_stack.items.records[bad_stack.items.held[left]-1]
+	record[1] = 4
+	check(not State.Slots._can_restore(bad_stack),"security: reject invalid shard count")
+	record[1] = 3
+	record[10].shard = 3
+	check(not State.Slots._can_restore(bad_stack),"security: reject mixed shard grades")
 	var broken := snap.duplicate(true)
 	broken.shift.security.command = 4
 	check(not State.Slots._can_restore(broken),"security: reject invalid terminal")
@@ -173,7 +240,9 @@ func run() -> void:
 	broken.shift.units[0].repair_left = 481.0
 	check(not State.Slots._can_restore(broken),"security: reject excess repair time")
 	var legacy := snap.duplicate(true)
+	for key in ["_quiet_seconds","_noise_cooldown","_passed_last_check","_noise_epoch"]: legacy.shift.timers.erase(key)
 	for row in legacy.shift.units:
+		row.erase("noise_epoch")
 		row.erase("repair_count")
 		row.repair_left = minf(row.repair_left,120.0)
 	check(State.Slots._can_restore(legacy),"security: accept pre-counter save")
@@ -185,7 +254,14 @@ func run() -> void:
 		await scene_changed
 		await physics_frame
 		bind_stage()
+		check(absf(e._quiet_seconds-42.0)<0.2 and absf(e._noise_cooldown-12.0)<0.2 and e._passed_last_check,"quiet: restore timing and streak")
 		drone = e.units[0]
+		bag = stage.player.inventory
+		var stack = bag.item_at(left)
+		check(stack and stack.is_shard and stack.effect_fraction==0.25 and stack.quantity==3,"security: restore shard stack")
+		for i in [2,1,0]:
+			bag.use_held(left)
+			check((not bag.item_at(left)) if i==0 else (stack.quantity==i and stack.stack_members.size()==i-1 and stack.usable()),"security: consume one shard")
 		check(s.command==0 and absf(s.remaining-5)<0.2 and drone.repair_left==60 and drone.bonus_claimed,"security: restore timers and loot")
 		box = e.units.filter(func(unit): return unit.kind==Patrol.Kind.BOX).front()
 		check(box.repair_count==2 and box.repair_left>470,"security: reload extended timer")
@@ -207,7 +283,14 @@ func run() -> void:
 	stage.reset_after_custody()
 	check(s.execute(2) and e.alert.value==70,"security: high floor")
 	stage.reset_after_custody()
+	e.change_alert(-8)
+	check(e.alert.value==70 and s.reduction()==15,"security: only records bypass floor")
+	await _terminal(Security.Command.RECORDS)
+	check(e.alert.value==55,"security: records remove high alert")
+	stage.reset_after_custody()
+	e.change_alert(-55)
 	check(not s.execute(2) and s.command<0,"security: no wasted charge")
+	e.change_alert(70)
 	await _terminal(Security.Command.TRACKING)
 	await physics_frame
 	await physics_frame

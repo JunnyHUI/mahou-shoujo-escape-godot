@@ -90,6 +90,8 @@ func check_posture(p: Actor, bar) -> void:
 	p._advance_posture(0.05)
 	var paid := p.stamina
 	check(p.posture_target == Pose.CROUCHING and p.posture_progress > 0.0, "pose transition underway")
+	bar._refresh_actions()
+	check(bar.transition_bar.visible and bar.transition_bar.get_parent() == bar.buttons[Pose.CROUCHING] and is_equal_approx(bar.transition_bar.value,p.posture_progress), "pose: sweep tracks actual target and progress")
 	press(stand.physical_keycode)
 	press(stand.physical_keycode,false)
 	bar._refresh_actions()

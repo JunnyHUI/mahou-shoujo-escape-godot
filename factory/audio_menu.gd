@@ -10,6 +10,7 @@ const Dial := preload("res://factory/art/alert_dial.svg")
 const SAMPLES := {
 	&"Voice": [preload("res://factory/audio/albion/field/sense/1-01.wav"), -5.0],
 	&"Motor": [preload("res://player/vibration/a1.wav"), -12.0],
+	&"Speaker": [preload("res://factory/audio/speaker/rain-love.ogg"), -12.0],
 	&"Effects": [preload("res://factory/audio/field/unlock.wav"), -10.0],
 	&"Interface": [preload("res://factory/audio/ui_success.wav"), -9.0]
 }
@@ -21,6 +22,21 @@ var sliders := {}
 var mutes := {}
 var tests := {}
 var dirty := false
+var _restore := {}
+var compare: Button
+var _opening := {}
+var _edited := {}
+var _selected := &"Master"
+var reset_button: Button
+var _before_reset := {}
+var _resetting := false
+var readouts := {}
+var _pulses := {}
+var _dragging: HSlider
+var _playing: StringName
+var _duration := 0.0
+var _peak := 0.0
+var _bus := 0
 var audio_page := VBoxContainer.new()
 var keyboard := preload("res://factory/keyboard_menu.gd").new()
 var sound_tab: Button
@@ -37,7 +53,9 @@ func _ready() -> void:
 	for timer in [cutoff, commit]:
 		timer.one_shot = true
 		add_child(timer)
-	cutoff.timeout.connect(preview.stop)
+	set_process(false)
+	cutoff.timeout.connect(_stop_preview)
+	preview.finished.connect(_stop_preview)
 	commit.timeout.connect(_save)
 	var center := CenterContainer.new()
 	add_child(center)
@@ -53,6 +71,9 @@ func _ready() -> void:
 	var title := Style.label("设置", 30, Style.Print, true)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	header.add_child(title)
+	compare = _button(header,"用原值",110)
+	compare.pressed.connect(_compare)
+	header.add_child(keyboard.lookup)
 	sound_tab = _button(header, "音量", 110)
 	keys_tab = _button(header, "按键", 110)
 	for tab in [sound_tab,keys_tab]:
@@ -63,16 +84,23 @@ func _ready() -> void:
 	column.add_child(audio_page)
 	audio_page.add_theme_constant_override("separation",14)
 	column.add_child(keyboard)
+	# Keep the tab strip under the pointer when switching pages.
+	for page in [audio_page,keyboard]: page.custom_minimum_size.y = 500
 	_page(false)
 	for key: StringName in Mix.CHANNELS:
 		_row(audio_page, key)
 		if key == &"Master": audio_page.add_child(HSeparator.new())
+	_opening = _snapshot()
 	_refresh_tests()
 	sliders[&"Master"].grab_focus()
 
 func _page(keys: bool) -> void:
-	preview.stop()
+	_stop_preview()
+	if keyboard.visible != keys:
+		Style.reveal(keyboard if keys else audio_page)
 	keyboard.stop()
+	compare.visible = not keys
+	keyboard.lookup.visible = keys
 	keyboard.visible = keys
 	audio_page.visible = not keys
 	keys_tab.set_pressed_no_signal(keys)
@@ -109,6 +137,8 @@ func _button(row: Container, caption: String, width: int, audition := false) -> 
 
 func _row(column: Container, key: StringName) -> void:
 	var row := HBoxContainer.new()
+	row.size_flags_vertical = SIZE_EXPAND_FILL
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 15)
 	column.add_child(row)
 	var pair: Array = Mix.levels[key]
@@ -117,31 +147,61 @@ func _row(column: Container, key: StringName) -> void:
 	var mute := _button(row, "", 50)
 	mutes[key] = mute
 	mute.toggle_mode = true
-	mute.button_pressed = pair[1]
+	mute.button_pressed = pair[1] or pair[0] == 0
 	var title := Style.label(caption, 20, tone if key == &"Master" else Style.Print)
 	title.custom_minimum_size.x = 86
 	row.add_child(title)
 	var slider := HSlider.new()
 	sliders[key] = slider
 	slider.accessibility_name = caption
+	slider.focus_entered.connect(func(): _selected = key)
 	slider.custom_minimum_size = Vector2(326, 54)
+	slider.size_flags_horizontal = SIZE_EXPAND_FILL
 	slider.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	slider.value = pair[0]
+	_restore[key] = pair[0] if pair[0] > 0 else 100
+	slider.scrollable = false
+	if not OS.has_feature("mobile"):
+		slider.tooltip_text = "滚轮 ±5%　Shift + 滚轮 ±1%　M 静音"
+		if key != &"Master": slider.tooltip_text += "　空格试听"
+	slider.gui_input.connect(_wheel.bind(slider))
+	slider.drag_started.connect(func():
+		_dragging = slider
+		if slider.value > 0: _restore[key] = slider.value
+	)
+	slider.drag_ended.connect(func(_changed): _dragging = null)
 	for state in ["grabber", "grabber_highlight"]:
 		slider.add_theme_icon_override(state, Dial)
 	slider.add_theme_stylebox_override("slider", Style.box(Style.Rim, Color.TRANSPARENT, 0, 4, 4))
 	for state in ["grabber_area", "grabber_area_highlight"]:
 		slider.add_theme_stylebox_override(state, Style.box(tone, Color.TRANSPARENT, 0, 4, 4))
 	slider.draw.connect(func():
+		var x_tip := 12+(slider.size.x-24)*slider.ratio
+		if _playing == key:
+			var step := (slider.size.x-24)/36
+			for bar in 36:
+				var lit := bar < _peak*36
+				var color := Style.Mint if bar<30 else Night.Gold
+				slider.draw_rect(Rect2(12+step*bar,6,step-2,4),color if lit else Color(color,.14))
+		var reference := _before_reset if not _before_reset.is_empty() else (_edited if not _edited.is_empty() else _opening)
+		if not reference.is_empty():
+			var old: Array = reference.levels[key]
+			if old[0] != slider.value:
+				var x_old: float = 12+(slider.size.x-24)*old[0]/100.0
+				slider.draw_line(Vector2(x_old,17),Vector2(x_old,35),Style.Ink,5)
+				slider.draw_line(Vector2(x_old,17),Vector2(x_old,35),Style.Mint,2)
+		if get_viewport().gui_get_hovered_control() == slider or slider.has_focus():
+			slider.draw_arc(Vector2(x_tip,slider.size.y*.5),16,0,TAU,36,Color(tone,.64),1.5,true)
 		for i in range(1,10):
 			var x := roundf(12+(slider.size.x-24)*i/10.0)
-			slider.draw_line(Vector2(x,37),Vector2(x,44 if i == 5 else 40),Color(tone,.64),1)
+			slider.draw_line(Vector2(x,37),Vector2(x,44 if i == 5 else 40),Color(tone,.95 if x <= x_tip else .34),1)
 	)
 	row.add_child(slider)
-	var label := Style.label("", 19, Style.Print)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	label.custom_minimum_size.x = 60
-	row.add_child(label)
+	var label := _button(row,"",82)
+	label.add_theme_font_size_override("font_size",18)
+	readouts[key] = label
+	label.tooltip_text = "恢复%s至 100%%" % caption
+	label.pressed.connect(_set_level.bind(key,100,false))
 	mute.draw.connect(func():
 		var silent := mute.button_pressed or slider.value == 0
 		speaker(mute, mute.size * 0.5, silent, Style.Quiet if silent else tone)
@@ -152,54 +212,151 @@ func _row(column: Container, key: StringName) -> void:
 		mute.accessibility_name = mute.tooltip_text
 		mute.queue_redraw()
 		slider.modulate.a = 0.52 if silent else 1.0
-		label.text = "静音" if mute.button_pressed else "%d%%" % slider.value
-		label.add_theme_color_override("font_color", Style.Quiet if silent else tone)
+		label.text = "静音" if silent and slider.value > 0 else "%d%%" % slider.value
+		label.accessibility_name = label.tooltip_text + " · " + label.text
+		label.disabled = not silent and slider.value == 100
+		for state in ["font_color","font_disabled_color"]:
+			label.add_theme_color_override(state,Style.Quiet if silent else tone)
 	refresh.call()
 	slider.value_changed.connect(func(_amount: float):
-		mute.set_pressed_no_signal(false)
+		var old: int = Mix.levels[key][0]
+		if slider.value == 0 and old > 0 and _dragging != slider:
+			_restore[key] = old
+		mute.set_pressed_no_signal(slider.value == 0)
 		refresh.call()
 		_change(key)
 	)
 	mute.toggled.connect(func(_on: bool):
 		if slider.value == 0:
-			slider.value = 100
+			slider.value = _restore[key]
 			return
 		refresh.call()
 		_change(key)
 	)
 	if key == &"Master":
-		var reset := _button(row, "重置", 80)
-		reset.tooltip_text = "恢复全部音量"
-		reset.pressed.connect(_reset)
+		reset_button = _button(row, "重置", 80)
+		reset_button.pressed.connect(_reset)
 	else:
 		var test := _button(row, "试听", 80, true)
 		test.accessibility_name = "试听" + caption
 		test.pressed.connect(_listen.bind(key))
+		test.draw.connect(_draw_preview.bind(test,key))
 		tests[key] = test
+	for control in row.get_children():
+		control.size_flags_vertical = SIZE_SHRINK_CENTER
+
+func _wheel(event: InputEvent, slider: HSlider) -> void:
+	if not event is InputEventMouseButton or not event.pressed: return
+	if event.button_index not in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]: return
+	slider.accept_event()
+	slider.grab_focus()
+	var step := 1 if event.shift_pressed else 5
+	slider.value += step if event.button_index == MOUSE_BUTTON_WHEEL_UP else -step
 
 func _change(key: StringName) -> void:
+	if not _resetting and (not _before_reset.is_empty() or not _edited.is_empty()):
+		_before_reset = {}
+		_edited = {}
+		for control in sliders.values(): control.queue_redraw()
 	Mix.adjust(key, int(sliders[key].value), mutes[key].button_pressed)
 	_refresh_tests()
 	dirty = true
 	commit.start(0.35)
 
 func _refresh_tests() -> void:
+	compare.disabled = _edited.is_empty() and Mix.levels == _opening.levels
+	compare.text = "用原值" if _edited.is_empty() else "用新值"
+	compare.tooltip_text = "切换到打开设置时的音量" if _edited.is_empty() else "切换到刚调好的音量"
+	var undo := not _before_reset.is_empty()
+	reset_button.text = "撤销" if undo else "重置"
+	reset_button.tooltip_text = "撤销全部音量重置" if undo else "恢复全部音量"
+	reset_button.disabled = not undo and Mix.levels.values().all(func(pair): return pair == [100,false])
 	var muted := AudioServer.is_bus_mute(0)
 	for key in tests:
 		tests[key].disabled = muted or AudioServer.is_bus_mute(AudioServer.get_bus_index(key))
+		tests[key].tooltip_text = ("总音量已静音" if muted else "该声道已静音") if tests[key].disabled else ""
+
+	if _playing and tests[_playing].disabled: _stop_preview()
+
+func _draw_preview(button: Button, key: StringName) -> void:
+	if key != _playing: return
+	var x := (button.size.x-12)*clampf(preview.get_playback_position()/_duration,0,1)
+	var origin := Vector2(6, button.size.y-6)
+	button.draw_line(origin,origin+Vector2.RIGHT*x,Style.Mint,3,true)
+	Style.spark(button,origin+Vector2.RIGHT*x,4,Style.Mint)
+
+func _process(delta: float) -> void:
+	var db := maxf(AudioServer.get_bus_peak_volume_left_db(_bus,0),AudioServer.get_bus_peak_volume_right_db(_bus,0))
+	_peak = maxf(move_toward(_peak,0,delta*2.8),clampf((db+54.0)/54.0,0,1))
+	sliders[_playing].queue_redraw()
+	tests[_playing].queue_redraw()
+
+func _stop_preview() -> void:
+	if not _playing: return
+	preview.stop()
+	cutoff.stop()
+	set_process(false)
+	var test: Button = tests[_playing]
+	test.text = "试听"
+	test.accessibility_name = "试听" + Mix.CHANNELS[_playing]
+	test.queue_redraw()
+	sliders[_playing].queue_redraw()
+	_playing = &""
 
 func _listen(key: StringName) -> void:
-	preview.stop()
+	var repeat := _playing == key
+	_stop_preview()
+	if repeat: return
+	_playing = key
+	tests[key].text = "停止"
+	tests[key].accessibility_name = "停止" + Mix.CHANNELS[key]
+	_peak = 0.0
+	_bus = AudioServer.get_bus_index(key)
 	preview.bus = key
 	preview.stream = SAMPLES[key][0]
 	preview.volume_db = SAMPLES[key][1]
 	preview.play()
-	cutoff.start(2.5)
+	_duration = minf(2.5,preview.stream.get_length())
+	set_process(true)
+	cutoff.start(_duration)
+
+func _set_level(key: StringName, amount: int, muted: bool) -> void:
+	var slider: HSlider = sliders[key]
+	if slider.value == amount and mutes[key].button_pressed == muted: return
+	if _pulses.has(key): _pulses[key].kill()
+	var pulse := slider.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_pulses[key] = pulse
+	slider.self_modulate = Color(1.4,1.55,1.45)
+	pulse.tween_property(slider,"self_modulate",Color.WHITE,.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	slider.value = amount
+	mutes[key].button_pressed = muted or amount == 0
+
+func _snapshot() -> Dictionary:
+	return {"levels":Mix.levels.duplicate(true),"restore":_restore.duplicate()}
+
+func _apply_levels(snapshot: Dictionary) -> void:
+	_resetting = true
+	for key in sliders:
+		var pair: Array = snapshot.levels[key] if snapshot else [100,false]
+		_set_level(key,pair[0],pair[1])
+		sliders[key].queue_redraw()
+	if snapshot: _restore = snapshot.restore.duplicate()
+	_resetting = false
+	_refresh_tests()
+
+func _compare() -> void:
+	_before_reset = {}
+	var original := _edited.is_empty()
+	var snapshot := _opening if original else _edited
+	_edited = _snapshot() if original else {}
+	_apply_levels(snapshot)
 
 func _reset() -> void:
-	for key in sliders:
-		mutes[key].button_pressed = false
-		sliders[key].value = 100
+	_stop_preview()
+	var snapshot := _before_reset
+	_before_reset = _snapshot() if snapshot.is_empty() else {}
+	_edited = {}
+	_apply_levels(snapshot)
 
 func _save() -> void:
 	if not dirty: return
@@ -210,16 +367,44 @@ func _exit_tree() -> void:
 	_save()
 
 func _back() -> void:
-	preview.stop()
+	_stop_preview()
 	hide()
 	closed.emit()
 	queue_free()
+
+func _channel_key(event: InputEventKey) -> bool:
+	if not sliders[_selected].has_focus(): return false
+	var keys := Mix.CHANNELS.keys()
+	match event.keycode:
+		KEY_UP, KEY_DOWN:
+			var step := 1 if event.keycode==KEY_DOWN else -1
+			sliders[keys[posmod(keys.find(_selected)+step,keys.size())]].grab_focus()
+		KEY_M:
+			if not event.echo: mutes[_selected].button_pressed = not mutes[_selected].button_pressed
+		KEY_SPACE:
+			if not event.echo and tests.has(_selected) and not tests[_selected].disabled: _listen(_selected)
+		KEY_HOME, KEY_END:
+			sliders[_selected].value = 0 if event.keycode==KEY_HOME else 100
+		_: return false
+	return true
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree(): return
 	if keyboard.visible and keyboard.handle(event):
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("ui_cancel") or (event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_B,JOY_BUTTON_START]):
+	if not keyboard.cancel.visible and event is InputEventKey and event.pressed:
+		if event.keycode==KEY_TAB and event.ctrl_pressed:
+			if not event.echo:
+				_page(not keyboard.visible)
+				if keyboard.visible: keyboard.tabs[keyboard.page].grab_focus()
+				else: sliders[_selected].grab_focus()
+			get_viewport().set_input_as_handled()
+			return
+		if audio_page.visible and not event.get_modifiers_mask() and _channel_key(event):
+			get_viewport().set_input_as_handled()
+			return
+	var secondary: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed
+	if secondary or event.is_action_pressed("ui_cancel") or (event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_B,JOY_BUTTON_START]):
 		get_viewport().set_input_as_handled()
 		_back()

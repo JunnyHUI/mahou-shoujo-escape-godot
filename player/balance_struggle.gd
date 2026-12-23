@@ -4,6 +4,9 @@ const Binding := preload("res://player/restraint.gd")
 signal zone_scored
 signal hold_lost
 enum Phase { READY, ACTIVE, FINISHED }
+const SAVE_FIELDS := ["phase","strength","dexterity","other_region_levels","result_damage","total_pairs","completed",
+	"active_side","second_side","zones","hold_factor","_base_hold","held","ends","dwell","extension","_strokes",
+	"_final_starts","_single_near","_single_span","_single_width","_single_hold","_tension"]
 const DRAIN := 4.0
 const TIGHT_PAIRS := 3
 const RAIL_LENGTH := 13.0
@@ -61,13 +64,14 @@ var _rng := RandomNumberGenerator.new()
 
 func _init(binding: Binding, effective_strength: int, layout_seed: int = randi(), effective_dexterity := 0) -> void:
 	_rng.seed = layout_seed
-	level = binding.level
-	_is_rope = binding.family == Binding.Family.ROPE
-	total_pairs = TIGHT_PAIRS if binding.state() == Binding.State.TIGHT else 2
-	var tier := binding.level - 1
+	# A mechanical grip uses the same rails without creating wearable equipment.
+	level = binding.level if binding else 1
+	_is_rope = binding != null and binding.family == Binding.Family.ROPE
+	total_pairs = TIGHT_PAIRS if not binding or binding.state() == Binding.State.TIGHT else 2
+	var tier := level - 1
 	rest_half = 0.5 * REST_LENGTH[tier]
 	ends = Vector2(rest_half, rest_half)
-	var wear := binding.remaining_ratio(Binding.Method.STRUGGLE)
+	var wear := binding.remaining_ratio(Binding.Method.STRUGGLE) if binding else 0.72
 	var excess := maxf(0.0, wear - 1.0)
 	var tension := wear + excess * (1.0 + 0.5 * excess)
 	_tension = tension

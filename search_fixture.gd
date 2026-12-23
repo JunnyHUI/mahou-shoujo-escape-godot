@@ -83,8 +83,20 @@ signal item_taken(item: Actor.Item)
 signal restocked
 var loot: Array[Actor.Item] = []
 var _pickup_pulse := 0.0
+var contents_seen := false
+var opened_once := false
 var searched:=false
 var searchable:=false
+
+# Keep equal grades in their original order, including priority keys.
+static func order_by_grade(entries: Array) -> void:
+	for i in range(1, entries.size()):
+		var entry = entries[i]
+		var at := i
+		while at > 0 and entries[at - 1].rarity > entry.rarity:
+			entries[at] = entries[at - 1]
+			at -= 1
+		entries[at] = entry
 
 func _ready() -> void:
 	set_process(false)

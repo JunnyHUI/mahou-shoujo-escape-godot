@@ -7,6 +7,7 @@ signal open_changed
 
 const SightShapes := preload("res://factory/sight_geometry.gd")
 const Actor := preload("res://player/player.gd")
+var breached := false
 var casts_floor_shadow := true
 var visual_panel: Texture2D
 var visual_handle: Texture2D
@@ -154,6 +155,7 @@ func grab(actor: Actor) -> bool:
 
 # Restored grips already have a slot and can be partway through a pull.
 func attach_grip(actor: Actor, slot: int) -> bool:
+	if breached: return false
 	if not actor.inventory.hold_handle(slot):
 		return false
 	_holder = actor

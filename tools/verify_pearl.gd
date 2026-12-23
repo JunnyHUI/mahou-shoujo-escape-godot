@@ -60,7 +60,7 @@ func check_reserve() -> void:
 	if not preload("res://factory/build_mode.gd").allows_tools():
 		check(not ResourceLoader.exists(dir+"pearl/拘束衣.png"), "reserve art stays out of public exports")
 		return
-	for asset in ["拘束衣","震动棒","插入式震动棒","震动棒附皮带","背祷式单手套","肛勾","拉珠"]:
+	for asset in ["铃铛项圈","拘束衣","震动棒","插入式震动棒","震动棒附皮带","背祷式单手套","肛勾","拉珠"]:
 		var path: String = dir + asset + ".png"
 		var white := Options.fabric(path)
 		check(white.resource_path == dir+"pearl/"+asset+".png", asset+" reserve path")
@@ -76,20 +76,57 @@ func check_reserve() -> void:
 	check(beads.get_pixel(402,504).g > source.get_pixel(402,504).g + .12, "crystal picks up backing")
 	for point in [Vector2i(404,451),Vector2i(402,561),Vector2i(404,637),Vector2i(379,679),Vector2i(549,611),Vector2i(315,561)]:
 		check(beads.get_pixelv(point) == source.get_pixelv(point), "reserve protected area " + str(point))
-	for asset in ["铃铛项圈","开口器","全身乳胶拘束衣2型"]:
+	var bell := Options.fabric(dir+"铃铛项圈.png").get_image()
+	var dark_bell: Image = load(dir+"铃铛项圈.png").get_image()
+	for pt in [Vector2i(16,10), Vector2i(12,33), Vector2i(13,36), Vector2i(68,33), Vector2i(71,64)]:
+		check(bell.get_pixelv(pt) == dark_bell.get_pixelv(pt) and bell.get_pixelv(pt).a > 0.9, "collar contour and hardware " + str(pt))
+	check(bell.get_pixel(41,49).g > dark_bell.get_pixel(41,49).g + .2, "collar contact shadow on white cloth")
+	for asset in ["开口器","全身乳胶拘束衣2型"]:
 		var path: String = dir + asset + ".png"
 		check(Options.fabric_path(path) == path, asset+" retains material")
+
+func check_collar(view: Art) -> void:
+	var actor := preload("res://player/player.tscn").instantiate()
+	actor.process_mode = Node.PROCESS_MODE_DISABLED
+	root.add_child(actor)
+	var body: Art.Body = actor.body
+	body.equip_binding(&"neck",State.Binding.Kind.COLLAR)
+	body.equip_binding(&"eyes",State.Binding.Kind.BLINDFOLD)
+	view.show_equipment(body)
+	var neck := body.binding_at(&"neck")
+	check(view.collar.visible and view.blindfold.visible and view.collar.get_index() > view.blindfold.get_index(), "collar above ordinary layers")
+	for kind in [State.Binding.Kind.JACKET,State.Binding.Kind.LATEX_SUIT,State.Binding.Kind.LATEX_SUIT_II]:
+		var slot := &"armbinder" if kind == State.Binding.Kind.JACKET else &"suit"
+		body.equip_binding(slot,kind)
+		view.show_equipment(body)
+		check(body.is_worn(slot) and not view.collar.visible and body.binding_at(&"neck") == neck, "outer neckline covers collar " + str(kind))
+		if slot == &"armbinder":
+			body.apply_tool(State.Binding.JACKET_UPPER,Method.CUT,1.0)
+			view.show_equipment(body)
+			check(body.jacket_wrist() and not body.jacket_upper() and not view.collar.visible, "light jacket covers collar")
+		body.set_sample_worn(slot,false,kind)
+		view.show_equipment(body)
+		check(view.collar.visible and body.binding_at(&"neck") == neck, "collar reappears " + str(kind))
+	actor.free()
 
 func run() -> void:
 	Options.settings_path = "user://outfit-test-%s-%s.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
 	change_scene_to_file("res://factory/title_screen.tscn")
 	await scene_changed
 	var button: Button = current_scene.get_node("Menu/Outfit")
+	check(not Options.pearl and button.text.begins_with("黑丝连体衣"), "default black outfit")
+	check_sheet(current_scene.character.material.get_shader_parameter("outfit"), false)
 	for white in [true, false, true]:
 		if Options.pearl != white: button.pressed.emit()
+		check(button.text.begins_with("白丝连体衣" if white else "黑丝连体衣"), "outfit label")
+		check(button.tooltip_text == ("换成黑丝连体衣" if white else "换成白丝连体衣"), "outfit switch hint")
 		check(Options.pearl == white and Options._saved_fabric() == white, "persisted fabric")
 		check_sheet(current_scene.character.material.get_shader_parameter("outfit"), white)
-		check_sheet(Marker.Atlas, white)
+		var cover: Image = current_scene.character.material.get_shader_parameter("outfit").get_image()
+		for point in [Vector2i(468,1210), Vector2i(509,1200)]:
+			check((cover.get_pixelv(point).g > .5) == white, "cover fold colour " + str(point))
+		check(cover.get_pixel(533,1174).g < .18, "cover strap remains dark")
+		check(Marker.base_sheet(Options.MarkerStyle.ORIGINAL,Marker.Actor.Posture.STANDING) == Marker.Field.Standing, "portrait palette preserves original map actor")
 		var view := Art.new()
 		root.add_child(view)
 		check_sheet(view.figure.surface.texture, white)
@@ -121,6 +158,7 @@ func run() -> void:
 				var corner := Vector2i(frame.region.position)
 				check(plate.get_pixelv(corner+Vector2i(110, 12)).a < .04, "no diagonal strap on single band")
 				check(plate.get_pixelv(corner+Vector2i(226, 34)).a > .9, "single band keeps its leather")
+		if preload("res://factory/build_mode.gd").allows_tools(): check_collar(view)
 		view.free()
 	check_motion()
 	check_footwear()

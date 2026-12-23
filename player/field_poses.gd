@@ -6,6 +6,28 @@ const Original := preload("res://pixel_top/field_original.png")
 const Standing := preload("res://pixel_top/field_standing.png")
 const Poses := preload("res://pixel_top/field_poses.png")
 
+const SantaHat := preload("res://pixel_top/santa_hat.png")
+
+# Offsets from the standing crown in the same 40 x 52 frame. The original
+# lying pose rotates as one sprite, while PR4 has three separate head poses.
+static func hat_offset(pose: int, view: int, pr4: bool, row: int) -> Vector2:
+	match pose:
+		Actor.Posture.CROUCHING:
+			return Vector2(0, 2 if pr4 else 4)
+		Actor.Posture.SITTING:
+			if pr4 and (view != 2 or row & 1): return Vector2(-2 if view == 1 else 0, 0)
+			return Vector2(-3 if view == 1 else 0, 4)
+		Actor.Posture.SUPINE:
+			if not pr4: return Vector2(0, -6)
+			return [Vector2(0, 11), Vector2(8, 5), Vector2(-1, 0)][view]
+	return Vector2.ZERO
+
+static func draw_hat(canvas: CanvasItem, pose: int, view: int, stride: int, pr4: bool, row: int) -> void:
+	var tile := 0 if pose == Actor.Posture.SUPINE and not pr4 else view
+	if pose == Actor.Posture.STANDING and not row: tile += stride
+	var origin := Vector2(-20,-26) + hat_offset(pose,view,pr4,row)
+	canvas.draw_texture_rect_region(SantaHat, Rect2(origin,Vector2(40,18)), Rect2(40*tile,0,40,18))
+
 static func _part(canvas: CanvasItem, tile: int, y: int = 0, end: int = 52, x: int = 0, right: int = 40) -> void:
 	var size := Vector2(right - x, end - y)
 	@warning_ignore("integer_division")
@@ -85,6 +107,16 @@ static func draw(canvas: CanvasItem, pose: int, view: int, stride: int, restrain
 				# The gold boot trim is present even without a restraint. Place the
 				# same two-loop ankle wrap used for the seated side view over it.
 				canvas.draw_texture_rect_region(Poses, Rect2(-12, 8, 4, 4), Rect2(25, 52 + 36, 4, 4))
+
+# Align the standing fringe with the supine face. The back view supplies the
+# long strands behind the original outstretched arms, without the flared tips.
+static func draw_supine(canvas: CanvasItem) -> void:
+	canvas.draw_texture_rect_region(Standing, Rect2(-20, -24, 40, 19), Rect2(0, 8, 40, 19))
+	canvas.draw_texture_rect_region(Standing, Rect2(-20, -5, 40, 16), Rect2(80, 25, 40, 16))
+	_native(canvas, 12, 21, 26, 0, 0, 12, 29)
+	_native(canvas, 12, 26, 27, 0, 0, 11, 30)
+	_native(canvas, 12, 27, 28, 0, 0, 10, 31)
+	_native(canvas, 12, 28, 52)
 
 # Keep the standing head and torso at native pixel scale, with tucked knees and grounded boots.
 static func draw_crouch(canvas: CanvasItem, view: int) -> void:

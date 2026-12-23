@@ -3,6 +3,8 @@ extends Resource
 const Binding := preload("res://player/restraint.gd")
 enum Rarity { COMMON = 1, UNCOMMON, RARE }
 const RECORDING_LIMIT := 3
+const SHARD_LIMIT := 3
+var is_shard := false
 enum Category { DOCUMENT, RECORDING, TOOL, KEY }
 const RARITY_NAMES := ["", "普通", "罕见", "稀有"]
 const CATEGORY_NAMES := ["资料", "音像", "道具", "钥匙"]
@@ -11,6 +13,8 @@ const HEIGHT_NAMES := {Height.HIGH: "高", Height.MEDIUM: "中", Height.LOW: "�
 
 @export var is_needle := false
 @export var is_garter := false
+enum Relic { NONE, ORB, DAGGER }
+var relic := Relic.NONE
 @export var display_name: String
 @export var icon: Texture2D
 @export var inspect_model: PackedScene
@@ -49,7 +53,7 @@ func rarity_label() -> String:
 	return RARITY_NAMES[rarity]
 
 func stackable() -> bool:
-	return document_id != &"" or recording_id != &""
+	return is_shard or document_id != &"" or recording_id != &""
 
 func stack_items() -> Array:
 	return [self] + stack_members
@@ -120,7 +124,10 @@ func can_use_on(binding: Binding, point: StringName = &"") -> bool:
 func use_once() -> float:
 	if not usable():
 		return 0.0
-	if not reusable:
+	if is_shard and quantity > 1:
+		stack_members.pop_back()
+		quantity -= 1
+	elif not reusable:
 		uses_spent += 1
 	return effect_fraction
 
@@ -138,6 +145,7 @@ static func format_heights(heights: int) -> String:
 	return "、".join(labels)
 
 func description() -> String:
+	if relic: return display_name + " · 稀有\n" + inspection_note
 	if is_garter: return display_name + " · 罕见\n" + inspection_note
 	if stackable():
 		var summary := stack_summary()

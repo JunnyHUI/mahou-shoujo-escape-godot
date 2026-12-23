@@ -70,7 +70,9 @@ static func _build(source: Texture2D) -> ArrayMesh:
 	var key := [region, origin, atlas_size, rear]
 	if meshes.has(key): return meshes[key]
 	var xs := _axis(origin.x, origin.x + region.size.x, 276 if rear else 216, 474 if rear else 456)
-	var ys := _axis(origin.y, origin.y + region.size.y, 393 if rear else 252, 588 if rear else 348)
+	# Compact neck plates need enough vertical vertices to keep the buckle pinned.
+	var fine_bottom := 520 if origin.y >= 398 and origin.y < 456 and region.size.y <= 128 else 348
+	var ys := _axis(origin.y, origin.y + region.size.y, 393 if rear else 252, 588 if rear else fine_bottom)
 	var vertices := PackedVector2Array()
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()

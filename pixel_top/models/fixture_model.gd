@@ -2,7 +2,7 @@ extends Node3D
 
 # Inspection props use +Z as the wall normal and +Y as up.
 const Options := preload("res://factory/display_options.gd")
-enum Kind { GRILLE, DUCT, CRACK, HOOK, CART, CONSOLE, ELECTRONIC_SAFE, ELECTRONIC_SAFE_OPEN }
+enum Kind { GRILLE, DUCT, CRACK, HOOK, CART, CONSOLE, ELECTRONIC_SAFE, ELECTRONIC_SAFE_OPEN, ALARM_GATE }
 @export var kind: Kind
 const DARK := "#233344"
 const STEEL := "#728993"
@@ -13,15 +13,14 @@ var finishes := {}
 
 func _ready() -> void:
 	match kind:
+		Kind.ALARM_GATE: _alarm_gate()
 		Kind.GRILLE, Kind.DUCT: _vent(kind == Kind.GRILLE)
 		Kind.CRACK: _crack()
 		Kind.HOOK:
 			if Options.foundry: _hook()
 			else: _classic_hook()
 		Kind.CART: _cart()
-		Kind.CONSOLE:
-			if Options.foundry: _console()
-			else: _classic_console()
+		Kind.CONSOLE: _console()
 		Kind.ELECTRONIC_SAFE, Kind.ELECTRONIC_SAFE_OPEN: _electronic_safe(kind == Kind.ELECTRONIC_SAFE_OPEN)
 
 func _part(mesh: Mesh, at: Vector3, tint: String) -> MeshInstance3D:
@@ -228,35 +227,6 @@ func _cart() -> void:
 	_rod(Vector3(-.32,.435,0),Vector3(.535,1.42,-.59),.049,BRASS)
 	_rod(Vector3(.37,1.23,-.475),Vector3(.535,1.42,-.59),.061,PAINT)
 
-func _classic_console() -> void:
-	for side in [-1, 1]:
-		var x: float = side * 1.16
-		_box(Vector3(x,-.28,0),Vector3(.46,.85,1.04),PAINT)
-		_box(Vector3(x,-.71,0),Vector3(.49,.08,1.06),DARK)
-		for row in 3:
-			_box(Vector3(x,.01-row*.12,.53),Vector3(.31,.04,.03),DARK)
-	_box(Vector3(0,-.31,-.47),Vector3(2.1,.46,.1),DARK)
-	_box(Vector3(0,.15,0),Vector3(2.90,.14,1.22),STEEL)
-	_box(Vector3(0,.22,0),Vector3(2.84,.03,1.16),PAINT)
-	for i in [-1,0,1]:
-		var x: float = i*.88
-		_box(Vector3(x,.35,-.42),Vector3(.15,.26,.1),DARK)
-		_box(Vector3(x,.65,-.4),Vector3(.84,.56,.12),DARK)
-		_box(Vector3(x,.66,-.33),Vector3(.75,.44,.025),"#275969")
-		for col in 3:
-			var h: float = .11 + .062 * ((i+col+1)%3)
-			_box(Vector3(x-.22+col*.22,.49+h*.5,-.31),Vector3(.17,h,.02),"#64b5b3")
-		_box(Vector3(x-.30,.82,-.31),Vector3(.065,.035,.02),"#ec8664")
-		_box(Vector3(x+.29,.406,-.33),Vector3(.06,.024,.02),"#97ebbf")
-	_box(Vector3(0,.25,.27),Vector3(.98,.04,.34),DARK)
-	for row in 3:
-		for col in 9:
-			_box(Vector3(-.41+.102*col,.282,.17+.1*row),Vector3(.086,.03,.079),EDGE)
-	for side in [-1,1]:
-		_box(Vector3(side,.25,.26),Vector3(.46,.04,.36),DARK)
-		for i in 3:
-			_rod(Vector3(side-.14+i*.14,.27,.26),Vector3(side-.14+i*.14,.34,.26),.049,BRASS if i==1 else STEEL,8)
-
 func _console() -> void:
 	for side in [-1, 1]:
 		var x: float = side * 1.16
@@ -277,10 +247,14 @@ func _console() -> void:
 			_box(Vector3(x-.22+col*.22,.49+h*.5,-.31),Vector3(.17,h,.02),"#64b5b3")
 		_box(Vector3(x-.30,.82,-.31),Vector3(.065,.035,.02),"#ec8664")
 		_box(Vector3(x+.29,.406,-.33),Vector3(.06,.024,.02),"#97ebbf")
+		if not Options.foundry: continue
 		_box(Vector3(x,.252,-.34),Vector3(.41,.05,.29),DARK)
 		_box(Vector3(x,.925,-.36),Vector3(.72,.015,.04),"#5ecdda")
 		for vent in 9:
 			_box(Vector3(x-.32+vent*.08,.931,-.425),Vector3(.026,.022,.058),STEEL)
+	if not Options.foundry:
+		_classic_controls()
+		return
 	_box(Vector3(0,.244,.264),Vector3(1.82,.02,.46),"#22515e")
 	_box(Vector3(-.245,.275,.27),Vector3(1.17,.04,.35),DARK)
 	for row in 3:
@@ -296,6 +270,16 @@ func _console() -> void:
 		_box(Vector3(-1.136,.301,.12+i*.15),Vector3(.163,.012,.043),BRASS if i==2 else "#67ffed")
 	for i in 6:
 		_box(Vector3(1.139,.24,.096+.068*i),Vector3(.24,.022,.032),DARK)
+
+func _classic_controls() -> void:
+	_box(Vector3(0,.25,.27),Vector3(.98,.04,.34),DARK)
+	for row in 3:
+		for col in 9:
+			_box(Vector3(-.41+.102*col,.282,.17+.1*row),Vector3(.086,.03,.079),EDGE)
+	for side in [-1,1]:
+		_box(Vector3(side,.25,.26),Vector3(.46,.04,.36),DARK)
+		for i in 3:
+			_rod(Vector3(side-.14+i*.14,.27,.26),Vector3(side-.14+i*.14,.34,.26),.049,BRASS if i==1 else STEEL,8)
 
 func _electronic_safe(opened: bool) -> void:
 	var shell := "#4f6878"
@@ -341,3 +325,33 @@ func _electronic_safe(opened: bool) -> void:
 	var y := -.34 if opened else -.91
 	_box(Vector3(0,y,.815),Vector3(1.74,.14,.115),DARK)
 	_box(Vector3(0,y,.88),Vector3(.55,.065,.035),light)
+
+func _alarm_gate() -> void:
+	var shell := "#344b76" if Options.foundry else PAINT
+	var trim := "#748fb1" if Options.foundry else STEEL
+	var light := "#56edff"
+	_box(Vector3(0,-1.06,0),Vector3(2.24,.1,.69),DARK)
+	_box(Vector3(0,-1,0),Vector3(1.6,.03,.57),trim)
+	_box(Vector3(0,-.98,0),Vector3(1.6,.02,.045),light)
+	_box(Vector3(0,1,0),Vector3(2.16,.23,.51),shell)
+	_box(Vector3(0,1.12,0),Vector3(2.1,.025,.43),trim)
+	_box(Vector3(0,1,.26),Vector3(1.45,.14,.03),DARK)
+	_box(Vector3(0,1,.285),Vector3(.6,.047,.02),light)
+	for side in [-1,1]:
+		var x: float = side*.925
+		_box(Vector3(x,0,0),Vector3(.3,2,.5),shell)
+		_box(Vector3(x,-.905,0),Vector3(.36,.21,.6),trim)
+		_box(Vector3(x,0,.26),Vector3(.23,1.51,.045),DARK)
+		_box(Vector3(x-side*.15,0,0),Vector3(.018,1.55,.071),light)
+		for i in 5:
+			_box(Vector3(x,.28*(i-2),.29),Vector3(.144,.18,.025),light)
+		for i in 3:
+			_box(Vector3(side*.52+.14*(i-1),1,.28),Vector3(.077,.13,.016),"#f3bd63").rotation.z = -.44
+		_screw(Vector3(x,.995,.26))
+	_box(Vector3(-1.15,-.05,.2),Vector3(.3,.46,.22),DARK)
+	_box(Vector3(-1.15,.018,.32),Vector3(.22,.2,.023),light)
+	_box(Vector3(-1.15,-.165,.32),Vector3(.19,.035,.023),EDGE)
+	var led: StandardMaterial3D = finishes[light]
+	led.emission_enabled = true
+	led.emission = Color(light)
+	led.emission_energy_multiplier = .65

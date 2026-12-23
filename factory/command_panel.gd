@@ -28,6 +28,7 @@ const Highlight := Style.Highlight
 @onready var poses: Control = hud.get_node("PostureControls")
 var dock := Panel.new()
 var item_dock := Panel.new()
+var spell_dock := Panel.new()
 var side := Panel.new()
 var bead_view := preload("res://factory/bead_view.gd").new()
 var portrait := Portrait.new()
@@ -64,7 +65,8 @@ var mana := preload("res://factory/mana_meter.gd").new("魔力", 1, Color("#b7a2
 var pleasure := Vital.new("快感", 2, Color("#f8a5bb"), 0.5)
 var fall := Vital.new("摔倒积蓄", 3, Color("#ffbd77"))
 var eq_heading := HBoxContainer.new()
-var equipment_icon := TextureRect.new()
+var studio_home: Control
+var studio_index: int
 var worn_count := Label.new()
 var first_worn: StringName
 var _before_suit: StringName
@@ -79,7 +81,7 @@ var action_nodes: Array[Control] = []
 var preview := preload("res://factory/action_preview.gd").new()
 var action_indices: Array[int] = []
 var inventory_area := Panel.new()
-var side_scroll := ScrollContainer.new()
+var side_scroll := preload("res://factory/touch_scroll.gd").new()
 var scene_info := VBoxContainer.new()
 var observed_item: Object
 var last_tool_state: Array = []
@@ -132,6 +134,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_surface(dock, Color("#0d1225"))
 	_surface(item_dock, Color("#0d1225"))
+	_surface(spell_dock, Color("#0d1225"))
 	_surface(side, Style.Ocean)
 	add_child(portrait)
 	add_child(portrait_flip)
@@ -179,16 +182,14 @@ func _ready() -> void:
 	gear_surface.add_child(eq_heading)
 	eq_heading.add_theme_constant_override("separation", 7)
 	gear_surface.add_child(side_scroll)
+	side_scroll.drag_surface = sheet.studio
 	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	side_scroll.follow_focus = true
 	side_scroll.add_child(operations)
 	operations.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	operations.add_theme_constant_override("separation",4)
-	equipment_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	equipment_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	equipment_icon.custom_minimum_size.x = 40
-	equipment_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	eq_heading.add_child(equipment_icon)
+	studio_home = sheet.studio.get_parent()
+	studio_index = sheet.studio.get_index()
 	var title_stack := VBoxContainer.new()
 	title_stack.add_theme_constant_override("separation", 0)
 	title_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -203,9 +204,10 @@ func _ready() -> void:
 	_text(equipment_meta,"",16,Style.Print)
 	equipment_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	equipment_meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_stack.add_child(equipment_meta)
 	var facts := HBoxContainer.new()
 	title_stack.add_child(facts)
-	facts.add_child(equipment_meta)
+	facts.add_child(equipment_marks)
 	equipment_meta.mouse_filter = Control.MOUSE_FILTER_PASS
 	facts.add_child(reach_hint)
 	_text(reach_hint, "", 16, Style.Mint)
@@ -213,7 +215,6 @@ func _ready() -> void:
 	reach_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	reach_hint.mouse_filter = Control.MOUSE_FILTER_PASS
 	reach_hint.draw.connect(_draw_reach)
-	facts.add_child(equipment_marks)
 	anatomy_list.add_theme_constant_override("separation",7)
 	operations.add_child(action_box)
 	action_box.add_theme_constant_override("separation", 4)
@@ -278,6 +279,9 @@ func _ready() -> void:
 	spells.context.add_theme_stylebox_override("normal",Style.box(Color("#111c2cfa"),Style.Rim,8,3,3))
 	add_child(spells.context)
 	preview.device = spells.device
+	preview.item_tray = bag.item_row
+	for attack in [moves.punch, moves.kick]:
+		preview.watch(attack, moves.describe_move)
 	add_child(preview)
 	for spell in spells.buttons:
 		preview.watch(spells.buttons[spell], spells.describe_spell.bind(spell))
@@ -290,11 +294,12 @@ func _ready() -> void:
 	inventory_area.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	add_child(inventory_area)
 	bag.panel_bounds = inventory_area
+	bag.item_row.reparent(self,false)
 	bag.caption.clip_text = true
 	bag.caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bag.caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	moves.add_theme_constant_override("separation", 5)
-	for control: Control in [room_plate, spells.actions, moves, poses, meters, bag, anatomy_list, operations]:
+	for control: Control in [room_plate, spells.actions, moves, poses, meters, bag, bag.item_row, anatomy_list, operations]:
 		control.minimum_size_changed.connect(_queue_layout)
 	resized.connect(_layout)
 	_layout()
@@ -405,6 +410,12 @@ func _actions_location() -> void:
 		worn_grid.reparent(grid_host,false)
 		if not in_sheet: anatomy_list.move_child(worn_grid,1)
 		worn_grid.set_expanded(in_sheet)
+	var host := studio_home if in_sheet else eq_heading
+	if sheet.studio.get_parent() != host:
+		sheet.studio.compact = not in_sheet
+		sheet.studio.custom_minimum_size = Vector2(300,220) if in_sheet else Vector2(108,86)
+		sheet.studio.reparent(host,false)
+		host.move_child(sheet.studio,studio_index if in_sheet else 0)
 	sheet.tracks.vertical = in_sheet
 	var status_parent := status_home if in_sheet else anatomy_list
 	if sheet.effects.get_parent() != status_parent:
@@ -446,7 +457,9 @@ func _equipment_changed() -> void:
 	var fallback: bool = first_worn != &"" and not sheet.displayed_binding(sheet.selected) and not actor.body.binding_at(first_worn).is_accessory
 	if (fallback or (just_suited and actor.body.covered_by_suit(sheet.selected))) and not sheet.backdrop.visible and not sheet.field_read and not actor.casting_equipment_spell():
 		var lost_band: bool = sheet.selected in actor.body.BAND_SITES and actor.body.is_worn(&"armbinder")
-		if was_suited and not suited and sheet.selected in Binding.SUIT_ZIPS and actor.body.is_worn(_before_suit):
+		if sheet.selected == Binding.JACKET_WRIST and actor.body.jacket_upper():
+			sheet._select(Binding.JACKET_UPPER)
+		elif was_suited and not suited and sheet.selected in Binding.SUIT_ZIPS and actor.body.is_worn(_before_suit):
 			sheet._select(_before_suit)
 		else:
 			sheet._select(&"armbinder" if lost_band else first_worn)
@@ -483,7 +496,7 @@ func _sync_portrait() -> void:
 			portrait.reparent(host, false)
 			portrait_flip.reparent(host, false)
 	_sync_beads()
-	portrait_flip.visible = slot != &""
+	portrait_flip.visible = slot != &"" and not actor.body.miracle_rank
 	portrait.show_facing(sheet.body, sheet.selected, portrait_facing)
 	portrait_flip.text = "看背面" if portrait.figure.visible else "看正面"
 	portrait_flip.tooltip_text = "显示背后立绘" if portrait.figure.visible else "显示正面立绘"
@@ -521,7 +534,6 @@ func _sync_equipment_label() -> void:
 	var selected_item: Binding = sheet.displayed_binding(sheet.selected)
 	var part: String = sheet.names_by_point[sheet.selected]
 	if selected_item:
-		equipment_icon.texture = Gear.texture(Gear.ByKind[selected_item.kind])
 		var combo := selected_item.upper_rope
 		if combo:
 			selected_heading.text = Binding.Upper.FRONT_NAMES[combo.front] if sheet.selected in Binding.Upper.FRONT_SLOTS else Binding.Upper.BACK_NAMES[combo.back]
@@ -530,6 +542,16 @@ func _sync_equipment_label() -> void:
 		equipment_meta.text = "小穴外部 · 固定在大腿根" if sheet.selected == Binding.WAND else part
 		if sheet.body.suit_hand(sheet.selected):
 			equipment_meta.text = part + (" · 可切割" if selected_item.leaking else " · 用锐利的针刺破")
+		elif selected_item.kind in Binding.JACKET_PARTS:
+			var belt := "手腕皮带" if selected_item.kind == Binding.Kind.JACKET else "加固皮带"
+			var both: bool = actor.body.jacket_upper() and actor.body.jacket_wrist()
+			equipment_meta.text = belt + (" · 挣扎减半" if both else "") + (" · 借力 ×2" if selected_item.hook_assisted else "")
+		elif selected_item.kind == Binding.Kind.CHASTITY_BELT:
+			equipment_meta.text = "开锁后徒手解开" if selected_item.has_lock else ("可徒手解开" if actor.escape.can_untie(sheet.selected) else "行动不便需降至低")
+		elif selected_item.kind in [Binding.Kind.ANAL_HOOK, Binding.Kind.BEADS, Binding.Kind.INSERT_WAND, Binding.Kind.VIBRATION_EGG] and actor.body.inner_cover():
+			equipment_meta.text = "先解开" + actor.body.inner_cover().display_name
+		elif sheet.selected == Binding.WAND and actor.body.is_worn(Binding.CHASTITY):
+			equipment_meta.text = "贞操带 · 快感减半"
 		elif sheet.selected == Binding.PLUG_CORE:
 			equipment_meta.text = "先解锁口栓" if sheet.body.binding_at(&"mouth").has_lock else "只能挣扎"
 		elif selected_item.kind == Binding.Kind.LATEX_SUIT_II:
@@ -542,7 +564,6 @@ func _sync_equipment_label() -> void:
 	else:
 		selected_heading.text = part if first_worn != &"" else "未穿戴装备"
 		equipment_meta.text = "空位" if first_worn != &"" else ""
-		equipment_icon.texture = null
 	selected_heading.tooltip_text = selected_item.display_name if selected_item else selected_heading.text
 	equipment_marks.visible = selected_item != null
 	equipment_meta.visible = not equipment_meta.text.is_empty()
@@ -596,7 +617,7 @@ func _layout() -> void:
 	var stats_height := Playfield.HEADER
 	var rail_top := size.y - Playfield.DOCK
 	var has_item: bool = sheet.displayed_binding(sheet.selected) != null and not sheet.backdrop.is_visible_in_tree()
-	var actions_top := 64.0
+	var actions_top := 98.0
 	var gear_height := 0.0
 	if has_item:
 		gear_height = minf(actions_top + operations.get_combined_minimum_size().y + 12.0, MaxGearHeight)
@@ -638,35 +659,45 @@ func _layout() -> void:
 	_place(anatomy, column_x, stats_height, column_w, body_height)
 	_place(anatomy_list, 10, 10, column_w-20, body_height-20)
 	_place(gear_surface, column_x, gear_top, column_w, gear_height)
-	_place(eq_heading, 10, 5, column_w-20, 52)
+	_place(eq_heading, 10, 5, column_w-20, actions_top-12)
 	if has_item:
 		_place(side_scroll, 10, actions_top, column_w-20, gear_height-actions_top-8.0)
 	gear_surface.queue_redraw()
-	# Keep the inventory usable even when every body slot and both pockets are active.
-	var motion_w := 280.0
-	var bag_x := 28.0 + motion_w
-	var tech_w := maxf(172,moves.get_combined_minimum_size().x)
-	var room_for_bag: float = size.x - bag_x - tech_w - spells.minimum_row_width() - 40
+	# Keep the inventory usable even when every body slot and all pockets are active.
+	var space := clampf((size.x - 1440.0) / 160.0, 0, 1)
+	var motion_w := maxf(poses.get_combined_minimum_size().x,roundf(lerpf(254,280,space)))
+	var gap := roundf(lerpf(8,14,space))
+	var magic_x := 12.0 + motion_w + gap
+	var tech_w := maxf(moves.get_combined_minimum_size().x,roundf(lerpf(144,172,space)))
+	var room_for_bag: float = size.x - magic_x - tech_w - spells.minimum_row_width() - gap*2 - 12
 	var bag_min: Vector2 = bag.get_combined_minimum_size()
 	var bag_w := maxf(bag_min.x,minf(clampf(size.x * .36,520,612),room_for_bag))
-	var tech_x := bag_x + bag_w + 16
-	var magic_x := tech_x + tech_w + 12
-	var magic_w: float = spells.fit_row(size.x - magic_x - 12)
-	magic_x += floorf((size.x - magic_x - 12 - magic_w) * .5)
+	var bag_x := size.x - bag_w - 12
+	var tech_x := bag_x - gap - tech_w
+	var available := tech_x - gap - magic_x
+	var magic_size: Vector2 = spells.fit_row(available)
+	magic_x += floorf((available - magic_size.x) * .5)
 	var y := rail_top + 6
 	var pose_h := poses.get_combined_minimum_size().y
 	_place(poses,12,size.y - pose_h - 6,motion_w,pose_h)
 	_place(moves,tech_x,y,tech_w,Playfield.COMMAND_HEIGHT)
-	_place(spells.actions,magic_x,y,magic_w,Playfield.COMMAND_HEIGHT)
+	var magic_y := size.y - magic_size.y - 6
+	_place(spell_dock,magic_x-5,magic_y-6,magic_size.x+10,magic_size.y+12)
+	_place(spells.actions,magic_x,magic_y,magic_size.x,magic_size.y)
 	var bag_top := size.y - 6 - bag_min.y
 	_place(inventory_area,bag_x - 6,bag_top - 6,bag_w + 12,bag_min.y + 12)
 	_place(bag,bag_x,bag_top,bag_w,bag_min.y)
-	# Stay against the edge of the playfield, clear of both the portrait and the action tray.
+	# The contextual actions stay over the field, clear of the portrait and gear.
+	var tray_min: Vector2 = bag.item_row.get_combined_minimum_size()
+	var tray_y := magic_y - 18 - tray_min.y if tray_min.y > 0 else magic_y - 6
+	_place(bag.item_row,width-tray_min.x-10,tray_y,tray_min.x,tray_min.y)
 	var hint_w := 290.0
-	_place(spells.context,width-hint_w-8,inventory_area.position.y-36,hint_w,32)
+	_place(spells.context,width-hint_w-8,tray_y-40,hint_w,32)
 
 func field_corner() -> Vector2:
-	var bottom: float = spells.context.global_position.y if spells.context.visible else inventory_area.global_position.y
+	var bottom: float = spells.context.global_position.y if spells.context.visible else bag.item_row.global_position.y - 6
+	var popup: PopupMenu = bag.transfer.get_popup()
+	if popup.visible and popup.is_embedded(): bottom = minf(bottom,popup.position.y - 6)
 	return Vector2(dock.get_global_rect().end.x-5, bottom)
 
 func _draw_equipment_header() -> void:
@@ -698,6 +729,7 @@ func _sync_clock() -> void:
 
 func _process(_delta: float) -> void:
 	_sync_clock()
+	endurance.recovery_lock = actor.stamina_lock_left / actor.HIT_LOCK_SECONDS
 	if actor.escape.bead_steps or bead_view.pulling:
 		bead_view.show_pull(actor.escape)
 	if Playfield.folded and not sheet.backdrop.visible and sheet.finish_bar.visible:

@@ -77,7 +77,7 @@ func check_elites():
 	check(elites.size() == 2, "elite count")
 	for u in elites:
 		var drone = u.kind == u.Kind.DRONE
-		check(u.speed == (60 if drone else 40) and u.base_health == (36 if drone else 54), "elite stats")
+		check(u.speed == (60 if drone else 40) and u.base_health == roundi((u.DRONE_HEALTH if drone else u.BOX_HEALTH) * 1.5), "elite stats")
 		check(u.attack_interval < (u.DRONE_INTERVAL if drone else u.BOX_INTERVAL), "faster attack")
 		var box = vaults().filter(func(b):return b.room == Vaults.ROOMS[u.kind]).front()
 		var cards = u.cargo.filter(func(it):return it.key_for == box.door.lock_kind)
@@ -148,9 +148,9 @@ func test_keypad(box):
 	var origin: Vector2 = door.interaction_point()
 	key(KEY_ENTER)
 	var notice = s.get_node("Overlay/Location").event_log.entries.back()
-	var expected := "警戒已满" if before >= 100 else "警戒 +%d" % mini(10,100-before)
+	var expected := "警戒已满" if before >= 100 else "警戒 +%d" % mini(8,100-before)
 	check(notice.compact() and "密码错误" in notice.brief and expected in notice.brief and expected in notice.words, "keypad feedback shows actual capped alert")
-	check(alarms == [origin] and encounter.alert.value == mini(100, before + 10), "one alarm at keypad with capped alert")
+	check(alarms == [origin] and encounter.alert.value == mini(100, before + 8), "one alarm at keypad with capped alert")
 	check(encounter.units.any(func(unit):return unit.reinforcement and unit.sound_origin == origin), "drone investigates wrong code")
 	check(encounter.get_children().any(func(node):return node.get_script() == encounter.SoundWave and node.global_position == origin and node.can_process()), "alarm plays during keypad pause")
 	check(door.has_lock and paused and keypad()._digits.is_empty(), "wrong code")
@@ -189,9 +189,19 @@ func check_loot_pool():
 		dry = true
 		for box in s.containers: box.loot.clear()
 		seed(n)
-		Loot.populate(s.containers,s.card_rooms,s.layout_revision)
+		Loot.populate(s.containers,s.card_rooms,Loot.GARTER_QUOTA_REVISION)
+		var original_sizes := {}
 		for box in ordinary:
 			check(not box.loot.any(func(item):return not item is Loot.Remote and item.rarity==Loot.Item.Rarity.RARE),"no bonus on dry roll")
+			original_sizes[box] = box.loot.size()
+		for box in s.containers: box.loot.clear()
+		seed(n)
+		Loot.populate(s.containers,s.card_rooms,s.layout_revision)
+		for box in ordinary:
+			for i in box.loot.size():
+				var item = box.loot[i]
+				if item is Loot.Remote or item.rarity!=Loot.Item.Rarity.RARE: continue
+				check(i>=original_sizes[box] and item.supply_id in Loot.Supplies.TOOLS,"only extra tools may roll rare on dry stock")
 		check_stock(1)
 		break
 	check(dry,"dry roll exercised")
@@ -215,6 +225,7 @@ func check_rotation():
 	check_elites()
 
 func check_card_owners():
+	current_scene.player.magic_proficiency = 5
 	var e = current_scene.get_node("PatrolEncounter")
 	var bag = current_scene.player.inventory
 	var old = e._reserve[1].cargo.pop_back()
@@ -259,6 +270,16 @@ func run():
 		var next := Vaults.next_seed(n)
 		for room in Vaults.ROOMS:
 			check(Vaults.code(next, room) not in [a,b], "rotation never repeats or swaps")
+	await start(0)
+	var patrol = current_scene.get_node("PatrolEncounter")
+	patrol.units[0].take_hit(999,false)
+	check(patrol.alert.value == 3, "drone shutdown raises alert by three")
+	var safe_door = current_scene.mission.vault.door
+	safe_door.opened = true
+	check(patrol.alert.value == 11, "first safe opening raises alert by eight")
+	safe_door.opened = false
+	safe_door.opened = true
+	check(patrol.alert.value == 11, "reopening the same safe adds no alert")
 	await start(30)
 	var initial = current_scene.vault_seed
 	var enc = current_scene.get_node("PatrolEncounter")
@@ -282,7 +303,7 @@ func run():
 	enc.change_alert(10)
 	check(enc._reserve[1].cargo.has(returned), "same card when elite rejoins on custody alert")
 	check_elites()
-	await start(34)
+	await start(35)
 	var shift = current_scene.get_node("PatrolEncounter")
 	shift._reserve[0].take_hit(999,false)
 	check(shift.alert.value == 40 and shift._reserve[0].cargo.size() == 1, "ordinary kill does not drop new elite card")

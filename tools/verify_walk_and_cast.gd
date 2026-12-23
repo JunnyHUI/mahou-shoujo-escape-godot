@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tools/touch_input.gd"
 
 const Slots := preload("res://factory/save_slots.gd")
 var checks := 0
@@ -70,12 +70,22 @@ func spells(p):
 			p.body.equip_binding(slot,p.body.Binding.Kind.BELT,false,true)
 		p.mana = 100
 		var name: String = spell.resource_name
-		var result = p.cast_spell(spell,slot,null,&"",p.global_position)
+		var origin: Vector2 = p.global_position
+		var dest := origin
+		if spell == p.Talents.BLINK:
+			for dir in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
+				if p.blink_allowed.call(origin + dir * 16):
+					dest = origin + dir * 16
+					break
+		var result = p.cast_spell(spell,slot,null,&"",dest)
 		check(result == p.Spell.Result.STARTED,"cast " + name)
 		if p.casting: p._advance_cast(21.0)
-		check(spell.cooldown > 0 and is_equal_approx(p.cooldown_left(spell),spell.cooldown),"cooldown " + name)
+		if spell == p.Talents.CALM:
+			check(p.cooldown_left(spell) == 0 and p.pleasure.calm_left == 10.0,"calm defers cooldown")
+		else:
+			check(spell.cooldown > 0 and is_equal_approx(p.cooldown_left(spell),spell.cooldown),"cooldown " + name)
 		var paid = p.mana
-		check(p.cast_spell(spell,slot,null,&"",p.global_position) == p.Spell.Result.INTERRUPTED and p.mana == paid, "repeat " + name)
+		check(p.cast_spell(spell,slot,null,&"",origin) == p.Spell.Result.INTERRUPTED and p.mana == paid, "repeat " + name)
 		if slot != &"": p.body._remove_binding(slot)
 	var saved = current_scene.RunState.capture(current_scene)
 	p._advance_cooldowns(0.6)
@@ -84,25 +94,73 @@ func spells(p):
 	p._advance_cooldowns(30)
 	check(is_equal_approx(p.cooldown_left(p.Talents.TELEPORT),149.4), "long teleport timer survives short cooldowns")
 	p._advance_cooldowns(149.4)
+	check(p.cooldown_left(p.Talents.TELEPORT) == 0 and is_equal_approx(p.cooldown_left(p.Talents.BLINK),60.0),"only blink still cooling down")
+	p._advance_cooldowns(60)
 	check(p.spell_cooldowns.is_empty(),"all timers cleared")
+	var calm = p.Talents.CALM
+	p.advance_condition(9.5,true)
+	check(not p.recast_block(calm).is_empty() and p.cooldown_left(calm)==0,"calm active only")
+	p.advance_condition(0.75,true)
+	check(is_equal_approx(p.cooldown_left(calm),29.75),"calm cooldown uses only elapsed time after expiration")
+	p.advance_condition(29.75,true)
+	check(p.recast_block(calm).is_empty(),"calm available after cooldown")
 
 func teleport(p):
 	var spell = p.Talents.TELEPORT
 	var field = current_scene
 	var bar = field.perception.magic_hud
-	check(spell.cooldown == 180.0 and spell.slot_cost == 2 and spell.conditions == p.Spell.Method.HANDS, "teleport spec")
+	check(spell.cooldown == 180.0 and spell.slot_cost == 2 and spell.conditions == 0 and spell.required_parts_text() == "不限", "teleport spec")
 	check(bar.buttons.has(spell) and bar.buttons[spell].icon.region.end.y <= bar.buttons[spell].icon.atlas.get_height(), "teleport HUD icon")
 	var origin: Vector2 = p.global_position
 	p.body.toe_rank = 0
 	p.body.set_sample_worn(&"palm", true)
-	check(p.cast_spell(spell) == p.Spell.Result.NO_METHOD, "teleport cannot use mouth")
-	p.body.set_sample_worn(&"palm", false)
+	p.body.set_sample_worn(&"mouth", true)
+	check(spell.best_method(p.body) == p.Spell.Method.FREE and spell.success_chance(p.Spell.Method.FREE,p.body,0.75) == 0.5, "teleport ignores limbs, retains chance penalty")
 	p.mana = 100
 	bar._process(0)
 	bar.buttons[spell].pressed.emit()
 	check(p.casting == spell and field.aimed_spell == null, "teleport starts without aim")
-	p.cancel_cast()
+	var hud = field.get_node("Overlay/Location")
+	hud._sync_interrupt()
+	check(hud.interrupt_button.visible,"interrupt appears during chant")
+	p._advance_cast(0.25)
+	hud._sync_interrupt()
+	bar._process(0)
+	var strip = hud.action_strip
+	check(strip.fraction == p.cast_progress and strip.fraction > 0 and strip.value.ends_with("s") and not bar.context.visible,"one active cast strip with time")
+	check(strip.get_global_rect().encloses(hud.interrupt_button.get_global_rect()),"stop inside strip")
+	var preview = hud.console.preview
+	preview.source = bar.buttons[spell]
+	bar.describe_spell(preview,spell)
+	preview.show()
+	preview._reposition()
+	check(not preview.get_global_rect().intersects(strip.get_global_rect()),"preview clears action strip")
+	preview.dismiss()
+	var key := InputEventKey.new()
+	key.physical_keycode = hud.Keys.bindings[&"interrupt"]
+	key.pressed = true
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	key = key.duplicate()
+	key.pressed = false
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	check(not p.casting and not hud.interrupt_button.visible,"keyboard interrupts chant")
+	check(p.mana == 100 - spell.mana_cost,"interrupt retains paid mana")
+	field.aimed_spell = p.Talents.BLINK
+	p.being_escorted = true
+	check(not hud._can_interrupt(),"cannot interrupt escort")
+	p.being_escorted = false
+	hud._sync_interrupt()
+	check(strip.fraction < 0 and strip.value.is_empty(),"aim has no timer")
+	tap(hud.interrupt_button)
+	check(not field.aimed_spell and not hud._can_interrupt(), "button cancels aim and hides when idle")
 	check(p.global_position == origin and not p.cooldown_left(spell), "interruption stays in place")
+	p.set_posture(p.Posture.SITTING)
+	hud._sync_interrupt()
+	check(hud.interrupt_button.visible and p.posture_target == p.Posture.SITTING,"can stop posture change")
+	tap(hud.interrupt_button)
+	check(p.posture_target == -1 and p.posture == p.Posture.STANDING,"cancel retains original posture")
 	var sites = field.traps.sites.duplicate()
 	field.traps.sites.clear()
 	var before = p.mana
@@ -126,13 +184,47 @@ func teleport(p):
 			check(p.marker.fit_center(pose,at,p.marker.global_rotation,false) == at, "teleport collision")
 			check(p.mana == 100 - spell.mana_cost and p.cooldown_left(spell) == 180.0, "teleport cost and cooldown")
 			p._advance_cooldowns(180.0)
+	p.body.set_sample_worn(&"palm", false)
+	p.body.set_sample_worn(&"mouth", false)
 	check(rooms.size() > 1 and field.traps.rng.state == map_state, "independent random destinations")
+
+func proficiency(p):
+	var original: int = p.magic_proficiency
+	var amount: float = p.mana
+	var old_pleasure: float = p.pleasure.value
+	var old_skills = p.build.skills.duplicate()
+	p.build.skills.clear()
+	p.pleasure.value = p.pleasure.maximum * 0.75
+	var spell = p.PERCEPTION
+	var method = spell.best_method(p.body)
+	var base: float = spell.mana_cost * 0.1 * p.action_time_factor()
+	for rank in 11:
+		p.magic_proficiency = rank
+		p.mana = 0.0
+		p.mana_clock = 0.0
+		var regen := 0 if rank < 5 else (1 if rank < 10 else 3)
+		p._refill_mana(4.9)
+		check(p.mana == 0, "early mana tick")
+		p._refill_mana(0.1)
+		check(p.mana == regen, "magic %d initial tick" % rank)
+		p._refill_mana(10.0)
+		check(p.mana == 3 * regen, "magic %d accumulated ticks" % rank)
+		check(is_equal_approx(p.cast_seconds(spell),base * (0.8 if rank == 10 else 1.0) / (0.75 + 0.05 * rank)), "cast time %d" % rank)
+		check(is_equal_approx(p.cast_chance(spell,method),0.8 if rank == 10 else 0.5), "mastery %d" % rank)
+		check((p.cast_windup_seconds(p.BOLT) == 0.0) == (rank >= 5), "instant bolt %d" % rank)
+	p.pleasure.value = 0.0
+	check(p.cast_chance(spell,method) == 1.0 and p.cast_chance(spell,p.Spell.Method.NONE) == 0.0,"mastery bounds")
+	p.magic_proficiency = original
+	p.mana = amount
+	p.pleasure.value = old_pleasure
+	p.build.skills.assign(old_skills)
 
 func run():
 	change_scene_to_file(Slots.DEBUG_MAP)
 	await scene_changed
 	await physics_frame
 	var p = current_scene.player
+	proficiency(p)
 	turning(p)
 	walking(p)
 	spells(p)

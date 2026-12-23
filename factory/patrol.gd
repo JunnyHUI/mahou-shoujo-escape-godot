@@ -1,5 +1,7 @@
 extends CharacterBody2D
 
+const Terms := preload("res://factory/terms.gd")
+
 const Item := preload("res://items/item.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Geometry := preload("res://factory/sight_geometry.gd")
@@ -22,6 +24,7 @@ const LOST_SECONDS := 2.0
 const INVESTIGATION_DISTANCE := 20.0
 const LOOK_SECONDS := 1.2
 const BLOCKED_SECONDS := 3.0
+const REPATH_SECONDS := 0.8
 const DRONE_INTERVAL := 2.5
 const DRONE_HIT_DAMAGE := 14.0
 const DRONE_BIND_BELOW := 0.5
@@ -35,7 +38,9 @@ const BOX_INTERVAL := 0.45
 		if is_node_ready():
 			_sync_collision()
 			status_changed.emit()
-@export_range(1, 999) var max_health := 24
+const DRONE_HEALTH := 30
+const BOX_HEALTH := 45
+@export_range(1, 999) var max_health := DRONE_HEALTH
 @export_range(1, 300) var speed := 48.0
 @export_range(1, 179) var view_degrees := 120.0
 @export_range(1, 500) var view_distance := 104.0
@@ -44,6 +49,7 @@ const BOX_INTERVAL := 0.45
 
 var base_health: int
 var elite := false
+var iron := false
 var attack_interval: float:
 	get: return (DRONE_INTERVAL if kind == Kind.DRONE else BOX_INTERVAL) * (0.75 if elite else 1.0)
 var repair_count := 0
@@ -66,18 +72,39 @@ var spotted_for := 0.0
 var memory_left := 0.0
 var last_seen := Vector2.ZERO
 var sound_origin := Vector2.ZERO
+var noise_epoch := -1
+# Presentation only. Enemy cues never enter the player's noise or investigation logic.
+var echo_previous := Vector2.INF
+var echo_wait := 0.0
+var echo_action := false
 var _look_time := 0.0
 var _blocked_time := 0.0
 var attack_wait := 0.0
 var _box_remote := false
 const UNITS_PER_METRE := 40.0
+const BOX_REACH := 20.0
 var attack_radius: float:
-	get: return 32.0 if kind == Kind.DRONE else 20.0
+	get: return 90.0 if iron else 32.0 if kind == Kind.DRONE else BOX_REACH
 var paths := Paths.new()
+# Local steering is transient, like the path cache. Only consecutive movement
+# requests count, so a scan or a paused assignment never ages into a jam.
+var _travel_frame := -2
+var _travel_mode := -1
+var _travel_origin := Vector2.ZERO
+var _stall := 0.0
+var _detour := Vector2.INF
+var _detour_left := 0.0
 var encounter: Node
 @onready var actor: Actor = $"../../Player"
+var special := preload("res://factory/patrol_move.gd").new()
 var recoil := Vector2.ZERO
 var provoked_chase := false
+const DAZZLE_SECONDS := [3.0, 1.5, 0.5, 0.0]
+const DAZZLE_WINDOW := 15.0
+const DAZZLE_FIELDS := ["dazzle_rank", "dazzle_left", "dazzle_stun"]
+var dazzle_rank := 0
+var dazzle_left := 0.0
+var dazzle_stun := false
 var down_left := 0.0
 var down_duration := DOWN_SECONDS
 var _tilt := 0.0
@@ -90,15 +117,28 @@ var eye_height: int:
 	get: return flight_height if kind == Kind.DRONE else Item.Height.MEDIUM
 var title: String:
 	get:
+		if iron: return "铁男"
 		if kind == Kind.TURRET: return "拘束具炮台"
 		if elite: return "精英无人机" if kind == Kind.DRONE else "精英拘束盒"
 		return "巡逻无人机" if kind == Kind.DRONE else "拘束盒"
 var circuit := PackedVector2Array()
+var hunt_route := -1
+var hunt_stop := 0
+var hunt_lap := 0
+var hunt_anchor := Vector2.ZERO
 var _route := Curve2D.new()
 var _hall_circuit := false
 var _start: Vector2
 var _distance := 0.0
+const STRIKE_FX := 0.32
 var _anim := 0.0
+var _drive_phase := 0.0
+var _drive := 0.0
+var _strike_left := 0.0
+var _binding_fx := false
+var _strike_axis := Vector2.ZERO
+var _impact_axis := Vector2.ZERO
+var _wreck_tilt := 0.0
 var _sector := PackedVector2Array()
 var _visible_sector: Array[PackedVector2Array] = []
 var _beam := Node2D.new()
@@ -109,6 +149,7 @@ var _beam_chasing := false
 @onready var sight: Sight = $"../../Sight"
 
 func _ready() -> void:
+	if kind!=Kind.TURRET: view_distance *= 1.0+Terms.factor("sight")
 	add_to_group(&"melee_targets")
 	base_health = max_health
 	health = max_health
@@ -154,7 +195,28 @@ static func portrait(unit_kind: Kind) -> Texture2D:
 		_portraits[unit_kind] = image
 	return _portraits[unit_kind]
 
-func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS) -> void:
+static func valid_dazzle(row: Dictionary) -> bool:
+	var rank = row.get("dazzle_rank", 0)
+	var left = row.get("dazzle_left", 0.0)
+	return rank is int and rank >= 0 and rank < DAZZLE_SECONDS.size() and left is float and left >= 0.0 and left <= DAZZLE_WINDOW and (rank == 0) == (left == 0.0) and row.get("dazzle_stun", false) is bool
+
+func dazzle() -> bool:
+	if health <= 0: return false
+	var seconds: float = DAZZLE_SECONDS[dazzle_rank]
+	dazzle_left = DAZZLE_WINDOW
+	dazzle_rank = mini(dazzle_rank + 1, DAZZLE_SECONDS.size() - 1)
+	if seconds == 0.0:
+		status_changed.emit()
+		return false
+	take_hit(0, true, seconds, true)
+	return true
+
+func resistance_text() -> String:
+	if health <= 0 or dazzle_left <= 0.0: return ""
+	var effect := "免疫" if dazzle_rank == 3 else "眩晕 %.1f 秒" % DAZZLE_SECONDS[dazzle_rank]
+	return " · 耀光%s" % effect
+
+func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, from_dazzle := false) -> void:
 	if health <= 0 or damage < 0 or (damage == 0 and not knock_down):
 		return
 	if damage > 0:
@@ -163,12 +225,16 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS) -> void:
 		if actor and (health > 0 or not encounter):
 			var outcome := "已停机" if health == 0 else "生命 −%d" % loss
 			actor.report_action("%s · %s" % [title, outcome], &"info", portrait(kind))
+		_impact_axis = actor.global_position.direction_to(global_position) if actor else -global_transform.x
+		_wreck_tilt = _tilt
 		_flash_left = SHUTDOWN_FLASH if health == 0 else HIT_FLASH
+	if health == 0 or knock_down: special.cancel(self)
 	if health == 0:
 		down_left = 0.0
 		_sync_collision()
 		if encounter: encounter.disabled_enemy(self)
 	elif knock_down and duration >= down_left:
+		dazzle_stun = from_dazzle
 		down_duration = duration
 		down_left = duration
 	var provoked := health > 0 and encounter != null and kind != Kind.TURRET
@@ -232,6 +298,7 @@ func make_elite(tier: int) -> void:
 	queue_redraw()
 
 func apply_alert(tier: int) -> void:
+	if iron: return
 	var next_health := roundi(base_health * (1.0 + 0.25 * tier))
 	if health > 0:
 		health = clampi(health + maxi(0,next_health-max_health),1,next_health)
@@ -244,6 +311,7 @@ func apply_alert(tier: int) -> void:
 
 func push_back(motion: Vector2) -> void:
 	if health <= 0 or kind == Kind.TURRET: return
+	if kind == Kind.DRONE: special.cancel(self)
 	recoil = motion
 	paths.invalidate()
 	if mode == Mode.PATROL:
@@ -251,6 +319,7 @@ func push_back(motion: Vector2) -> void:
 		status_changed.emit()
 
 func restore_service() -> void:
+	special.cooldown = 0.0
 	disengage()
 	health = max_health
 	stock = stock_limit
@@ -258,8 +327,14 @@ func restore_service() -> void:
 	boot_left = 0.0
 	reload_left = 0.0
 	down_left = 0.0
+	dazzle_rank = 0
+	dazzle_left = 0.0
+	dazzle_stun = false
 	_tilt = 0.0
 	_flash_left = 0.0
+	_strike_left = 0.0
+	_drive = 0.0
+	_wreck_tilt = 0.0
 	attack_wait = 0.0
 	_box_remote = false
 	sight_cooldown = 0.0
@@ -271,7 +346,17 @@ func restore_service() -> void:
 	status_changed.emit()
 	queue_redraw()
 
+func _exit_tree() -> void:
+	special.cancel(self)
+
 func _physics_process(delta: float) -> void:
+	special.cooldown = maxf(0.0,special.cooldown-delta)
+	if dazzle_left > 0.0:
+		dazzle_left = maxf(0.0, dazzle_left - delta)
+		if dazzle_left <= 0.00001:
+			dazzle_left = 0.0
+			dazzle_rank = 0
+			status_changed.emit()
 	sight_cooldown = maxf(0.0,sight_cooldown-delta)
 	if reload_left > 0.0 and health > 0:
 		reload_left = maxf(0.0,reload_left-delta)
@@ -279,6 +364,11 @@ func _physics_process(delta: float) -> void:
 			stock = stock_limit
 			status_changed.emit()
 	_flash_left = maxf(0.0, _flash_left - delta)
+	if kind != Kind.TURRET:
+		_strike_left = maxf(0.0, _strike_left - delta) if health > 0 and down_left <= 0.0 else 0.0
+		_drive = move_toward(_drive, 0.0, delta * 6.0)
+		if health > 0 and down_left <= 0.0:
+			_drive_phase = fposmod(_drive_phase + delta * (4.0 + _drive * 2.0), TAU * 5.0)
 	if down_left > 0.0:
 		down_left = maxf(0.0, down_left - delta)
 		_tilt = minf(move_toward(_tilt, 1.0, delta / 0.12), minf(1.0, down_left / 0.18))
@@ -289,22 +379,26 @@ func _physics_process(delta: float) -> void:
 			var motion := recoil * minf(1.0,delta*22.0)
 			recoil = Vector2.ZERO if move_and_collide(motion) else recoil-motion
 		else:
-			_update_behavior(delta)
+			if special.phase != special.Phase.IDLE:
+				special.advance(self,delta)
+			else:
+				_update_behavior(delta)
 	visible = sight.can_see(global_position, false, true)
 	if visible:
 		_sync_beam()
-		queue_redraw()
+		if kind != Kind.TURRET: queue_redraw()
 
 var pursuing_decoy := false
 
 func sees_actor() -> bool:
 	return actor.invisible_left <= 0.0 and _sees(actor.global_position)
 
-func investigate(origin: Vector2) -> void:
+func investigate(origin: Vector2, epoch := -1) -> void:
 	if health <= 0 or down_left > 0.0 or is_queued_for_deletion():
 		return
 	if mode in [Mode.CHASE, Mode.ESCORT]:
 		return
+	noise_epoch = epoch
 	sound_origin = origin
 	_look_time = 0.0
 	_blocked_time = 0.0
@@ -322,6 +416,7 @@ func advance_investigation(delta: float) -> void:
 			rotation = offset.angle()
 		_look_time += delta
 		if _look_time >= LOOK_SECONDS:
+			if noise_epoch >= 0: encounter.checked_noise(noise_epoch)
 			disengage()
 		return
 	var start := global_position
@@ -344,6 +439,7 @@ func remove_cargo_at(index: int) -> void:
 	if index < sensed_cargo: sensed_cargo -= 1
 
 func collect_drop(ground: Node2D) -> void:
+	echo_action = true
 	if not actor.dispel_magic_knife(ground.item):
 		cargo.append(ground.item)
 	ground.finish_remote_pickup()
@@ -352,7 +448,7 @@ func begin_chase(announce := true) -> void:
 	if not pursuing_decoy and actor.invisible_left > 0.0:
 		return
 	last_seen = encounter.decoy.global_position if pursuing_decoy and encounter.decoy else actor.global_position
-	memory_left = LOST_SECONDS
+	memory_left = LOST_SECONDS + Terms.factor("search")
 	if not pursuing_decoy: actor.sync_focus(true)
 	if mode == Mode.CHASE:
 		return
@@ -369,6 +465,7 @@ func lose_actor() -> void:
 	spotted_for = 0.0
 	reported_sighting = false
 	if mode != Mode.CHASE: return
+	special.cancel(self)
 	# Keep only the last observation and its remaining lifetime.
 	provoked_chase = false
 	_look_time = 0.0
@@ -428,7 +525,7 @@ func _update_behavior(delta: float) -> void:
 	if mode == Mode.CHASE:
 		if seen:
 			last_seen = target
-			memory_left = LOST_SECONDS
+			memory_left = LOST_SECONDS + Terms.factor("search")
 		else:
 			memory_left -= delta
 		if memory_left <= 0.00001 or not available:
@@ -438,6 +535,11 @@ func _update_behavior(delta: float) -> void:
 			var destination: Vector2 = encounter.door_waypoint(self, last_seen)
 			if destination == Vector2.INF or encounter.clear_passage(self, last_seen, delta):
 				return
+			# Opening a hinged door can move the player before contact.
+			if not pursuing_decoy:
+				target = actor.global_position
+				offset = target - global_position
+			if seen and not pursuing_decoy and plan_attack(offset,delta): return
 			# A drone can descend between spotting a target and its first hit.
 			if (pursuing_decoy or actor.invisible_left <= 0.0) and offset.length_squared() <= attack_radius * attack_radius and has_line_to(target):
 				rotation = offset.angle()
@@ -452,6 +554,9 @@ func _update_behavior(delta: float) -> void:
 					if attack_wait <= 0.00001:
 						attack_wait = attack_interval
 						_drone_action()
+			elif destination == global_position:
+				# Watch the last sighting while queued, even after backing up.
+				rotation = global_position.angle_to_point(last_seen)
 			else:
 				move_toward_point(destination, delta)
 			return
@@ -459,6 +564,8 @@ func _update_behavior(delta: float) -> void:
 		_search_last_seen(delta)
 	elif mode == Mode.INVESTIGATE:
 		advance_investigation(delta)
+	elif encounter and encounter._hunt_active and not encounter.hunt_routes.hunts.is_empty():
+		_hunt(delta)
 	elif mode == Mode.RETURN:
 		var home := _start + _route.sample_baked(_distance)
 		move_toward_point(encounter.door_waypoint(self, home), delta)
@@ -467,6 +574,9 @@ func _update_behavior(delta: float) -> void:
 			status_changed.emit()
 	else:
 		_patrol(delta)
+
+func plan_attack(offset: Vector2, _delta: float) -> bool:
+	return special.begin(self,offset)
 
 func _remote_attack() -> bool:
 	if not actor.try_raise_motors(encounter.rng): return false
@@ -501,15 +611,22 @@ func _drone_action() -> void:
 		show_contact(false)
 		actor.action_reported.emit("无人机撞击命中", &"enemy")
 
-func show_contact(binding: bool) -> void:
+func show_contact(binding: bool, powered := false) -> void:
+	if kind != Kind.TURRET:
+		echo_action = true
+		_strike_axis = global_position.direction_to(actor.global_position)
+		_strike_left = STRIKE_FX
+		_binding_fx = binding
 	var effect := preload("res://factory/patrol_contact.gd").new()
 	effect.binding = binding
+	effect.powered = powered
 	encounter.add_child(effect)
 	effect.global_position = actor.global_position
 	if kind != Kind.TURRET and sight.can_see(global_position, false, true):
 		effect.source = effect.to_local(global_position)
 
 func disengage() -> void:
+	special.cancel(self)
 	provoked_chase = false
 	recoil = Vector2.ZERO
 	reported_sighting = false
@@ -518,11 +635,24 @@ func disengage() -> void:
 	memory_left = 0.0
 	if mode in [Mode.CHASE, Mode.ESCORT, Mode.INVESTIGATE, Mode.LEGACY_COLLECT, Mode.SEARCH]:
 		mode = Mode.RETURN
-		_distance = _route.get_closest_offset(position - _start)
+		_distance = _return_offset(_route.get_closest_offset(position - _start))
 		status_changed.emit()
 
-func _rejoin_ahead() -> void:
-	_distance = fposmod(_distance + hull_radius * 3.0, _route.get_baked_length())
+# Choose a free point along the same circuit without moving the unit.
+# The shared grid excludes moving actors. They yield to each other in transit.
+func _return_offset(offset: float) -> float:
+	var grid: Paths.Grid = encounter.grid_for(self)
+	var length := _route.get_baked_length()
+	var step := hull_radius
+	for i in 10:
+		if step * i >= length: break
+		var candidate := fposmod(offset + step * i, length)
+		if grid.can_stand(_start + _route.sample_baked(candidate)):
+			return candidate
+	return offset
+
+func _rejoin_ahead(offset := -1.0) -> void:
+	_distance = offset if offset >= 0.0 else _return_offset(fposmod(_distance + hull_radius * 3.0, _route.get_baked_length()))
 	if mode != Mode.RETURN:
 		mode = Mode.RETURN
 		status_changed.emit()
@@ -546,12 +676,55 @@ func _pass_unit(hit: KinematicCollision2D, motion: Vector2, waypoint: Vector2, g
 			tangent = -tangent
 	return tangent * step
 
+func _travel_target(target: Vector2, delta: float) -> Vector2:
+	var frame := Engine.get_physics_frames()
+	var task := -1 if encounter.on_assignment(self) else int(mode)
+	if frame > _travel_frame + 1 or _travel_mode != task or target == Vector2.INF:
+		_travel_mode = task
+		_travel_origin = global_position
+		_stall = 0.0
+		_detour_left = 0.0
+	_travel_frame = frame
+	if target == Vector2.INF: return target
+	if _detour_left > 0.0:
+		_detour_left -= delta
+		if _detour_left > 0.0 and global_position.distance_squared_to(_detour) > 1.0:
+			return _detour
+		_detour_left = 0.0
+		_travel_origin = global_position
+	if global_position.distance_squared_to(_travel_origin) >= 12.0 * 12.0 or global_position.distance_squared_to(target) < 0.25:
+		_travel_origin = global_position
+		_stall = 0.0
+		return target
+	if _stall < REPATH_SECONDS and _stall + delta >= REPATH_SECONDS: paths.invalidate()
+	_stall += delta
+	if _stall < 2.0 * REPATH_SECONDS: return target
+	_stall = 0.0
+	_travel_origin = global_position
+	# A blocked circuit point can be skipped. Assigned units keep their job.
+	if task == Mode.RETURN:
+		_rejoin_ahead()
+		if position.distance_to(_start + _route.sample_baked(_distance)) < 48.0: return Vector2.INF
+	var back := global_position.direction_to(target) * -20.0
+	var side := back.orthogonal()
+	for offset: Vector2 in [side, -side, back, back + side, back - side]:
+		if not test_move(global_transform, offset):
+			_detour = global_position + offset
+			_detour_left = REPATH_SECONDS
+			paths.invalidate()
+			return _detour
+	return target
+
 func move_toward_point(target: Vector2, delta: float, travel_speed := -1.0) -> void:
+	# Investigation and last-sighting searches already have a short time limit.
+	if mode not in [Mode.SEARCH, Mode.INVESTIGATE]:
+		target = _travel_target(target, delta)
 	if target == Vector2.INF:
 		return
 	var approach := mode == Mode.INVESTIGATE and target == sound_origin
 	var grid: Paths.Grid = encounter.grid_for(self)
 	var waypoint := paths.waypoint(global_position, target, grid, delta, approach)
+	if mode==Mode.CHASE: delta *= 1.0+Terms.factor("chase")
 	var motion := (waypoint - global_position).limit_length((speed if travel_speed < 0.0 else travel_speed) * delta)
 	if motion.length_squared() < 0.000001:
 		# A blocked threshold may have no reachable path to the far side.
@@ -584,27 +757,93 @@ func move_toward_point(target: Vector2, delta: float, travel_speed := -1.0) -> v
 		if hit:
 			if hit.get_collider() is Stool:
 				hit.get_collider().kick(motion)
-			move_and_collide(hit.get_remainder().slide(hit.get_normal()))
+			var slide := hit.get_remainder().slide(hit.get_normal())
+			if mode in [Mode.PATROL, Mode.RETURN, Mode.ESCORT]:
+				# After passing another hull, spend the remaining step along the
+				# wall up to the waypoint, even on a nearly head-on approach.
+				slide = (waypoint - global_position).slide(hit.get_normal()).limit_length(hit.get_remainder().length())
+			move_and_collide(slide)
 	_animate_travel(delta, motion.length())
+
+func finish_hunt() -> void:
+	if hunt_route < 0: return
+	hunt_route = -1
+	hunt_stop = 0
+	if mode == Mode.PATROL:
+		# The unit may be in another room, far from its original circuit.
+		_distance = _route.get_closest_offset(position - _start)
+		mode = Mode.RETURN
+		status_changed.emit()
+
+func _hunt(delta: float) -> void:
+	var routes = encounter.hunt_routes
+	if mode == Mode.RETURN or hunt_route < 0:
+		_look_time = 0.0
+		_blocked_time = 0.0
+		hunt_anchor = global_position
+		if mode == Mode.RETURN:
+			mode = Mode.PATROL
+			status_changed.emit()
+	if hunt_route < 0:
+		hunt_route = routes.pick_hunt(self,encounter.units)
+		hunt_lap += 1
+	var route: PackedVector2Array = routes.hunts[hunt_route]
+	var target := route[hunt_stop]
+	var distance := global_position.distance_squared_to(target)
+	if distance <= 12.0 * 12.0:
+		# Sweep from the direction of arrival, leaving sight checks active.
+		var sweep := deg_to_rad(60.0)
+		var facing := rotation - sweep * sin(TAU * _look_time / LOOK_SECONDS)
+		_look_time += delta
+		rotation = facing + sweep * sin(TAU * _look_time / LOOK_SECONDS)
+		_animate_travel(delta,0.0)
+		if _look_time < LOOK_SECONDS: return
+	elif distance > 110.0 * 110.0 or not routes.being_searched(target,encounter.units):
+		move_toward_point(encounter.door_waypoint(self,target),delta)
+		# Small oscillations at a jammed doorway do not count as progress.
+		if global_position.distance_squared_to(hunt_anchor) >= 12.0 * 12.0:
+			hunt_anchor = global_position
+			_blocked_time = 0.0
+		_blocked_time += delta
+		if _blocked_time < BLOCKED_SECONDS: return
+	_look_time = 0.0
+	_blocked_time = 0.0
+	hunt_anchor = global_position
+	var next: int = routes.next_stop(self,encounter.units)
+	if next < route.size():
+		hunt_stop = next
+	else:
+		hunt_route = routes.pick_hunt(self,encounter.units)
+		hunt_lap += 1
+		hunt_stop = 0
 
 func _patrol(delta: float) -> void:
 	var next := fposmod(_distance + speed * delta, _route.get_baked_length())
 	if not _hall_circuit:
 		var ahead := fposmod(next + 36.0, _route.get_baked_length())
-		encounter.door_waypoint(self, _start + _route.sample_baked(ahead))
+		var point := _start + _route.sample_baked(ahead)
+		var waypoint: Vector2 = encounter.door_waypoint(self, point)
+		if waypoint == Vector2.INF: return
+		if waypoint != point and encounter._room_door(point):
+			# Follow the entry lane or yield, then rejoin inside the room.
+			_rejoin_ahead(ahead)
+			move_toward_point(waypoint, delta)
+			return
 	var pose := _route.sample_baked_with_rotation(next)
 	var motion := _start + pose.origin - position
 	var hit := move_and_collide(motion, true)
-	if hit and (hit.get_collider() in encounter.units or hit.get_collider() is Stool):
+	if hit:
 		# Rejoin a little farther along the circuit via the normal return steering.
 		_rejoin_ahead()
-	elif not hit:
+	else:
 		position += motion
 		rotation = pose.get_rotation()
 		_distance = next
 		_animate_travel(delta, motion.length())
 
 func _animate_travel(delta: float, distance: float) -> void:
+	if distance > 0.0:
+		_drive = minf(1.0, _drive + delta * 14.0)
 	_anim = fposmod(_anim + (delta * 20.0 if kind == Kind.DRONE else distance * 0.44), 4.0)
 
 # The cone is world-space geometry. Player movement alone cannot change it.
@@ -636,7 +875,7 @@ func survey_bounds() -> Rect2:
 	return Rect2(global_position - Vector2(10,10), Vector2(20,20))
 
 func is_stunned() -> bool:
-	return down_left > 0.0 and down_duration > DOWN_SECONDS
+	return down_left > 0.0 and (dazzle_stun or down_duration > DOWN_SECONDS)
 
 func description() -> String:
 	var state: String = ["巡逻", "追踪", "返回巡逻路线", "押送", "调查声源", "返回巡逻路线", "搜寻目标"][mode]
@@ -648,7 +887,7 @@ func description() -> String:
 		elif repair_left > 0.0: state = "维修中"
 	if kind == Kind.DRONE:
 		state += " · 装填中" if reload_left > 0.0 else " · 余量 %d/%d" % [stock,stock_limit]
-	return "%s\n生命 %d / %d\n视野　%d° · %s 米\n攻击半径　%s 米" % [state, health, max_health, roundi(view_degrees), String.num(view_distance / UNITS_PER_METRE, 1), String.num(attack_radius / UNITS_PER_METRE, 1)]
+	return "%s\n生命 %d / %d\n视野　%d° · %s 米\n攻击半径　%s 米" % [state + resistance_text(), health, max_health, roundi(view_degrees), String.num(view_distance / UNITS_PER_METRE, 1), String.num(attack_radius / UNITS_PER_METRE, 1)]
 
 func _draw_beam() -> void:
 	var tint := Color("#73deec32") if kind == Kind.DRONE else Color("#f8bc6935")
@@ -669,20 +908,66 @@ func _draw_stun() -> void:
 		Style.spark(self, point, size, Color("#98fff2"))
 		draw_circle(point, size * 0.24, Color.WHITE, true, -1, true)
 
+func _draw_drive(flying: bool, pulse: float) -> void:
+	var light := Color("#8eeaff") if flying else Color("#ffcd79")
+	if pulse > 0.0:
+		light = Color("#ffe18c") if _binding_fx else Color("#ff8964")
+	var nose := Vector2(6.4 if flying else 8.4, 0)
+	draw_circle(nose, 2.4 + pulse * 3.0, Color(light, 0.14 + pulse * 0.24), true, -1, true)
+	draw_line(nose + Vector2.UP * 1.4, nose + Vector2.DOWN * 1.4, light, 1.0, true)
+	if pulse > 0.0:
+		var reach := 4.0 + 5.0 * (1.0 - pulse)
+		draw_arc(nose, reach, -0.94, 0.94, 14, Color(light, pulse), 1.3, true)
+	for side: float in [-1.0, 1.0]:
+		if flying:
+			for axle: float in [-1.0, 1.0]:
+				var rotor := Vector2(axle, side) * 7.2
+				var phase := _drive_phase * side * axle * 5.0
+				draw_arc(rotor, 4.2, phase, phase + 1.35, 10, Color(light, 0.45 + 0.4 * _drive), 0.7, true)
+		if _drive < 0.04: continue
+		var tail := Vector2(-8.2, side * (7.2 if flying else 6.8))
+		var cycle := fposmod(_drive_phase * 1.6 + side * 0.23, 1.0)
+		if flying:
+			draw_line(tail, tail + Vector2(-_drive * (5.0 + cycle * 4.0), side), Color(light, _drive * 0.46), 0.65, true)
+		else:
+			draw_circle(tail + Vector2(-cycle * 8.0, side * cycle * 2.0), 0.6 + cycle, Color(0.83,0.76,0.59,_drive * (1.0-cycle)*0.48), true, -1, true)
+
 func _draw() -> void:
+	special.draw(self)
 	var flying := kind == Kind.DRONE
+	var active := health > 0 and down_left == 0.0
+	var wreck := 1.0 - _flash_left / SHUTDOWN_FLASH if health <= 0 else 0.0
+	var tilt := lerpf(_wreck_tilt, 1.0, smoothstep(0.0, 0.72, wreck)) if health <= 0 else _tilt
+	var hit := _flash_left / HIT_FLASH if health > 0 else maxf(0.0, 1.0 - wreck * 4.0)
+	var strike_fx := _strike_left / STRIKE_FX if active else 0.0
+	var thrust := sin((1.0 - strike_fx) * TAU) * strike_fx
+	var offset := Vector2(1.8 * tilt, 0) + (_strike_axis * thrust * (5.5 if flying else 3.6) + _impact_axis * hit * 2.4).rotated(-global_rotation)
+	var roll := tilt * 0.74 + hit * sin(hit * 9.0) * 0.23
+	var scale_y := 1.0 - 0.52 * tilt
 	var lift := Vector2(0.4, 0.6)
-	if flying and health > 0 and down_left == 0.0:
-		lift = Vector2(2.2, 3.8) if flight_height == Item.Height.HIGH else Vector2(1.2, 2.0)
-	draw_set_transform(lift.rotated(-global_rotation), 0, Vector2(1.0, 0.76))
+	if flying:
+		var height := 1.0 if flight_height == Item.Height.HIGH else 0.56
+		lift += Vector2(1.8, 3.2) * height * (1.0 - tilt)
+		var hover := (sin(_drive_phase) * 0.86 - height + thrust * 2.0) * (1.0 - tilt)
+		if special.phase == special.Phase.AIM: hover -= 4.0*(1.0-special.left/special.duration)
+		offset += Vector2.DOWN.rotated(-global_rotation) * hover
+		scale_y -= _drive * 0.08
+	else:
+		roll += _drive * sin(_anim * PI) * 0.035
+		scale_y -= thrust * 0.12
+	if health <= 0:
+		var bounce := sin(PI * smoothstep(0.55, 1.0, wreck))
+		roll += bounce * 0.15
+		offset += Vector2.UP.rotated(-global_rotation) * bounce
+	draw_set_transform(lift.rotated(-global_rotation), -global_rotation, Vector2(1.0, 0.76))
 	draw_circle(Vector2.ZERO, 8.5, Color("#17252946"), true, -1, true)
-	var tilt := 1.0 if health <= 0 else _tilt
-	draw_set_transform(Vector2(1.8 * tilt, 0), tilt * 0.74, Vector2(1.0, 1.0 - 0.52 * tilt))
+	draw_set_transform(offset, roll, Vector2(1.0 + thrust * 0.12, scale_y))
 	var art := DroneArt if flying else BoxArt
 	var size := Vector2.ONE * (28.0 if flying else 24.5)
 	var frame := Rect2(int(_anim) * art.get_height(), 0, art.get_height(), art.get_height())
-	var tint := Color("#687077") if health <= 0 else Color.WHITE.lerp(Color("#ffbca1"), _flash_left / HIT_FLASH)
+	var tint := Color.WHITE.lerp(Color("#687077"), tilt if health <= 0 else 0.0).lerp(Color("#ffac88"), hit)
 	draw_texture_rect_region(art, Rect2(-size*0.5, size), frame, tint)
+	if active: _draw_drive(flying, strike_fx)
 	draw_set_transform(Vector2.ZERO, -global_rotation)
 	if boot_left > 0.0:
 		var elapsed := 3.0 - boot_left
@@ -719,6 +1004,11 @@ func _draw_status(y: float) -> void:
 				draw_polyline(PackedVector2Array([p + Vector2(-2.3,2), p, p + Vector2(2.3,2)]), Color(0.8,1.0,0.93,sin(rise * PI)), 1.0, true)
 	if _flash_left > 0.0 and health == 0:
 		var fade := _flash_left / SHUTDOWN_FLASH
+		if kind != Kind.TURRET and fade < 0.55:
+			var dust := fade / 0.55
+			draw_set_transform(Vector2(0, 3), -global_rotation, Vector2(1, 0.43))
+			draw_arc(Vector2.ZERO, 8.0 + (1.0 - dust) * 10.0, 0, TAU, 32, Color(0.88,0.78,0.6,dust * 0.65), 1.1, true)
+			draw_set_transform(Vector2.ZERO, -global_rotation)
 		var spread := 1.0 - fade * fade
 		for i in 8:
 			var ray := Vector2.from_angle(i * PI / 4.0 + 0.21)
@@ -726,4 +1016,10 @@ func _draw_status(y: float) -> void:
 			draw_line(tip - ray * fade * 4.0, tip, Color(1.0,0.72,0.31,fade), 1.0, true)
 			draw_circle(tip, 0.9 * fade, Color(1.0,0.96,0.83,fade), true,-1,true)
 	elif _flash_left > 0.0:
+		if kind != Kind.TURRET:
+			var fade := _flash_left / HIT_FLASH
+			for i in 5:
+				var ray := Vector2.from_angle((-_impact_axis).angle() + (i - 2) * 0.58)
+				var point := ray * (8.0 + (1.0 - fade) * (6 + i % 2 * 3))
+				draw_line(point, point + ray * 4.0 * fade, Color(1.0,0.88,0.63,fade), 1.25, true)
 		draw_arc(Vector2.ZERO, hull_radius + 1.8, 0, TAU, 32, Color(1.0, 0.77, 0.53, _flash_left / HIT_FLASH), 0.7, true)

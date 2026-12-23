@@ -4,6 +4,9 @@ const SpellReadout := preload("res://factory/spell_readout.gd")
 const Actor := preload("res://player/player.gd")
 const HookTrial := preload("res://factory/hook_trial.gd")
 var hook_trial: HookTrial
+const Keys := preload("res://factory/key_bindings.gd")
+var action_strip := preload("res://factory/action_strip.gd").new()
+var interrupt_button := action_strip.stop
 const Factory := preload("res://factory/factory.gd")
 const SearchFixture := preload("res://search_fixture.gd")
 const FixtureArt := preload("res://factory/art/fixture_details.webp")
@@ -17,6 +20,7 @@ var console := preload("res://factory/command_panel.gd").new()
 var room := ""
 var _room_position := Vector2.INF
 var _on_bed := false
+var binding_audio := preload("res://factory/binding_audio.gd").new()
 var hero_voice := preload("res://factory/hero_voice.gd").new()
 var ui_sounds := preload("res://factory/ui_sounds.gd").new()
 var foot_placement := preload("res://factory/foot_placement.gd").new()
@@ -123,7 +127,6 @@ func _ready() -> void:
 	console.name = "CommandPanel"
 	add_child(console)
 	move_child(console, 0)
-	var binding_audio := preload("res://factory/binding_audio.gd").new()
 	add_child(binding_audio)
 	add_child(preload("res://factory/hop_audio.gd").new(player))
 	player.body.binding_equipped.connect(binding_audio.on_tension)
@@ -150,6 +153,7 @@ func _ready() -> void:
 	)
 	player.techniques.strike.connect(func(move, _direction, _reach, _heights, _damage):
 		if move == Actor.Techniques.Move.PUNCH:
+			if player.techniques.gun_rank: return
 			if player.techniques.swing_ranged and not player.body.is_worn(&"mouth"):
 				hero_voice.moment(&"hadouken_power" if player.techniques.swing_strong else &"hadouken")
 				return
@@ -193,7 +197,7 @@ func _ready() -> void:
 	pause_menu.name = "PauseMenu"
 	add_child(pause_menu)
 	add_child(event_log)
-	event_log.bind(player, action_feed, factory.hold_progress, $BodyInspector.names_by_point)
+	event_log.bind(player, action_feed, factory.hold_progress, $BodyInspector.names_by_point, console.run_clock)
 	add_child(hero_voice)
 	hero_voice.bind(player, pause_menu)
 	factory.mana_absorption_started.connect(hero_voice.effort)
@@ -214,6 +218,9 @@ func _ready() -> void:
 	player.escape.manual_effort.connect(hero_voice.effort)
 	trial.effort_spent.connect(hero_voice.effort)
 	console.pause_button.pressed.connect(pause_menu.open_menu)
+	interrupt_button.pressed.connect(_interrupt_action)
+	add_child(action_strip)
+	console.preview.action_strip = action_strip
 	action_feed.configure(player, console.portrait, console, [$BodyInspector.backdrop, trial.shade, detail_window, pause_menu])
 
 func gate_accepted() -> void:
@@ -254,9 +261,24 @@ func set_restraint_controls(active: bool) -> void:
 		control.process_mode = Node.PROCESS_MODE_DISABLED if active else Node.PROCESS_MODE_INHERIT
 
 func _item_received(item: Actor.Item, slot: int) -> void:
-	var dest: Control = $InventoryBar.buttons[slot]
+	var bar := $InventoryBar
+	var dest: Control = bar.buttons[slot]
+	var icon: Control = bar.icons[slot] if slot < bar.icons.size() else dest
+	acquisition.picked(item, _pickup_origin(item), dest, icon)
+
+func _pickup_origin(item: Actor.Item) -> Vector2:
 	var start := player.get_global_transform_with_canvas().origin
-	acquisition.picked(item, start, dest)
+	var panel = factory.contents_panel
+	if panel.buttons.has(item): return panel.pickup_origin(item,start)
+	if not pickup_list.visible: return start
+	var selection := pickup_list.get_selected_items()
+	if selection.is_empty(): return start
+	var i := selection[0]
+	var drop := listed_pickups[i]
+	if not is_instance_valid(drop) or drop.item != item: return start
+	var rect := pickup_list.get_item_rect(i)
+	var pos := Vector2(rect.position.x + PickupIcon*.5,rect.get_center().y-pickup_list.get_v_scroll_bar().value)
+	return pickup_list.get_global_transform() * pos if Rect2(Vector2.ZERO,pickup_list.size).has_point(pos) else start
 
 func _report_posture(pose: Actor.Posture) -> void:
 	if player.being_escorted or hero_voice.pending_physical == Actor.PhysicalCue.FELL:
@@ -312,24 +334,24 @@ func _setup_pickup_list(box: StyleBoxFlat) -> void:
 	pickup_list.add_theme_constant_override("icon_margin", 12)
 	pickup_list.add_theme_color_override("font_color", Color("#e2e6fc"))
 	pickup_list.add_theme_color_override("font_selected_color", Color("#fff1ce"))
-	pickup_list.add_theme_stylebox_override("panel", box)
+	var panel := box.duplicate() as StyleBoxFlat
+	panel.bg_color = Color("#111b2bf9")
+	panel.border_color = Prompt.Style.Edge
+	panel.set_corner_radius_all(7)
+	panel.content_margin_left = 17
+	pickup_list.add_theme_stylebox_override("panel", panel)
 	ListSwipe.style(pickup_list.get_v_scroll_bar())
 	for state in ["selected", "selected_focus", "hovered", "hovered_selected"]:
-		var skin := StyleBoxFlat.new()
-		skin.bg_color = Color("#323b5a") if state == "hovered" else Color("#524c70")
-		if state != "hovered":
-			skin.border_color = Prompt.Style.Mint
-			skin.border_width_left = 3
-		skin.set_corner_radius_all(3)
+		var skin := Prompt.Style.pickup_skin(state != "hovered")
 		pickup_list.add_theme_stylebox_override(state, skin)
-	pickup_list.draw.connect(_draw_pickup_wear)
+	pickup_list.draw.connect(_draw_pickup_rows)
 	pickup_list.item_selected.connect(_choose_pickup)
-	pickup_list.gui_input.connect(_pickup_touch)
+	pickup_list.gui_input.connect(pickup_swipe.item_tap.bind(pickup_list, true))
 	pickup_list.hide()
 	add_child(pickup_list)
 	move_child(pickup_list, 0)
 
-func _draw_pickup_wear() -> void:
+func _draw_pickup_rows() -> void:
 	# ItemList row bounds include the panel margin but not the scroll offset.
 	var offset := pickup_list.get_v_scroll_bar().value
 	var first := floori(offset / (PickupIcon + PickupGap))
@@ -337,23 +359,17 @@ func _draw_pickup_wear() -> void:
 		var row := pickup_list.get_item_rect(i)
 		var y := roundf(row.get_center().y - offset)
 		if y < 18 or y > pickup_list.size.y - 18: continue
+		if pickup_list.is_selected(i):
+			Prompt.Style.pickup_pointer(pickup_list,5,y)
 		var pickup := listed_pickups[i]
 		if not is_instance_valid(pickup) or not pickup.item: continue
 		var item := pickup.item
-		if item.maximum_uses <= 1 or item.reusable or item.stackable(): continue
-		var x := row.end.x - PickupWear - 12
-		var area := Rect2(x, y + 7, PickupWear, 5)
-		Prompt.Style.wear_marks(pickup_list, area, item, 2)
-		pickup_list.draw_string(ui_font, Vector2(x, y + 1), item.wear_label(), HORIZONTAL_ALIGNMENT_RIGHT, PickupWear, 15, Prompt.Style.Paper)
-
-# ItemList normally commits on mouse-down. Defer emulated taps until a swipe is ruled out.
-func _pickup_touch(event: InputEvent) -> void:
-	var start := pickup_swipe.tap(pickup_list, pickup_list.get_v_scroll_bar(), event)
-	if not start.is_finite() or not Rect2(Vector2.ZERO, pickup_list.size).has_point(event.position): return
-	var index := pickup_list.get_item_at_position(event.position, true)
-	if index >= 0 and pickup_list.get_item_at_position(start, true) == index:
-		pickup_list.select(index)
-		_choose_pickup(index)
+		if not Prompt.Style.shows_wear(item): continue
+		var label_end: float = pickup_list.get_item_metadata(i)
+		var width := minf(PickupWear, row.size.x - label_end - 20)
+		if width < 44: continue
+		var x := row.end.x - width - 12
+		Prompt.Style.pickup_wear(pickup_list,ui_font,item,Vector2(x,y),width)
 
 func _choose_pickup(index: int) -> void:
 	if index < listed_pickups.size() and is_instance_valid(listed_pickups[index]):
@@ -391,9 +407,14 @@ func _sync_pickup_list(target: Node2D) -> void:
 			var label := pickup.item.inventory_label()
 			var face := Prompt.Style.stack_face(pickup.item)
 			var row := pickup_list.add_item(label, face.icon)
-			Prompt.Style.quality_list(pickup_list,row,face.rarity)
+			pickup_list.set_item_custom_fg_color(row,Prompt.Style.QualityInk[face.rarity])
 			var text_width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x
-			pickup_list.set_item_tooltip_enabled(row, text_width > PickupMinWidth - 80)
+			var label_end := PickupIcon + pickup_list.get_theme_constant("icon_margin") + ceilf(text_width)
+			pickup_list.set_item_metadata(row, label_end)
+			if Prompt.Style.shows_wear(pickup.item) and label_end + 64 > PickupMinWidth - 36:
+				pickup_list.set_item_tooltip(row, label + "　" + pickup.item.wear_label())
+			else:
+				pickup_list.set_item_tooltip_enabled(row, text_width > PickupMinWidth - 80)
 		pickup_list.show()
 		scroll.value = offset
 		if keep_focus: pickup_list.select(index)
@@ -561,8 +582,41 @@ func _place_prompts(anchor: Vector2, above: bool, actor_screen: Vector2, upper_g
 		x = clampf(anchor.x - nudge_prompt.size.x * 0.5, bounds.position.x, maxf(bounds.position.x, bounds.end.x - nudge_prompt.size.x))
 		nudge_prompt.position = Vector2(x, top if above or not door_prompt.visible else top + door_prompt.size.y + 4.0).round()
 
+func _can_interrupt() -> bool:
+	if get_tree().paused or player.menu_paused or player.movement_locked or hook_trial or $StruggleTrial.shade.visible:
+		return false
+	if player.escape.bead_chain > 0 or player.escape.picking or $BodyInspector.backdrop.visible:
+		return false
+	return player.casting != null or player.bolt_pending or player.escape.target != null \
+		or player.transfer_destination >= 0 or player.posture_target >= 0 or factory.bed.transferring \
+		or factory.aimed_spell != null or factory.hold_target != null or factory.channel != null \
+		or factory.throw_button.button_pressed
+
+func _interrupt_action() -> void:
+	if not _can_interrupt(): return
+	player.cancel_current_action()
+	_sync_interrupt()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and Keys.matches(event, &"interrupt") and _can_interrupt():
+		_interrupt_action()
+		get_viewport().set_input_as_handled()
+
+func _sync_interrupt() -> void:
+	if not _can_interrupt():
+		action_strip.hide()
+		interrupt_button.hide()
+		return
+	var key := "" if input_device.using_touch or input_device.using_gamepad else Keys.label(&"interrupt")
+	var dock := console.dock.get_rect()
+	action_strip.position = Vector2(dock.get_center().x - action_strip.size.x * 0.5, minf(dock.position.y,console.spell_dock.position.y) - action_strip.size.y - 10).round()
+	if not action_strip.visible:
+		console.preview.dismiss()
+	action_strip.present(self,key)
+
 func _process(_delta: float) -> void:
 	if hook_trial:
+		_sync_interrupt()
 		return
 	prompt_target = factory.interaction_target()
 	var target := prompt_target
@@ -574,9 +628,10 @@ func _process(_delta: float) -> void:
 		door_prompt.reparent(prompt_parent, false)
 		nudge_prompt.reparent(prompt_parent, false)
 		crevice_actions.visible = in_detail
-	var show_nearby: bool = factory.perception.selected < 0
+	var show_nearby: bool = factory.perception.selected < 0 and not factory.perception.selected_line
 	_present_fixture(factory.fixture_info(target, show_nearby) if in_detail or show_nearby else [])
 	_update_prompt(target, in_detail)
+	_sync_interrupt()
 	if not value_feedback.changes.is_empty():
 		var keep_clear := Rect2()
 		if pickup_list.visible:

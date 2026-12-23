@@ -329,7 +329,8 @@ func _draw_strike(at: Vector2) -> void:
 
 func _keycap(pos: Vector2, label: String, width: float) -> void:
 	draw_style_box(keycap, Rect2(pos - Vector2(width * 0.5, 21), Vector2(width, 42)))
-	_text(pos + Vector2(0,6), label, 19, WHITE, width)
+	var points := Keys.fit_key(FontFace,label,width - 8,19)
+	_text(pos + Vector2(0,roundf(points * .33)), label, points, WHITE, width)
 
 func _strike_hint(at: Vector2) -> void:
 	# The miniature key crosses the same blue band as the moving cursor.
@@ -382,7 +383,8 @@ func _draw() -> void:
 		draw_line(pause+Vector2(x,-9),pause+Vector2(x,9),WHITE,4.0,true)
 	var close := _close_center()
 	if not touch_mode:
-		_text(pause+Vector2(58,6),"Start" if pad_mode else Keys.label(&"trial_pause"),18,PALE,60)
+		var pause_key := "Start" if pad_mode else Keys.label(&"trial_pause")
+		_text(pause+Vector2(58,6),pause_key,Keys.fit_key(FontFace,pause_key,56,18),PALE,60)
 		_text(close+Vector2(-53,6),"B" if pad_mode else "Esc",18,PALE,46)
 	draw_circle(close, 24, Color("#18253588"),true,-1,true)
 	for sign_x in [-1,1]:

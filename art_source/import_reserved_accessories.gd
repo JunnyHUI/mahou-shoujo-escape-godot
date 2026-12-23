@@ -21,11 +21,14 @@ const LAYERS := [
 		Q884 830 892 825 L890 811 L878 805
 		C853 806 828 784 855 753 Z"""],
 	["铃铛项圈", Rect2i(652, 424, 128, 96), """
-		M664 437 L668 431 Q671 436 675 439 Q704 447 728 440
-		L756 434 Q766 435 767 452 Q767 466 740 471
-		L735 473 Q746 481 744 495 Q742 511 724 512
-		Q702 513 701 490 Q701 477 710 472 Q682 475 656 465
-		L658 457 L662 444 Z"""],
+		M666.9 436 L670 433 Q672.4 436.4 673.9 441.5
+		Q685 444.8 702.3 445.2 L704.4 444.2 Q725.3 444 750.8 436.7
+		Q756 435.9 760.3 436.7 C763.8 441.4 765.2 446 764.4 453.5
+		C762.5 462.6 749.2 465.5 734 467.8 L733 468.6 L729 468.5
+		Q739.9 472.5 742 484.3 Q745.6 487.1 742.1 489.4
+		C742.2 501.2 734.6 508.3 723 509 C713 509 707 503.6 704.1 495.4
+		Q701.5 494 704 489.3 Q704.7 475.7 715.7 470.2 L704.7 470.4
+		L703.3 469.4 Q682 469.6 669 462.5 Q667 461.4 667 458 Z"""],
 	["布团胶带堵嘴", Rect2i(656, 334, 144, 96), """
 		M667 351 L675 347 L677 341 Q721 355 788 361
 		L789 372 Q788 393 779 409 L737 413 Q722 423 709 416
@@ -122,6 +125,43 @@ func _extract(art: Image, crop: Rect2i, path: String) -> Image:
 			layer.set_pixel(x, y, color)
 	return layer
 
+# Keep the source neck, hairline and contact shadows. Only the fabric below
+# the strap changes between outfits. The contour protects the hardware.
+func _collar_patch(art: Image, crop: Rect2i, leather: Image, pearl: bool) -> Image:
+	var layer := art.get_region(crop)
+	layer.convert(Image.FORMAT_RGBA8)
+	var white: Image
+	var dark: Image
+	if pearl:
+		white = Image.load_from_file(ProjectSettings.globalize_path("res://factory/art/pearl/hero_base.png"))
+		dark = Image.load_from_file(ProjectSettings.globalize_path("res://factory/art/hero_base.png"))
+		if not white or not dark: return null
+	for y in crop.size.y:
+		for x in crop.size.x:
+			var pt := Vector2i(x,y)
+			var src := pt + crop.position
+			var color := layer.get_pixelv(pt)
+			var mask := leather.get_pixelv(pt).a
+			var fade := smoothstep(0, 10, mini(x, crop.size.x-1-x)) * smoothstep(0, 9, y) * smoothstep(0, 10, crop.size.y-1-y)
+			# Taper away from the chin and nearby hair strands.
+			fade *= smoothstep(421, 437, src.y - maxf(0, 12 - absf(src.x-715)*0.35))
+			if src.y > 466:
+				fade *= 1.0 - smoothstep(28, 42, absf(src.x-723) - maxf(0, 490-src.y)*1.3)
+			# The original hair continues down to the strap's lower left corner.
+			# Keep its ink edge instead of exposing the higher bare neckline.
+			if pearl and src.x < 667:
+				var rim := 460.0 + maxf(0, 661-src.x)*0.5
+				fade *= 1.0 - smoothstep(rim, rim+2.5, src.y)
+			elif pearl and mask < 1.0 and src.y >= 452 and color.b < color.r + 0.075 and color.r < 0.6:
+				var pos := src - ORIGIN
+				var cloth := white.get_pixelv(pos)
+				var base := dark.get_pixelv(pos)
+				var shade := clampf((color.g + 0.03) / (base.g + 0.03), 0.62, 1.0)
+				color = (cloth * shade).lerp(color, mask)
+			color.a = maxf(mask, fade)
+			layer.set_pixelv(pt, color)
+	return layer
+
 func _pad_edges(layer: Image) -> Image:
 	# Pad only fully transparent pixels for the portrait's mipmapped sampler.
 	var padded := layer.duplicate() as Image
@@ -155,6 +195,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var images: Array[Image] = []
+	var pearl_collar: Image
 	for i in layers.size():
 		var art := Image.load_from_file(args[i])
 		var entry: Array = layers[i]
@@ -167,7 +208,19 @@ func _initialize() -> void:
 			printerr("Invalid coverage for ", entry[0])
 			quit(1)
 			return
+		if entry[0] == "铃铛项圈":
+			pearl_collar = _collar_patch(art, entry[1], layer, true)
+			if not pearl_collar:
+				quit(1)
+				return
+			layer = _collar_patch(art, entry[1], layer, false)
 		images.append(_pad_edges(layer))
+	if pearl_collar:
+		var dir := TARGET + "pearl/"
+		if DirAccess.make_dir_recursive_absolute(dir) != OK or _pad_edges(pearl_collar).save_png(dir + "铃铛项圈.png") != OK:
+			printerr("Cannot write pearl collar")
+			quit(1)
+			return
 	for i in layers.size():
 		var entry: Array = layers[i]
 		var result := _save(images[i], entry[0], entry[1])

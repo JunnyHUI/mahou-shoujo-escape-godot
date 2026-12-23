@@ -1,5 +1,7 @@
 extends Control
 
+const Terms := preload("res://factory/terms.gd")
+
 const Night := preload("res://factory/night_ui.gd")
 const BuildMode := preload("res://factory/build_mode.gd")
 
@@ -12,13 +14,30 @@ const Matte := preload("res://factory/title_character.gdshader")
 var character := Sprite2D.new()
 var hardcore := CheckButton.new()
 const AudioMenu := preload("res://factory/audio_menu.gd")
+const DeviceMenu := preload("res://factory/device/device_menu.gd")
 const DisplayOptions := preload("res://factory/display_options.gd")
 const Device := preload("res://factory/input_device.gd")
 const Finish := preload("res://factory/interface_finish.gd")
 const NightSky := preload("res://factory/art/title_sky.svg")
-const Dial := preload("res://factory/art/alert_dial.svg")
+var draft := {}
+var opening_seed := randi()
+var initial := SpinBox.new()
 const Strip := preload("res://factory/shift_strip.gd")
 const CoverSize := Vector2(1440, 900)
+const SettingsY := 650
+const LinksY := 530
+const Credits := [
+	["@haimian667", "海绵布丁版小人、白布口塞、郊狼配对"],
+	["@qiaolin523", "英日翻译、术语表与本地化插件"],
+	["@slimelu", "反馈结算、存读档和巡逻问题，提出资源优化建议"],
+	["@XyTT2N2bTc", "反馈项目简介乱码"],
+]
+var credits_view := ColorRect.new()
+var more := Button.new()
+var alert_button := Button.new()
+var back_button := Button.new()
+var alert_controls: Array[Control] = []
+var utility_controls: Array[Control] = []
 
 @onready var start_button: Button = $Menu/Actions/Start
 @onready var debug_button: Button = $Menu/Actions/Debug
@@ -29,6 +48,7 @@ const Loot := preload("res://factory_loot.gd")
 const Alert := preload("res://factory/alert_rules.gd")
 
 func _ready() -> void:
+	Terms.install()
 	AudioMenu.Mix.route(&"Master")
 	get_window().title = "魔法少女又白给了 · " + $Menu/Location.text
 	character.texture = Portrait
@@ -43,7 +63,7 @@ func _ready() -> void:
 	$Menu.draw.connect(_draw_menu)
 	_add_comet()
 	var resolution := DisplayOptions.new()
-	resolution.position = Vector2(76, 790)
+	resolution.position = Vector2(76, SettingsY)
 	resolution.size = Vector2(240, 50)
 	resolution.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	resolution.add_theme_color_override("font_color",Finish.Quiet)
@@ -53,12 +73,16 @@ func _ready() -> void:
 	if OS.has_feature("android"):
 		_add_compat_switch()
 	var switch := preload("res://factory/marker_switch.gd").new()
-	switch.position = Vector2(326,790)
+	switch.wears_hat = Build.Progress.new().wears_santa_hat
+	switch.position = Vector2(326,SettingsY)
 	switch.size = Vector2(146,50)
 	switch.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	$Menu.add_child(switch)
 	_add_fabric_switch()
-	_add_scene_switch()
+	var pairing := _appearance_button("DevicePair",128)
+	DeviceMenu.bind_entry(pairing)
+	pairing.pressed.connect(_open_pairing.bind(pairing))
+
 	var load_button := Button.new()
 	load_button.name = "Load"
 	load_button.text = "读档"
@@ -66,31 +90,15 @@ func _ready() -> void:
 	load_button.pressed.connect(_open_saves)
 	$Menu.add_child(load_button)
 	var row := HBoxContainer.new()
-	row.position = Vector2(92,409)
+	row.position = Vector2(92,676)
 	row.size.x = 596
 	row.add_theme_constant_override("separation",16)
 	$Menu.add_child(row)
 	var caption := Label.new()
 	caption.text = "初始警戒"
-	var slider := HSlider.new()
-	slider.custom_minimum_size = Vector2(180,40)
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	slider.accessibility_name = caption.text
-	for state in ["grabber","grabber_highlight"]:
-		slider.add_theme_icon_override(state,Dial)
-	slider.add_theme_stylebox_override("slider",Finish.box(Color("#434b73"),Color.TRANSPARENT,0,3,3))
-	var track := Finish.box(Finish.Highlight,Color.TRANSPARENT,0,3,3)
-	slider.add_theme_stylebox_override("grabber_area",track)
-	slider.add_theme_stylebox_override("grabber_area_highlight",track)
-	slider.draw.connect(func():
-		for threshold in [20,40,70]:
-			var x := roundf(12+(slider.size.x-24)*threshold/100.0)
-			slider.draw_line(Vector2(x,slider.size.y/2+9),Vector2(x,slider.size.y/2+14),Finish.Quiet,1)
-	)
-	slider.step = 1
-	slider.max_value = 100
-	var number := SpinBox.new()
+	var number := initial
+	number.step = 10
+	number.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	number.custom_minimum_size.x = 86
 	var field := number.get_line_edit()
 	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -99,20 +107,20 @@ func _ready() -> void:
 	field.add_theme_color_override("font_color",Finish.Paper)
 	number.max_value = 100
 	var level := Label.new()
-	for control in [caption,slider,number,level]:
+	for control in [caption,number,level]:
 		control.add_theme_font_size_override("font_size",20)
 		control.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 		row.add_child(control)
 	var bonus := Label.new()
 	bonus.name = "MediaBonus"
-	bonus.position = Vector2(92,454)
+	bonus.position = Vector2(92,721)
 	bonus.add_theme_font_size_override("font_size",16)
 	bonus.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	$Menu.add_child(bonus)
 	Alert.hardcore_requested = false
 	hardcore.name = "Hardcore"
 	hardcore.text = "硬核模式"
-	hardcore.position = Vector2(86,492)
+	hardcore.position = Vector2(86,759)
 	hardcore.size = Vector2(154,40)
 	hardcore.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	hardcore.add_theme_font_size_override("font_size",19)
@@ -123,50 +131,54 @@ func _ready() -> void:
 	Device.bind_menu_accept(hardcore)
 	$Menu.add_child(hardcore)
 	var rule := Finish.label("",16,Finish.Quiet)
-	rule.position = Vector2(maxf(263, hardcore.position.x + hardcore.size.x + 14),492)
+	rule.position = Vector2(maxf(263, hardcore.position.x + hardcore.size.x + 14),759)
 	hardcore.resized.connect(func(): rule.position.x = maxf(263, hardcore.position.x + hardcore.size.x + 14))
 	rule.size = Vector2(435,40)
 	rule.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	rule.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	$Menu.add_child(rule)
+	alert_controls = [row,bonus,hardcore,rule]
 	hardcore.toggled.connect(func(enabled: bool):
+		_refresh_alert()
 		rule.add_theme_color_override("font_color",Finish.Gold if enabled else Finish.Quiet)
 	)
-	number.share(slider)
-	slider.value_changed.connect(func(amount:float):
+	number.value_changed.connect(func(amount:float):
 		Alert.initial = int(amount)
 		var tier := Alert.tier_for(Alert.initial)
 		hardcore.disabled = tier < 2
 		if hardcore.disabled: hardcore.button_pressed = false
-		rule.text = "初始警戒达到 40 可开启" if hardcore.disabled else "无法存档　·　罕见、稀有掉率 ×2"
+		rule.text = "初始警戒达到 40 可开启" if hardcore.disabled else "无法存档　·　危险值 ×2"
 		hardcore.accessibility_description = rule.text
 		_refresh_bonus()
+		_refresh_alert()
 		bonus.add_theme_color_override("font_color",Finish.Gold if amount > 0 else Finish.Quiet)
 		level.text = Alert.NAMES[tier]
 		level.add_theme_color_override("font_color",Strip.Tones[tier])
-		track.bg_color = Strip.Tones[tier]
 	)
-	slider.value_changed.emit(0.0)
+	number.value_changed.emit(0.0)
 
 	start_button.get_node("Arrow").add_theme_color_override("font_color",Finish.Ink)
 	_style_button(start_button, true)
-	var gap := abilities.position.x - debug_button.get_rect().end.x
-	load_button.size = Vector2(134,72)
+	load_button.size = Vector2(126,72)
 	if BuildMode.allows_tools():
+		debug_button.position.y = SettingsY - $Menu/Actions.position.y
 		_style_button(debug_button, false)
 		debug_button.add_theme_color_override("font_color", Finish.Quiet)
 		debug_button.pressed.connect(_launch.bind(DebugScene))
 	else:
-		start_button.size.x = debug_button.get_rect().end.x - load_button.size.x - gap
 		debug_button.free()
 		debug_button = null
 	exit_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	load_button.position = $Menu/Actions.position + Vector2(start_button.size.x + gap,0)
-	load_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	load_button.position = $Menu/Actions.position + Vector2(0,96)
 	_style_button(load_button, false)
-	load_button.draw.connect(func(): preload("res://factory/save_menu.gd").draw_tray(load_button,Vector2(31,36),false))
+	load_button.draw.connect(func(): preload("res://factory/save_menu.gd").draw_tray(load_button,Vector2(28,36),false))
 	_style_button(abilities, false)
-	exit_button.position = Vector2(650,790)
+	abilities.draw.connect(func():
+		var center := Vector2(26,36)
+		abilities.draw_arc(center,13,0,TAU,36,Finish.Highlight,1.4,true)
+		Finish.spark(abilities,center,10,Night.Gold)
+		Finish.spark(abilities,center+Vector2(10,-10),4,Finish.Paper)
+	)
 	exit_button.tooltip_text = exit_button.text
 	exit_button.accessibility_name = exit_button.text
 	exit_button.text = ""
@@ -182,23 +194,23 @@ func _ready() -> void:
 	audio.name = "Audio"
 	audio.tooltip_text = "音量与按键设置"
 	audio.accessibility_name = audio.tooltip_text
-	audio.position = Vector2(586,672)
-	audio.size = Vector2(118,56)
+	audio.position = Vector2(556,LinksY)
+	audio.size = Vector2(148,56)
 	audio.text = "设置"
-	audio.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	audio.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	audio.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
 	audio.add_theme_font_size_override("font_size", 22)
 	_style_button(audio, false)
 	$Menu.add_child(audio)
 	audio.draw.connect(func(): AudioMenu.settings_icon(audio, Vector2(27,28), Finish.Highlight))
 	audio.pressed.connect(_open_audio.bind(audio))
-	_guide_link("图鉴", 342, false)
-	_guide_link("帮助", 464, true)
+	_guide_link("图鉴", 236, false)
+	_guide_link("帮助", 396, true)
 	for i in 2:
 		var link := Button.new()
 		link.name = "Warehouse" if i==0 else "StarPool"
-		link.position = Vector2(76+i*120,672)
-		link.size = Vector2(136 if i else 110,56)
+		link.position = Vector2(384,572) if i else Vector2(76,LinksY)
+		link.size = Vector2(174,72) if i else Vector2(148,56)
 		link.text = "仓库" if i==0 else "星轨抽取"
 		link.icon = preload("res://factory/art/warehouse.svg") if i==0 else Archive.Stage.Tape
 		link.expand_icon = true
@@ -211,12 +223,20 @@ func _ready() -> void:
 		link.pressed.connect(_archive.bind(i,link))
 		$Menu.add_child(link)
 	var language := preload("res://factory/game_language.gd").picker()
-	language.position = Vector2(482,790)
 	language.size = Vector2(158,50)
 	language.add_theme_font_size_override("font_size",18)
 	language.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
 	_style_button(language,false)
 	$Menu.add_child(language)
+	_add_credits()
+	_make_navigation()
+	$Menu/Credits.resized.connect(_layout_corners)
+	$Menu/Outfit.resized.connect(_layout_corners)
+	resized.connect(_layout_corners)
+	_layout_corners()
+	for button: Button in [load_button,abilities,more,back_button,audio,$Menu/Help,$Menu/Catalog]:
+		for state in ["normal","hover","pressed"]:
+			button.get_theme_stylebox(state).content_margin_left = 42
 	abilities.pressed.connect(_open_abilities)
 	start_button.pressed.connect(_launch.bind(ProjectSettings.get_setting_with_override("application/run/play_scene")))
 	exit_button.pressed.connect(func(): get_tree().quit())
@@ -226,15 +246,157 @@ func _ready() -> void:
 	if get_tree().has_meta(&"load_error"):
 		_open_saves()
 
+func _make_navigation() -> void:
+	var history := Button.new()
+	history.name = "History"
+	history.text = "历史记录"
+	history.position = Vector2(522,426)
+	history.size = Vector2(182,64)
+	history.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	history.add_theme_font_size_override("font_size",22)
+	_style_button(history,false)
+	history.pressed.connect(_open_history.bind(history))
+	$Menu.add_child(history)
+	utility_controls.append(history)
+	utility_controls.append_array([$Menu/Warehouse,$Menu/Catalog,$Menu/Help,$Menu/Audio,$Menu/MapMarker])
+	if debug_button: utility_controls.append(debug_button)
+	if $Menu/Resolution.visible: utility_controls.append($Menu/Resolution)
+	utility_controls.append(back_button)
+	for button: Button in [more,alert_button,back_button]:
+		button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+		button.add_theme_font_size_override("font_size",22)
+		_style_button(button,false)
+		$Menu.add_child(button)
+	more.name = "More"
+	more.text = "菜单"
+	more.position = Vector2(570,572)
+	more.size = Vector2(134,72)
+	more.draw.connect(func():
+		for y in [29,36,43]:
+			more.draw_line(Vector2(20,y),Vector2(40,y),Finish.Highlight,2,true)
+	)
+	more.pressed.connect(_show_utilities.bind(true))
+	back_button.name = "Return"
+	back_button.text = "返回"
+	back_button.position = Vector2(76,426)
+	back_button.size = Vector2(134,64)
+	back_button.draw.connect(func():
+		back_button.draw_polyline(PackedVector2Array([Vector2(28,24),Vector2(20,32),Vector2(28,40)]),Night.Gold,2,true)
+	)
+	back_button.pressed.connect(_show_utilities.bind(false))
+	alert_button.name = "AlertSummary"
+	alert_button.position = Vector2(408,476)
+	alert_button.size = Vector2(296,72)
+	alert_button.toggle_mode = true
+	alert_button.add_theme_font_size_override("font_size",20)
+	alert_button.draw.connect(func():
+		var y := -5 if alert_button.button_pressed else 5
+		alert_button.draw_polyline(PackedVector2Array([Vector2(264,36-y),Vector2(272,36+y),Vector2(280,36-y)]),Finish.Highlight,2,true)
+	)
+	alert_button.toggled.connect(_show_alert)
+	_show_utilities(false)
+
+func _refresh_alert() -> void:
+	var label := tr("硬核模式") if hardcore.button_pressed else tr("初始警戒")
+	alert_button.text = "%s　%d" % [label,Alert.initial]
+	alert_button.add_theme_color_override("font_color",Night.Gold if hardcore.button_pressed else Finish.Print)
+
+func _show_alert(open: bool) -> void:
+	alert_button.set_pressed_no_signal(open)
+	for control in alert_controls: control.visible = open
+	$Menu.queue_redraw()
+
+func _show_utilities(open: bool) -> void:
+	_show_alert(false)
+	for control in [start_button,abilities,$Menu/Load,$Menu/StarPool,more,alert_button]: control.visible = not open
+	for control in utility_controls: control.visible = open
+	if open: $Menu/Warehouse.grab_focus()
+	else: more.grab_focus()
+
+func _add_credits() -> void:
+	var entry := Button.new()
+	entry.name = "Credits"
+	entry.text = "致谢"
+	entry.size = Vector2(158,50)
+	entry.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	entry.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	entry.add_theme_font_size_override("font_size",20)
+	_style_button(entry,false)
+	entry.draw.connect(func(): Finish.spark(entry,Vector2(27,25),10,Night.Gold))
+	$Menu.add_child(entry)
+
+	credits_view.hide()
+	credits_view.color = Color("#090d20c9")
+	credits_view.theme = Theme.new()
+	credits_view.theme.default_font = $Menu/Location.get_theme_font("font")
+	add_child(credits_view)
+	credits_view.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	credits_view.add_child(center)
+	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	Night.frame(panel)
+	center.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation",20)
+	panel.add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	var heading := Finish.label("致谢",32,Night.Gold,true)
+	heading.size_flags_horizontal = SIZE_EXPAND_FILL
+	header.add_child(heading)
+	var back := Button.new()
+	back.name = "Back"
+	back.text = "返回"
+	back.custom_minimum_size = Vector2(110,50)
+	back.add_theme_font_size_override("font_size",20)
+	_style_button(back,false)
+	header.add_child(back)
+	var rule := ColorRect.new()
+	rule.color = Night.Rim
+	rule.custom_minimum_size.y = 1
+	column.add_child(rule)
+	var names := GridContainer.new()
+	names.columns = 2
+	names.add_theme_constant_override("h_separation",32)
+	names.add_theme_constant_override("v_separation",18)
+	for credit in Credits:
+		names.add_child(Finish.label(credit[0],23,Night.Violet))
+		names.add_child(Finish.label(credit[1],22,Finish.Print))
+	column.add_child(names)
+	entry.pressed.connect(func():
+		$Menu.hide()
+		credits_view.show()
+		back.grab_focus()
+	)
+	back.pressed.connect(_close_credits)
+
+func _close_credits() -> void:
+	credits_view.hide()
+	$Menu.show()
+	$Menu/Credits.grab_focus()
+
+func _input(event: InputEvent) -> void:
+	if not credits_view.visible and not ($Menu.visible and (back_button.visible or alert_button.button_pressed)): return
+	var secondary: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
+	var cancel: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B
+	if secondary or cancel or event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if credits_view.visible: _close_credits()
+		elif back_button.visible: _show_utilities(false)
+		else:
+			_show_alert(false)
+			alert_button.grab_focus()
+
 func _refresh_bonus() -> void:
 	var rates := Loot.media_bonus(Alert.initial)
 	$Menu/MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0,2),String.num(rates.y / 100.0,2)]
 
 func _fit_captions() -> void:
 	# The drawn symbols reserve space even when a translated label is longer.
-	for button: Button in [start_button,$Menu/Load,$Menu/Audio,$Menu/Help,$Menu/Catalog]:
+	for button: Button in [start_button,abilities,$Menu/Load,$Menu/Audio,$Menu/Help,$Menu/Catalog]:
 		var points := 28 if button == start_button else 22
-		var span := button.size.x - 58
+		var span := button.size.x - (64 if button == $Menu/Load else 54)
 		if button == start_button:
 			span = button.get_node("Arrow").position.x - button.get_theme_stylebox("normal").content_margin_left - 5
 		var font := button.get_theme_font("font")
@@ -246,14 +408,15 @@ func _fit_captions() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_refresh_bonus()
+		_refresh_alert()
 		_fit_captions()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if $Menu.visible:
+		if $Menu.visible and not back_button.visible and not alert_button.button_pressed:
 			get_tree().quit()
 		else:
 			Device.navigate_back(get_viewport())
 
-func _appearance_button(id: String, width: float, inset: float) -> Button:
+func _appearance_button(id: String, width: float) -> Button:
 	var button := Button.new()
 	button.name = id
 	button.size = Vector2(width, 50)
@@ -261,28 +424,13 @@ func _appearance_button(id: String, width: float, inset: float) -> Button:
 	button.add_theme_font_size_override("font_size", 21)
 	_style_button(button, false)
 	$Menu.add_child(button)
-	var place := func(): button.position = Vector2(size.x-inset-width, 30) - $Menu.position
-	resized.connect(place)
-	place.call()
 	return button
 
-func _add_scene_switch() -> void:
-	var button := _appearance_button("SceneStyle", 216, 190)
-	var refresh := func():
-		button.text = "优化场景测试版  ⇄" if DisplayOptions.foundry else "原版场景  ⇄"
-		button.tooltip_text = "切换到原版场景" if DisplayOptions.foundry else "切换到优化场景测试版"
-	button.pressed.connect(func():
-		var saved := DisplayOptions.store_option("map", "foundry", not DisplayOptions.foundry)
-		refresh.call()
-		if not saved: button.tooltip_text = "场景选择尚未保存"
-	)
-	refresh.call()
-
 func _add_fabric_switch() -> void:
-	var button := _appearance_button("Outfit", 148, 30)
+	var button := _appearance_button("Outfit",166)
 	var refresh := func():
-		button.text = "白色衣装  ⇄" if DisplayOptions.pearl else "黑色衣装  ⇄"
-		button.tooltip_text = "换成黑色" if DisplayOptions.pearl else "换成白色"
+		button.text = "白丝连体衣  ⇄" if DisplayOptions.pearl else "黑丝连体衣  ⇄"
+		button.tooltip_text = "换成黑丝连体衣" if DisplayOptions.pearl else "换成白丝连体衣"
 		character.material.set_shader_parameter("pearl", DisplayOptions.pearl)
 		character.material.set_shader_parameter("outfit", DisplayOptions.fabric(Portrait.resource_path))
 		$Menu/MapMarker.queue_redraw()
@@ -297,7 +445,7 @@ func _add_fabric_switch() -> void:
 func _add_compat_switch() -> void:
 	var button := CheckButton.new()
 	button.name = "PortraitCompat"
-	button.position = Vector2(76,790)
+	button.position = Vector2(76,SettingsY)
 	button.size = Vector2(240,50)
 	button.text = "立绘兼容模式"
 	button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
@@ -310,6 +458,14 @@ func _add_compat_switch() -> void:
 			push_warning("Could not save portrait compatibility mode.")
 	)
 	$Menu.add_child(button)
+	utility_controls.append(button)
+	button.visible = back_button.visible
+
+func _open_pairing(origin: Button) -> void:
+	$Menu.hide()
+	var menu := DeviceMenu.new()
+	menu.closed.connect(func(): $Menu.show(); origin.grab_focus())
+	add_child(menu)
 
 func _open_audio(origin: Button) -> void:
 	$Menu.hide()
@@ -326,11 +482,22 @@ func _open_saves() -> void:
 		menu.message.text = get_tree().get_meta(&"load_error")
 		get_tree().remove_meta(&"load_error")
 
+func _open_history(origin: Button) -> void:
+	$Menu.hide()
+	var history := preload("res://factory/run_history.gd").new()
+	history.closed.connect(func(): $Menu.show(); origin.grab_focus())
+	add_child(history)
+
 func _archive(tab: int, origin: Button) -> void:
 	$Menu.hide()
 	var menu := Archive.new()
 	menu.view = tab
-	menu.closed.connect(func(): $Menu.show(); origin.grab_focus())
+	menu.closed.connect(func():
+		$Menu/MapMarker.wears_hat = menu.profile.wears_santa_hat
+		$Menu/MapMarker.queue_redraw()
+		$Menu.show()
+		origin.grab_focus()
+	)
 	add_child(menu)
 
 func _launch(scene: String) -> void:
@@ -353,10 +520,30 @@ func _open_abilities(scene := "") -> void:
 		window.saved.connect(func():
 			Alert.hardcore_requested = scene != DebugScene and hardcore.button_pressed
 			window.closed.disconnect(restore)
-			if scene != DebugScene and Archive.prepare(self,window.build,restore,_enter.bind(scene)): return
-			_enter([],scene)
+			if scene == DebugScene: _enter([],scene)
+			else: _terms.call_deferred(scene,window.build)
 		)
 	add_child(window)
+
+func _terms(scene: String, build) -> void:
+	var page := preload("res://factory/terms_menu.gd").new()
+	page.build = build
+	page.selected = draft.duplicate()
+	page.opening_seed = opening_seed
+	page.alert = Alert.initial
+	page.hardcore = hardcore.button_pressed
+	var remember := func():
+		draft = page.selected.duplicate()
+		initial.value = page.alert
+		hardcore.button_pressed = page.hardcore
+		Alert.hardcore_requested = page.hardcore
+	page.back.connect(func():
+		remember.call()
+		_open_abilities.call_deferred(scene))
+	page.confirmed.connect(func():
+		remember.call()
+		if draft.has("no_cargo") or not Archive.prepare(self,build,_terms.bind(scene,build),_enter.bind(scene)): _enter([],scene))
+	add_child(page)
 
 func _enter(keys: Array, scene: String) -> void:
 	# Defer the scene switch until the talent menu has finished closing.
@@ -365,8 +552,13 @@ func _enter(keys: Array, scene: String) -> void:
 func _start(keys: Array, scene: String) -> void:
 	var tree := get_tree()
 	if keys: tree.set_meta(Archive.Pool.PENDING,keys)
+	if scene != DebugScene:
+		tree.set_meta(Terms.PENDING,draft.duplicate())
+		tree.set_meta(Terms.DRAFT_SEED,opening_seed)
 	if tree.change_scene_to_file(scene) != OK:
 		if keys: tree.remove_meta(Archive.Pool.PENDING)
+		if tree.has_meta(Terms.PENDING): tree.remove_meta(Terms.PENDING)
+		if tree.has_meta(Terms.DRAFT_SEED): tree.remove_meta(Terms.DRAFT_SEED)
 		$Menu.show()
 		start_button.grab_focus()
 
@@ -374,9 +566,8 @@ func _guide_link(caption: String, x: int, help: bool) -> void:
 	var button := Button.new()
 	button.name = "Help" if help else "Catalog"
 	button.text = caption
-	button.position = Vector2(x,672)
-	button.size = Vector2(112,56)
-	button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	button.position = Vector2(x,LinksY)
+	button.size = Vector2(148,56)
 	button.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
 	button.add_theme_font_size_override("font_size", 22)
 	_style_button(button, false)
@@ -387,11 +578,7 @@ func _guide_link(caption: String, x: int, help: bool) -> void:
 			button.draw_arc(Vector2(25,28),11,0,TAU,40,tint,1.8,true)
 			button.draw_string(button.get_theme_font("font"), Vector2(20,35), "?", HORIZONTAL_ALIGNMENT_CENTER,10,18,tint)
 		else:
-			for side in [-1,1]:
-				var path := PackedVector2Array()
-				for point in [Vector2(0,18),Vector2(5,16),Vector2(12,16),Vector2(12,33),Vector2(5,33),Vector2(0,35),Vector2(0,18)]:
-					path.append(Vector2(25 + point.x * side,point.y+3))
-				button.draw_polyline(path,tint,1.7,true)
+			Finish.draw_book(button, Vector2(25,28))
 	)
 	button.pressed.connect(_open_guide.bind(button,help))
 
@@ -414,6 +601,16 @@ func _style_button(button: Button, primary: bool) -> void:
 	if button.name == &"Language":
 		for state in ["normal","hover","pressed"]:
 			button.get_theme_stylebox(state).content_margin_left = 30
+
+func _layout_corners() -> void:
+	var origin: Vector2 = $Menu.position
+	var top_right := Vector2(size.x-30,30) - origin
+	$Menu/Outfit.position = top_right - Vector2($Menu/Outfit.size.x,0)
+	$Menu/DevicePair.position = $Menu/Outfit.position - Vector2($Menu/DevicePair.size.x+12,0)
+	var footer := Vector2(30,size.y-70) - origin
+	$Menu/Credits.position = footer
+	$Menu/Language.position = footer + Vector2($Menu/Credits.size.x+12,0)
+	exit_button.position = Vector2(top_right.x-exit_button.size.x,footer.y)
 
 func _layout_cover() -> void:
 	# Keep the controls and their drawn details in the same coordinate space.
@@ -458,13 +655,18 @@ func _draw_menu() -> void:
 	Finish.spark(menu,Vector2(589,131),24,Night.Gold)
 	Finish.spark(menu,Vector2(616,106),9,Finish.Paper)
 	Finish.spark(menu,Vector2(565,161),6,Finish.Paper)
-	Night.wash(menu,Rect2(68,395,644,149),Color("#232845ee"),Color("#201e46ab"))
-	Night.line(menu,Vector2(76,395),Vector2(712,395))
-	Night.line(menu,Vector2(704,544),Vector2(68,544),Night.Violet)
-	menu.draw_line(Vector2(92,486),Vector2(688,486),Color("#c9d4ff26"))
+	Night.line(menu,Vector2(76,395),Vector2(704,395),Color("#b9b3e194"))
+	if not back_button.visible:
+		if alert_button.button_pressed:
+			Night.wash(menu,Rect2(68,662,644,149),Color("#232845ee"),Color("#201e46ab"))
+			Night.line(menu,Vector2(76,662),Vector2(712,662))
+			Night.line(menu,Vector2(704,811),Vector2(68,811),Night.Violet)
+			menu.draw_line(Vector2(92,753),Vector2(688,753),Color("#c9d4ff26"))
+		return
+	var divider_y := (LinksY + 56 + SettingsY) * .5
 	for side in [-1,1]:
-		Night.line(menu, Vector2(390+side*19,760),Vector2(390+side*318,760), Color("#aca7d792"))
-	Finish.spark(menu, Vector2(390,760),9,Night.Gold)
+		Night.line(menu, Vector2(390+side*19,divider_y),Vector2(390+side*318,divider_y), Color("#aca7d792"))
+	Finish.spark(menu, Vector2(390,divider_y),9,Night.Gold)
 
 func _add_comet() -> void:
 	var comet := Node2D.new()

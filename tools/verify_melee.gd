@@ -57,11 +57,13 @@ func _check_ducts(s, vent) -> void:
 	s.add_child(blocker)
 	await physics_frame
 	_crawl(s,vent)
+	check(s.landmarks.routes.is_empty(),"blocked duct reveals no connection")
 	check(s._blocked_duct==vent and not other.opened,"blocked exit keeps grille")
 	blocker.free()
 	await physics_frame
 	_crawl(s,vent)
 	check(s._duct_arrival==other and other.opened and vent.opened,"crossing opens both ends")
+	check(s.landmarks.routes.size()==1 and s.landmarks.sites.has(vent) and s.landmarks.sites.has(other),"crossing reveals both grilles and route")
 	check(not s.ducts.front().opened,"unrelated vent stays closed")
 	p.set_touch_axis(-other.normal,false)
 	_crawl(s,other)
@@ -79,6 +81,29 @@ func _check_ducts(s, vent) -> void:
 	check(first.other.opened and s._duct_arrival==first.other,"fixed duct also opens on traversal")
 	_crawl(s,first.other)
 	check(s._duct_arrival==first,"return through fixed duct without kicking")
+	check(s.landmarks.routes.size()==2,"round trips keep one route per pair")
+	s.open_map()
+	var map = s.overview
+	s.landmarks.toggle_tracking(first)
+	check(map._opposite.visible and map._focused_route()==0,"known route has a switch")
+	map._hover(vent)
+	check(map._focused_route()!=0 and s.landmarks.tracked==first,"preview preserves target")
+	map._hover(null)
+	for expected in [first.other, first]:
+		var at = map._opposite.get_global_rect().get_center()
+		for down in [true,false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = at
+			click.global_position = at
+			click.pressed = down
+			root.push_input(click,true)
+		await process_frame
+		check(map.visible and paused and s.landmarks.tracked==expected and map._zoom==1,"switch between connected vents")
+	s.landmarks.toggle_tracking(first)
+	check(not map._opposite.visible and map._focused_route()==-1,"clear removes route controls")
+	map.dismissed.emit()
+	var routes = s.landmarks.routes.duplicate()
 	var data = s.RunState.capture(s)
 	if not Slots.load_run(self,data):
 		check(false,"reload open ducts")
@@ -89,6 +114,8 @@ func _check_ducts(s, vent) -> void:
 	check(not has_meta(&"load_error") and s._tool_duct[0].opened and s._tool_duct[1].opened and s.ducts[0].opened and s.ducts[1].opened,"both pairs persist on load")
 	check(not s.ducts.any(func(v):return v.is_processing()),"loaded grilles skip impacts")
 	s.reset_after_custody()
+	check(s.landmarks.route_by_vent.size()==4 and s.landmarks.route_by_vent[s.ducts.front()]==0,"loaded route lookup")
+	check(s.landmarks.routes==routes,"survey routes persist through load and custody")
 	check(s.ducts.all(func(v):return v.hits==0),"custody restores all grilles")
 
 func run() -> void:

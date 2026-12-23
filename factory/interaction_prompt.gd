@@ -120,8 +120,14 @@ func _draw() -> void:
 		var at := Vector2(20, mid)
 		if _key.is_empty(): draw_circle(at,5,_tint,true,-1,true)
 		draw_arc(at,16,-PI*.5,PI*1.5,36,Style.Rim,2.0,true)
-		var arc := clampf(progress,0,1) if progress >= 0 else .72
-		draw_arc(at,16,-PI*.5,TAU*arc-PI*.5,36,_tint,2.0,true)
+		if progress<0:
+			for i in 8:
+				var start := TAU*i/8
+				draw_arc(at,16,start,start+.48,6,Color(_tint,.72),2,true)
+		else:
+			var end_angle := TAU*clampf(progress,0,1)-PI*.5
+			draw_arc(at,16,-PI*.5,end_angle,48,_tint,3,true)
+			draw_circle(at+Vector2.from_angle(end_angle)*16,2.5,Color.WHITE,true,-1,true)
 	if _icon:
 		draw_texture_rect(_icon,Rect2(_panel.content_margin_left-26,mid-11,22,22),false)
 	if not _detail.is_empty():

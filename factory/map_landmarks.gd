@@ -21,6 +21,23 @@ signal changed
 var sites: Dictionary[Node2D, Vector2] = {}
 # Temporary navigation choice shared by both views, never a source of discovery.
 var tracked: Node2D
+# Pair order is stable for the saved layout and independent of grille damage.
+var routes: Dictionary[int, PackedVector2Array] = {}
+
+var route_by_vent: Dictionary[Node2D, int] = {}
+
+func remember_duct(pair: int, ducts: Array, paths: Array) -> void:
+	if routes.has(pair): return
+	var line := PackedVector2Array([sites[ducts[pair*2]]])
+	if pair < paths.size():
+		var path: Array = paths[pair]
+		for i in range(1,path.size()-1):
+			line.append(Vector2(path[i][0],path[i][1]))
+	line.append(sites[ducts[pair*2+1]])
+	routes[pair] = line
+	route_by_vent[ducts[pair*2]] = pair
+	route_by_vent[ducts[pair*2+1]] = pair
+	changed.emit()
 
 func toggle_tracking(site: Node2D) -> void:
 	if site == null or not sites.has(site) or kind(site) == Kind.NONE: return
@@ -39,7 +56,9 @@ func discover(subject: Node2D) -> void:
 		subject.restocked.connect(changed.emit)
 	elif subject is Spring:
 		subject.visibility_changed.connect(_spring_changed.bind(subject))
-	elif not (subject is Hook or subject is Vent or subject is Crevice):
+	elif subject is Hook:
+		subject.broken.connect(changed.emit)
+	elif not (subject is Vent or subject is Crevice):
 		return
 	sites[subject] = (subject.global_position - FloorPlan.OFFSET) / FloorPlan.PLAN_SCALE
 	subject.tree_exiting.connect(_forget.bind(subject), CONNECT_ONE_SHOT)
@@ -47,6 +66,10 @@ func discover(subject: Node2D) -> void:
 
 func _forget(subject: Node2D) -> void:
 	if tracked == subject: tracked = null
+	if route_by_vent.has(subject):
+		routes.erase(route_by_vent[subject])
+		route_by_vent.erase(subject.other)
+		route_by_vent.erase(subject)
 	sites.erase(subject)
 	changed.emit()
 
@@ -56,7 +79,7 @@ static func kind(subject: Node2D) -> Kind:
 		if subject.door.has_lock: return Kind.LOCKED
 		return Kind.OPEN if subject.door.opened else Kind.CLOSED
 	if subject is Spring: return Kind.MANA if subject.remaining > 0 else Kind.NONE
-	if subject is Hook: return Kind.HOOK
+	if subject is Hook: return Kind.HOOK if subject.remaining > 0 else Kind.NONE
 	if subject is Vent: return Kind.VENT
 	if subject is Crevice: return Kind.CRACK
 	return Kind.NONE
@@ -64,11 +87,26 @@ static func kind(subject: Node2D) -> Kind:
 static func description(subject: Node2D) -> String:
 	var icon := kind(subject)
 	if icon == Kind.NONE: return ""
-	if subject is Fixture: return subject.title() + " · " + Titles[icon]
+	if subject is Fixture:
+		var status: String = Titles[icon]
+		if icon==Kind.CLOSED: status = "开过 · 已关上" if subject.opened_once else "未打开"
+		return subject.title()+" · "+status
+	if subject is Hook: return subject.condition()
 	if subject is Spring: return subject.interaction_label(null, -1)
 	return Titles[icon]
 
 # Screen-space glyphs stay legible independently of map zoom.
+static func site_symbol(canvas: CanvasItem, at: Vector2, site: Node2D, scale: float) -> void:
+	var icon := kind(site)
+	if icon == Kind.NONE: return
+	symbol(canvas,at,icon,scale)
+	if site is Hook:
+		canvas.draw_arc(at,9*scale,-PI/2,-PI/2+TAU*site.remaining/site.CAPACITY[site.quality],32,site.wear_color(),1.5*scale,true)
+	if site is Fixture and site.opened_once and icon in [Kind.CLOSED,Kind.LOCKED]:
+		var dot := at + Vector2(6,-6)*scale
+		canvas.draw_circle(dot,4*scale,Ink,true,-1,true)
+		canvas.draw_circle(dot,2.5*scale,Mint,true,-1,true)
+
 static func symbol(canvas: CanvasItem, at: Vector2, icon: Kind, scale: float) -> void:
 	canvas.draw_set_transform(at.round(), 0, Vector2.ONE * scale)
 	canvas.draw_circle(Vector2.ZERO, 9, Ink, true, -1, true)

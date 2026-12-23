@@ -4,7 +4,26 @@ const Progress := preload("res://player/escape_progress.gd")
 const Skills := Progress.Skills
 var progress := Progress.new()
 var extra_slots := 0
-var skills := {}
+var extra_spell_slots := 0
+var skill_revision := 0
+var skills := {}:
+	set(value):
+		skills = value
+		skill_revision += 1
+# Only explicit lower ranks are pinned. Unpinned skills follow newly earned ranks.
+var rank_choices := {}
+
+func chosen_rank(id: StringName) -> int:
+	return rank_choices.get(id, progress.skill_level(id))
+
+func choose_rank(id: StringName, rank: int) -> bool:
+	if not Skills.NAMES.has(id): return false
+	var learned := progress.skill_level(id)
+	if rank < 1 or rank > learned: return false
+	if rank == learned: rank_choices.erase(id)
+	else: rank_choices[id] = rank
+	if skills.has(id): skills[id] = rank
+	return true
 
 func skill(id: StringName) -> int:
 	return skills.get(id,0)
@@ -14,11 +33,13 @@ func capacity() -> int:
 
 func set_skill(id: StringName, on: bool) -> bool:
 	if not on:
-		skills.erase(id)
+		if skills.erase(id): skill_revision += 1
 		return true
-	var level := progress.skill_level(id)
+	var level := chosen_rank(id)
 	if not level or not Skills.NAMES.has(id) or skills.has(id) or Skills.cost(skills)+Skills.COST[id] > capacity(): return false
 	skills[id] = level
+	skill_revision += 1
+	if id == &"firearms": trim_spells()
 	return true
 
 func can_adjust_slots(delta: int) -> bool:
@@ -41,44 +62,78 @@ const REMOTE := preload("res://player/remote_spell.tres")
 const BURST := preload("res://player/burst_spell.tres")
 const BLADE := preload("res://player/blade_spell.tres")
 const TELEPORT := preload("res://player/teleport_spell.tres")
-const OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT]
-const KNIFE_HINT := "魔力刃召唤一把小刀，可切割 %d 次。小刀最多同时存在两把，收押时消失。"
+const DAZZLE := preload("res://player/dazzle_spell.tres")
+const BLINK := preload("res://player/blink_spell.tres")
+const OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK]
+const KNIFE_HINT := "召唤一把可切割 %d 次的小刀。最多同时拥有两把，收押时消失。"
 const HINTS := [
 	"下 3 次挣扎时，力量和灵巧各 +2。",
 	"替身留在原地 90 秒，吸引巡逻敌人。",
 	"隐身 15 秒，期间可穿过敌人。",
-	"快感在 10 秒内降至施法时的 20%，期间停止增长。",
-	"高级开锁术替换开锁术，可打开视野内的房门锁和身上的拘束具锁。",
-	"爆炸对目标位置周围的敌人造成伤害。",
+	"10 秒内，快感降至施法时的 20%，期间不会增加。",
+	"替换开锁术。可打开视野内的房门锁和身上的拘束具锁。",
+	"引爆目标位置，伤害附近的敌人。",
 	KNIFE_HINT % 2,
-	"随机传送到基地内的房间或走廊。"
+	"随机传送到基地内的房间或走廊。",
+	"瞬发。1 米内无遮挡的敌人依次眩晕 3 秒、1.5 秒、0.5 秒，随后免疫。15 秒未命中后重置。",
+	"瞬移至 1.5 米内的空地，可穿墙。"
 ]
 const PATH := Progress.PROFILE_PREFIX + "talents.cfg"
 static var storage_path := PATH
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
-	"力量提高近战和挣扎伤害，加快体力恢复。",
-	"灵巧提高滑脱门槛，加快换姿，降低摔倒风险。",
-	"法力加快咏唱和回魔，每点加 1 个法术位。"
+	"提高近战和挣扎伤害，加快体力恢复。",
+	"更早滑脱，换姿更快，更不容易摔倒。",
+	"每点加 1 个法术栏，加快咏唱。空间背包初始 1 格。"
 ]
 const TRAITS := ["独力起身", "强力挣脱", "巧手", "稳步", "空间背包与瞬发", "精通咏唱"]
 const DETAILS := [
-	"不穿高跟鞋时，你能从仰躺直接站起。腿部拘束等级越高，起身越费体力。",
-	"自身挣扎伤害 +50%。",
+	"没穿高跟鞋时，仰躺也能直接起身。腿部拘束等级越高，消耗的体力越多。",
+	"挣扎造成的伤害提高 50%。",
 	"撬锁容错 +1 次。仰躺时手能碰到脚掌和脚趾，日式后缚和后手观音缚除外。",
 	"基础移速 +20%。摔倒上限固定为 200，不受快感影响。仰躺时手还能碰到脚踝。",
-	"空间背包提供 2 格，每次存取消耗 5 点魔力。魔法弹点按瞬发，长按蓄力。",
-	"施法成功率 +50%，咏唱时间 −20%。"
+	"空间背包 +1 格。每 5 秒回 1 点魔力。魔法弹点按瞬发，长按蓄力。",
+	"施法成功率 +30 个百分点，咏唱时间 −20%。空间背包 +1 格，每 5 秒额外回 2 点魔力。"
 ]
 var points := Vector3i.ZERO
 var sensitivity: Dictionary[StringName, int] = {}
 var loadout: Array[Resource] = []
 
+func spell_cost(spell: Resource) -> int:
+	return spell.mana_cost * (2 if spell == BLADE and skill(&"blade") >= 3 else 1)
+
 func spell_hint(spell: Resource) -> String:
+	if spell == DECOY and skill(&"projection"):
+		var hint := "替身持续 120 秒，吸引巡逻敌人。"
+		if skill(&"projection") >= 2: hint += Skills.rank_effect(&"projection",2)
+		if skill(&"projection") >= 3: hint += Skills.rank_effect(&"projection",3)
+		return hint
 	var rank := skill(&"blade") if spell == BLADE else 0
 	if rank == 3: return Skills.rank_effect(&"blade", rank) + "次数用完后可再次施放。"
 	if rank: return KNIFE_HINT % (2 + rank)
 	return HINTS[OPTIONS.find(spell)]
+
+func spell_capacity(delta := 0) -> int:
+	var total := points.z + extra_spell_slots + delta
+	return mini(total,Skills.Firearm.SPELL_LIMIT) if skill(&"firearms") else total
+
+func magazine_capacity() -> int:
+	return Skills.Firearm.capacity(skill(&"firearms"),points.z + extra_spell_slots)
+
+func trim_spells() -> PackedStringArray:
+	var removed := PackedStringArray()
+	while used_slots() > spell_capacity():
+		removed.append(loadout.pop_back().resource_name)
+	return removed
+
+func can_adjust_spell_slots(delta: int) -> bool:
+	var next := extra_spell_slots + delta
+	return next >= 0 and next <= Progress.EXTRA_SPELL_CAP and delta * Progress.SPELL_SLOT_PRICE <= remaining() and spell_capacity(delta) >= used_slots()
+
+func adjust_spell_slots(delta: int) -> bool:
+	if not can_adjust_spell_slots(delta): return false
+	extra_spell_slots += delta
+	return true
 
 func used_slots() -> int:
 	var count := 0
@@ -89,7 +144,7 @@ func used_slots() -> int:
 func equip(spell: Resource, on: bool) -> void:
 	if not on:
 		loadout.erase(spell)
-	elif spell in OPTIONS and spell not in loadout and used_slots() + spell.slot_cost <= points.z:
+	elif spell in OPTIONS and spell not in loadout and used_slots() + spell.slot_cost <= spell_capacity():
 		loadout.append(spell)
 
 func _init() -> void:
@@ -106,7 +161,16 @@ func _init() -> void:
 				if value is int and value >= 0 and value <= SENSITIVITY_CAP:
 					sensitivity[site] = value
 			var extra = cfg.get_value("build","extra_slots",0)
-			restore_slots(extra if extra is int and extra >= 0 and extra <= remaining() else 0)
+			var saved_slots: int = extra if extra is int and extra >= 0 and extra <= remaining() else 0
+			var bonus_slots = cfg.get_value("build","extra_spell_slots",0)
+			if bonus_slots is int and bonus_slots >= 0 and bonus_slots <= Progress.EXTRA_SPELL_CAP and bonus_slots * Progress.SPELL_SLOT_PRICE <= remaining() - saved_slots:
+				extra_spell_slots = bonus_slots
+			restore_slots(saved_slots)
+			var choices = cfg.get_value("build","rank_choices",{})
+			if choices is Dictionary:
+				for id in choices:
+					if (id is StringName or id is String) and choices[id] is int:
+						choose_rank(id,choices[id])
 			var selected = cfg.get_value("build","skills",[])
 			if selected is Array:
 				for id in selected:
@@ -135,12 +199,15 @@ func exchange(delta: int) -> void:
 	if can_exchange(delta):
 		exchanged += delta
 
+func spent() -> int:
+	return points.x + points.y + points.z + extra_slots + extra_spell_slots * Progress.SPELL_SLOT_PRICE
+
 func remaining() -> int:
-	return budget() - points.x - points.y - points.z - extra_slots
+	return budget() - spent()
 
 func sensitivity_budget() -> int:
 	# Spend earned points first. Exchanged points never generate another pair.
-	var ordinary := mini(progress.budget, points.x + points.y + points.z + extra_slots)
+	var ordinary := mini(progress.budget, spent())
 	return (ordinary >> 1) + exchanged
 
 func restore_slots(saved_extra: int) -> void:
@@ -160,7 +227,7 @@ func restore_slots(saved_extra: int) -> void:
 		if Skills.COST[id] <= space:
 			space -= Skills.COST[id]
 		else:
-			skills.erase(id)
+			set_skill(id, false)
 	# Preserve the earlier allocations and only trim the excess from the last sites.
 	var excess := -sensitivity_remaining()
 	for i in range(SENSITIVE_SITES.size()-1, -1, -1):
@@ -193,12 +260,15 @@ func adjust_sensitivity(site: StringName, delta: int) -> void:
 		sensitivity[site] = value
 
 func save() -> bool:
+	if extra_spell_slots < 0 or extra_spell_slots > Progress.EXTRA_SPELL_CAP or used_slots() > spell_capacity(): return false
 	if sensitivity_remaining() != 0 or remaining() < 0 or not Skills.valid(skills,extra_slots):
 		return false
 	var cfg := ConfigFile.new()
 	cfg.set_value("build", "points", points)
 	cfg.set_value("build","extra_slots",extra_slots)
+	cfg.set_value("build","extra_spell_slots",extra_spell_slots)
 	cfg.set_value("build","skills",skills.keys())
+	cfg.set_value("build","rank_choices",rank_choices)
 	cfg.set_value("build", "exchanged", exchanged)
 	cfg.set_value("build", "spells", loadout.map(func(spell): return spell.resource_path))
 	for site: StringName in SENSITIVE_SITES:

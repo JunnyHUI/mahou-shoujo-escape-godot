@@ -66,12 +66,38 @@ static func quality_list(list: ItemList, row: int, grade: int) -> void:
 static func merge_hint(stack: Item, incoming: Item, cost: int) -> String:
 	return "−%d" % cost if cost else "%d → %d" % [stack.quantity, stack.quantity + incoming.quantity]
 
+static func pickup_skin(selected: bool) -> StyleBoxFlat:
+	return box(Color("#204347"),Color(Mint,.65),0,0) if selected else box(Color("#26354c"),Color.TRANSPARENT,0,0)
+
+static func pickup_pointer(canvas: Control, x: float, y: float) -> void:
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(x,y-7),Vector2(x+8,y),Vector2(x,y+7)]), Mint)
+
+static func pickup_wear(canvas: Control, font: Font, item: Item, origin: Vector2, width: float) -> void:
+	wear_marks(canvas, Rect2(origin + Vector2(0,7),Vector2(width,5)), item, 2)
+	canvas.draw_string(font,origin + Vector2.DOWN,item.wear_label(),HORIZONTAL_ALIGNMENT_RIGHT,width,15,wear_color(item))
+
+static func shows_wear(item: Item) -> bool:
+	return item != null and item.maximum_uses > 1 and not item.reusable and not item.stackable()
+
+static func wear_color(item: Item) -> Color:
+	var left := item.remaining_uses
+	return Color("#ffac94") if left * 4 <= item.maximum_uses or (left == 1 and item.maximum_uses > 1) else Mint
+
 static func wear_marks(canvas: Control, area: Rect2, item: Item, gap := 4.0) -> void:
 	var count := maxi(1, item.maximum_uses)
+	var left := item.remaining_uses
+	var ink := wear_color(item)
 	var pitch := (area.size.x + gap) / count
+	canvas.draw_rect(area, Midnight)
+	if pitch < gap + 2:
+		area.size.x = roundf(area.size.x * left / count)
+		canvas.draw_rect(area, ink)
+		return
 	for i in count:
-		var mark := Rect2(area.position + Vector2(i * pitch, 0), Vector2(pitch - gap, area.size.y))
-		canvas.draw_rect(mark, Mint if i < item.remaining_uses else Edge)
+		var start := roundf(i * pitch)
+		var width := roundf((i + 1) * pitch) - start - gap
+		var mark := Rect2(area.position + Vector2(start, 0), Vector2(width, area.size.y))
+		canvas.draw_rect(mark, ink if i < left else Edge)
 
 static func removal_action(button: Button) -> void:
 	for state in ["normal", "hover", "pressed"]:
@@ -109,13 +135,6 @@ static func draw_key(c: CanvasItem, center: Vector2, radius: float, angle: float
 			section.append(Vector2.from_angle(lerpf(a,b,j / 4.0)))
 		section.append(inner_b)
 		c.draw_colored_polygon(transform * section, ink)
-
-static func portrait_field(c: Control) -> void:
-	var extent := c.size
-	c.draw_rect(Rect2(Vector2.ZERO,extent), Color("#494d6c"))
-	c.draw_colored_polygon(PackedVector2Array([Vector2(0,extent.y*0.74),
-		Vector2(extent.x,extent.y*0.39),extent,Vector2(0,extent.y)]),Color("#373d58"))
-	draw_key(c,Vector2(extent.x*0.79,extent.y*0.22),extent.x*0.62,2.18,Color("#555974"))
 
 static func box(color: Color, line: Color, x: float, y: float, radius := 5) -> StyleBoxFlat:
 	var skin := StyleBoxFlat.new()
@@ -257,6 +276,13 @@ static func make_theme(font: Font, points := 0) -> Theme:
 	theme.set_stylebox("slider","HSlider",box(Color("#393e57"),Color("#57617e"),3,3))
 	theme.set_stylebox("grabber_area","HSlider",box(Color("#807cc2"),Highlight,3,3))
 	return theme
+
+static func draw_book(canvas: Control, center: Vector2) -> void:
+	for side in [-1,1]:
+		var path := PackedVector2Array()
+		for point in [Vector2(0,-7),Vector2(5,-9),Vector2(12,-9),Vector2(12,8),Vector2(5,8),Vector2(0,10),Vector2(0,-7)]:
+			path.append(center + Vector2(point.x * side, point.y))
+		canvas.draw_polyline(path,Highlight,1.7,true)
 
 static func reveal(surface: Control) -> Tween:
 	surface.modulate.a = 0.38

@@ -254,10 +254,11 @@ func check_patrol() -> void:
 	var before = stage.get_node("GroundItems").get_child_count()
 	guard.take_hit(guard.health,false)
 	var nodes = stage.get_node("GroundItems").get_children().slice(before)
-	check(nodes.size() == cargo.size()+1 and guard.cargo.is_empty(),"drop cargo and one bonus")
+	check(nodes.size() == cargo.size()+2 and guard.cargo.is_empty(),"drop cargo, key and shard")
 	for item in cargo:
 		check(nodes.any(func(n):return n.item == item),"return exact object")
-	check(not nodes.back().item.is_room_key(),"no new door keys")
+	check(nodes[-2].item.opens_lock(&"restraint") and not nodes[-2].item.is_room_key(),"no new door keys")
+	check(nodes.back().item.is_shard and nodes.back().item.quantity == 1,"separate shard drop")
 	for node in nodes:
 		for frame in 100:
 			if node.settled: break
@@ -269,6 +270,7 @@ func check_patrol() -> void:
 
 func check_private_pockets() -> void:
 	var p = stage.player
+	p.magic_proficiency = 5
 	var bag = p.inventory
 	var papers = grab(func(it): return it.document_id != &"")
 	if not papers: papers = stage.Loot.document(0)
@@ -282,9 +284,10 @@ func check_private_pockets() -> void:
 	encounter._visitor = inspector
 	encounter.change_alert(15 - encounter.alert.value)
 	var cargo = inspector.cargo.duplicate()
-	for cycle in 2:
+	# First clean inspection removes 5 alert, consecutive clean inspections remove 8.
+	for expected in [10, 2]:
 		encounter._inspection_result()
-		check(encounter.alert.value == 10 - cycle * 5,"pocket-only inspection passes")
+		check(encounter.alert.value == expected and encounter._passed_last_check, "pocket-only inspection passes")
 		check(bag.pockets[0] == papers and papers.quantity == 2 and bag.pockets[1] == card,"both pockets survive repeated inspections")
 		check(inspector.cargo == cargo,"inspector never takes pocket items")
 	var exposed = stage.Loot.master_key()
@@ -293,7 +296,7 @@ func check_private_pockets() -> void:
 	var nearby = stage.Loot.master_key()
 	var ground = place(nearby,p.global_position)
 	encounter._inspection_result()
-	check(encounter.alert.value == 8,"exposed items trigger one penalty")
+	check(encounter.alert.value == 5 and not encounter._passed_last_check,"exposed items trigger one penalty and reset the streak")
 	check(not bag.item_at(hand) and not ground.item and inspector.cargo.has(exposed) and inspector.cargo.has(nearby),"held and nearby items still seized")
 	check(bag.pockets[0] == papers and papers.quantity == 2 and bag.pockets[1] == card,"mixed inspection leaves both pockets intact")
 	encounter._visitor = null

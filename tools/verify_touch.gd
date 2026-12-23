@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tools/touch_input.gd"
 
 const State = preload("res://factory/run_state.gd")
 const Method = State.Binding.Method
@@ -26,27 +26,6 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	run.call_deferred()
 
-func finger(id: int, at: Vector2, pressed: bool, canceled := false) -> void:
-	var event := InputEventScreenTouch.new()
-	event.index = id
-	event.position = root.get_final_transform() * at
-	event.pressed = pressed
-	event.canceled = canceled
-	Input.parse_input_event(event)
-	Input.flush_buffered_events()
-
-func drag(id: int, at: Vector2) -> void:
-	var event := InputEventScreenDrag.new()
-	event.index = id
-	event.position = root.get_final_transform() * at
-	Input.parse_input_event(event)
-	Input.flush_buffered_events()
-
-func tap(button: Control) -> void:
-	var at := button.get_global_rect().get_center()
-	finger(0,at,true)
-	finger(0,at,false)
-
 func check_copy(s, hud) -> void:
 	var mobile := str(Guide.entries(Guide.Page.HELP, true)) + str(Guide.entries(Guide.Page.SPELLS, true))
 	for key in ["按 E", "按住 E", "按住 S", "Tab", "F1", "按 C", "键盘", "手柄", "快捷键", "数字键", "滚轮", "鼠标", "Esc", "按 H", "按 M"]:
@@ -57,8 +36,8 @@ func check_copy(s, hud) -> void:
 	var device = s.get_node("InputDevice")
 	check(device.interaction_hint("移到身侧", true, true) == "长按　移到身侧", "touch alternate hold")
 	var items = hud.get_node("InventoryBar")
-	check(items.shortcut.text.is_empty() and items.transfer.text.is_empty() and items.discard.text.is_empty() and
-		items.shortcut.accessibility_name=="切换道具栏" and items.transfer.accessibility_name=="换位" and items.discard.accessibility_name=="丢弃", "touch inventory icons with action names")
+	check(items.shortcut.text.is_empty() and not items.action_keys[items.transfer].visible and not items.action_keys[items.discard].visible and items.transfer.text=="换位" and items.discard.text=="丢弃" and
+		items.shortcut.accessibility_name=="切换道具栏" and items.transfer.accessibility_name=="换位" and items.discard.accessibility_name=="丢弃", "touch inventory labels without keycaps")
 	var techniques = hud.get_node("TechniqueBar")
 	check(techniques.punch.text=="近身打" and techniques.kick.text=="飞踢", "touch techniques")
 	var magic = hud.get_node("MagicHUD")
@@ -186,6 +165,16 @@ func check_grip(s,hud) -> void:
 	root.push_input(click,true)
 	check(not box.door.is_gripped(),"desktop click still releases")
 
+func tap_blank_map(map) -> void:
+	# The map center can contain a selectable landmark.
+	for x in range(100,int(map.size.x)-100,56):
+		var at := Vector2(x,map.size.y*.5)
+		if map._site_at(at,21) or map._near_player_edge(at):continue
+		finger(0,at,true)
+		finger(0,at,false)
+		return
+	check(false,"map has blank space to tap")
+
 func check_map(s) -> void:
 	var mini_center: Vector2 = s.minimap.get_global_rect().get_center()
 	finger(0, mini_center, true)
@@ -216,11 +205,14 @@ func check_map(s) -> void:
 	Input.parse_input_event(wheel)
 	Input.flush_buffered_events()
 	check(map._geometry.scale.x > initial.x.x and paused, "wheel zooms without closing")
-	tap(map)
+	await process_frame
+	tap_blank_map(map)
 	check(not paused and not map.visible, "tap closes map")
 	s.open_map()
 	check(map._geometry.transform.is_equal_approx(initial), "reopen restores fit")
-	tap(map)
+	await process_frame
+	tap_blank_map(map)
+	check(not paused and not map.visible, "tap closes reopened map")
 	await process_frame
 
 func check_area_aim() -> void:
@@ -277,13 +269,13 @@ func check_area_aim() -> void:
 	var moves = s.get_node("Overlay/Location/TechniqueBar")
 	var row: Rect2 = magic.actions.get_global_rect()
 	var inventory = s.get_node("Overlay/Location/InventoryBar")
-	check(inventory.get_global_rect().end.x <= moves.global_position.x and moves.get_global_rect().end.x <= row.position.x, "inventory, attacks and spells keep separate hit areas")
+	check(row.end.x <= moves.global_position.x and moves.get_global_rect().end.x <= inventory.global_position.x, "inventory, attacks and spells keep separate hit areas")
 	var occupied: Array[Rect2] = []
 	for slot_button: Button in magic.buttons.values():
 		var bounds := slot_button.get_global_rect()
 		var label := slot_button.accessibility_name
 		check(slot_button.is_visible_in_tree() and row.grow(1).encloses(bounds) and root.get_visible_rect().encloses(bounds), "visible spell " + label)
-		check(bounds.size.x >= 50 and bounds.size.y >= 52 and slot_button.mouse_filter != Control.MOUSE_FILTER_IGNORE, "spell touch area " + label)
+		check(bounds.size.x >= 64 and bounds.size.y >= 80 and slot_button.mouse_filter != Control.MOUSE_FILTER_IGNORE, "spell touch area " + label)
 		for other in occupied:
 			check(not bounds.intersects(other), "separate spell " + label)
 		occupied.append(bounds)
@@ -300,7 +292,10 @@ func check_area_aim() -> void:
 	await process_frame
 	var summary: Label = magic.context
 	var info = magic.spell_readout(burst)
-	check(summary.is_visible_in_tree() and summary.text == burst.resource_name and summary.accessibility_description.contains(burst.required_parts_text()), "targeting shows name with accessible method")
+	var strip = s.get_node("Overlay/Location").action_strip
+	check(strip.is_visible_in_tree() and strip.title == burst.resource_name and strip.accessibility_description.contains(burst.required_parts_text()), "targeting shows name with accessible method")
+	check(not summary.visible and summary.text == strip.title and summary.accessibility_description.contains(burst.required_parts_text()), "context yields to the action strip")
+	check(strip.Face.BodyFont.get_string_size(strip.title,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x <= strip.stop.position.x-67, "targeted spell fits action strip")
 	check(info.mouth.required and not info.hands.required and info.parts_box.has_area() and info.cost.text == str(burst.mana_cost), "targeting shows mouth icon and cost")
 	var font := summary.get_theme_font("font")
 	check(font.get_string_size(summary.text,HORIZONTAL_ALIGNMENT_LEFT,-1,summary.get_theme_font_size("font_size")).x <= summary.size.x, "spell summary fits header")
@@ -308,7 +303,7 @@ func check_area_aim() -> void:
 	check(not s.aimed_spell and not spell.aiming,"second tap cancels targeting")
 	await process_frame
 	await process_frame
-	check(not summary.visible, "cancel clears touch summary")
+	check(not strip.visible and not summary.visible, "cancel clears touch summary")
 	tap(spell)
 	tap(button)
 	check(button.button_pressed and not s.aimed_spell,"throw takes over spell")
@@ -334,6 +329,49 @@ func check_area_aim() -> void:
 	check(not s.area_aim.visible and not p.casting_location().is_finite(),"interrupt clears marker")
 	await check_map(s)
 
+func _check_term_list(menu) -> void:
+	check(menu.review.disabled and menu.clear.disabled,"terms: empty draft")
+	var rest: Dictionary = menu.options.rest
+	check(rest.less.disabled and rest.value.text=="0","terms: no negative tier")
+	for i in range(1,4):
+		tap(rest.more)
+		check(menu.selected.get("rest")==i and rest.value.text==str(i),"terms: raise to %d"%i)
+	check(rest.more.disabled and rest.desc.text.contains("45%"),"terms: third step cap")
+	for i in 3: tap(rest.less)
+	check(not menu.selected.has("rest") and rest.less.disabled,"terms: zero removes clause")
+	tap(menu.tabs[4])
+	await process_frame
+	var drones: Dictionary = menu.options.drones
+	tap(drones.more)
+	check(drones.value.text=="2" and menu.summary.total==2,"terms: first reinforcement costs two")
+	tap(drones.more)
+	check(drones.value.text=="3" and drones.more.disabled,"terms: final reinforcement costs three")
+	tap(menu.clear)
+	for key in ["weak","slow","rest","tough","arms","sensitive","chant","mark","sight","dark","floor","chest"]:
+		menu.toggle(key,2)
+	tap(menu.tabs[4])
+	await process_frame
+	check(menu.options.chase.more.disabled and menu.summary.total==24,"terms: conflicts and raw danger")
+	check(menu.summary.gains[0].text=="+10.0%" and menu.summary.gains[1].text=="+4.0%","terms: capped gains")
+	tap(menu.review)
+	for i in 3: await process_frame
+	check(menu.options.size()==12 and menu.review.button_pressed,"terms: review across groups")
+	var at: Vector2 = menu.options.rest.more.get_global_rect().get_center()
+	finger(0,at,true)
+	drag(0,at-Vector2(0,112))
+	finger(0,at-Vector2(0,112),false)
+	await process_frame
+	check(menu.list.scroll_vertical>90 and menu.summary.total==24,"terms: swipe over tier without toggling")
+	tap(menu.options.arms.less)
+	check(menu.selected.arms==1 and menu.summary.total==23,"terms: change tier from review")
+	tap(menu.options.arms.less)
+	await process_frame
+	check(not menu.options.has("arms") and menu.list.scroll_vertical>90,"terms: remove and keep place")
+	tap(menu.review)
+	check(menu.group==4 and menu.tabs[4].button_pressed,"terms: return to prior group")
+	tap(menu.clear)
+	check(menu.summary.total==0 and not menu.options.chase.more.disabled,"terms: clear restores choices")
+
 func run() -> void:
 	if OS.get_cmdline_user_args().size() == 2:
 		var dims := OS.get_cmdline_user_args()
@@ -343,6 +381,7 @@ func run() -> void:
 		check(root.get_visible_rect().size.is_equal_approx(Vector2(root.content_scale_size)),"viewport")
 	const TouchBuild := preload("res://player/talent_build.gd")
 	TouchBuild.storage_path = "user://touch_build_%d.cfg" % OS.get_process_id()
+	TouchBuild.Progress.storage_path = "user://touch_progress_%d.cfg" % OS.get_process_id()
 	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await scene_changed
 	await process_frame
@@ -360,6 +399,14 @@ func run() -> void:
 	check(talents.save_button.is_visible_in_tree(), "touch advances to allocation")
 	tap(talents.save_button)
 	check(talents.is_queued_for_deletion(), "touch confirms the allocation")
+	await process_frame
+	await process_frame
+	var terms = current_scene.get_node("TermsMenu")
+	tap(terms.levels[4])
+	check(terms.alert==40,"touch chooses alert step")
+	await _check_term_list(terms)
+	tap(terms.levels[0])
+	tap(terms.start)
 	if errors:
 		quit(1)
 		return
@@ -450,6 +497,7 @@ func run() -> void:
 	var field_area := Rect2(0,panel.map_header.size.y,panel.dock.size.x,hud.size.y - panel.map_header.size.y)
 	check(root.get_visible_rect().encloses(tr.instrument_panel.get_global_rect()),"QTE fits")
 	check(tr.instrument_panel.get_global_rect().is_equal_approx(field_area), "struggle fills playfield below status bar")
+	check(tr.board.keys==PackedStringArray(["向左","向右"]) and tr.slip_board.keys==tr.board.keys,"touch directions on both boards")
 	check(tr.monitor.is_visible_in_tree() and tr.monitor.world_copy.get_index() == 0, "live monitor samples scene before HUD")
 	check(tr.readout.global_position.x >= tr.monitor.get_global_rect().end.x and tr.readout.get_global_rect().end.y <= tr.portrait.global_position.y, "gauges beside live feed and above figure")
 	check(tr.instrument_panel.dial.encloses(tr.page.get_rect()) and not tr.page.get_rect().intersects(tr.portrait.get_rect()), "interaction stays inside frame and clears figure")
@@ -584,6 +632,7 @@ func run() -> void:
 	hud.get_node("PauseMenu")._return_to_title()
 	await scene_changed
 	await create_timer(0.4).timeout
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(TouchBuild.storage_path))
+	for path in [TouchBuild.storage_path, TouchBuild.Progress.storage_path]:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("RESULT ", checks, " checks ", errors, " errors")
 	quit(int(errors>0))

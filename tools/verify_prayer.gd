@@ -2,6 +2,7 @@ extends "res://tools/verify_crouch.gd"
 
 const Upper := Actor.Body.Upper
 # At strength and dexterity 5, with no leg restraints or support.
+const CuffSpeed := 0.96 # Heavy cuffs reduce strength from five to four.
 const SitSeconds := 0.94
 const CrouchSeconds := SitSeconds * 0.5
 
@@ -11,6 +12,7 @@ func _gain(p: Actor, factor: float, label: String, stacked := false) -> void:
 	var load_factor := Actor.FallBalance.multiplier(raw, 5)
 	var gain := 7.2 * load_factor * factor * (2.0 if stacked else 1.0)
 	var seconds := CrouchSeconds * factor * (1.8 * 2.0 if stacked else 1.0)
+	if body.is_worn(&"wrist"): seconds /= CuffSpeed
 	p.stamina = p.stamina_limit
 	p.balance.added = 3.0
 	p.land_in_place()
@@ -90,9 +92,10 @@ func _keep_rear(p: Actor, remaining: StringName) -> void:
 
 func _survivor(p: Actor) -> void:
 	p.body.equip_binding(&"wrist", Actor.Body.Binding.Kind.HANDCUFFS)
+	check(p.current_strength == 4, "prayer: cuff strength penalty")
 	_keep_rear(p, Upper.WRIST_SLOT)
 	p.set_posture(Pose.CROUCHING)
-	p._advance_posture(CrouchSeconds * 1.25 * 0.25)
+	p._advance_posture(CrouchSeconds * 1.25 * 0.25 / CuffSpeed)
 	var saved := State.capture(current_scene)
 	if not Save._can_restore(saved) or not Save.load_run(self, bytes_to_var(var_to_bytes(saved))):
 		check(false, "prayer: restore mid-crouch")
@@ -103,15 +106,15 @@ func _survivor(p: Actor) -> void:
 	check(p.body.cuffed_wrist(p.body.binding_at(Upper.WRIST_SLOT)), "prayer: wrist rope and cuff both restored")
 	check(p.body.upper_back_method == Upper.Back.PRAYER and p.posture_target == Pose.CROUCHING and
 			is_equal_approx(p.posture_progress, 0.25), "prayer: saved wrist rope and progress")
-	p._advance_posture(CrouchSeconds * 1.25 * 0.25)
+	p._advance_posture(CrouchSeconds * 1.25 * 0.25 / CuffSpeed)
 	check(is_equal_approx(p.posture_progress, 0.5), "prayer: resumed speed")
 	check(p.body.take_off(Upper.WRIST_SLOT) and p.body.upper_rope != null and p.body.upper_back_method == -1 and
 			p.body.binding_at(&"wrist") == cuffs and cuffs.has_lock, "prayer: front rope and locked cuff remain")
-	p._advance_posture(CrouchSeconds * 0.5)
+	p._advance_posture(CrouchSeconds * 0.5 / CuffSpeed + 0.000001)
 	check(p.posture == Pose.CROUCHING, "prayer: last rear removal immediately restores normal speed")
 	# The remaining cuff still impairs the hands. Only the upper arm counts towards the limb load.
-	check(is_equal_approx(duration(p, Pose.STANDING), SitSeconds) and is_equal_approx(p.balance.added, 7.2 * 1.45 * 1.12),
-			"prayer: cuff alone at the wrist retains standard rise time and gain")
+	check(is_equal_approx(duration(p, Pose.STANDING), SitSeconds / CuffSpeed) and is_equal_approx(p.balance.added, 7.2 * 1.45 * 1.12),
+			"prayer: cuff alone retains its strength penalty without prayer")
 	check(p.body.unlock(&"wrist"), "prayer: expose front rope alone")
 	_gain(p, 1.0, "prayer: front only")
 
@@ -123,6 +126,12 @@ func run() -> void:
 	p.strength = 5
 	p.dexterity = 5
 	p.build.points = Vector3i(5, 5, p.magic_proficiency)
+	p.body.primary_family = Actor.Body.Binding.Family.LEATHER
+	p.body.equip_binding(&"armbinder", Actor.Body.Binding.Kind.PRAYER_ARMBINDER)
+	_gain(p, 1.25, "prayer: reinforced prayer sleeve")
+	p.body._remove_binding(Actor.Body.Binding.JACKET_UPPER)
+	_gain(p, 1.0, "prayer: ordinary sleeve with wrist reinforcement")
+	p.body._remove_binding(&"armbinder")
 	p.body.primary_family = Actor.Body.Binding.Family.ROPE
 	check(not p.has_back_support(), "prayer: unbraced fixture")
 	_gain(p, 1.0, "prayer: bare")

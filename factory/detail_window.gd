@@ -13,6 +13,7 @@ var title := Style.label("", 28, Style.Paper, true)
 var description := Style.label("", 18, Style.Paper)
 var section := Style.label("", 16, Style.Quiet)
 var value := Style.label("", 20, Style.Mint)
+var tile_skins: Array[StyleBoxFlat] = []
 var fixture_marks := FixtureMarks.new()
 var stats := HBoxContainer.new()
 var measure := HBoxContainer.new()
@@ -21,12 +22,20 @@ var grade := Control.new()
 var clock := Control.new()
 var height_badge := preload("res://factory/height_badge.gd").new()
 var marks := Control.new()
+const ThinHook := preload("res://pixel_top/thin_hook.gd")
+var hook_wear: ThinHook
 var exhibit := Studio.new()
 var photo := TextureRect.new()
 var photo_icon := TextureRect.new()
 var photo_frame := CenterContainer.new()
 var close_button := Button.new()
 var item: Item
+var navigation := VBoxContainer.new()
+var pin_button := Button.new()
+var difference := Style.label("",17,Style.Mint)
+var reference := Button.new()
+var rail := Control.new()
+var _pinned := -1
 var pager := HBoxContainer.new()
 var counter := Style.label("", 17, Style.Quiet)
 var tiles: Array[Button] = []
@@ -35,6 +44,9 @@ var _locations: Dictionary[Item, String] = {}
 var _height := 0
 var _index := 0
 var _first := 0
+var _turn: Tween
+var _gesture_start := Vector2.INF
+var _shine := 0.0
 var origin: Control
 var panel := PanelContainer.new()
 
@@ -121,7 +133,8 @@ func _ready() -> void:
 	marks.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	marks.custom_minimum_size.y = 10
 	marks.draw.connect(_wear)
-	for part in [grade, caption, clock, value, marks]:
+	difference.hide()
+	for part in [grade, caption, clock, value, difference, marks]:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		measure.add_child(part)
 	stats.add_child(height_badge)
@@ -147,9 +160,34 @@ func _grade() -> void:
 	FixtureMarks.draw_grade(grade, item.rarity)
 
 func _build_pager(copy: VBoxContainer) -> void:
-	pager.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	navigation.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	navigation.add_theme_constant_override("separation", 5)
+	copy.add_child(navigation)
+	navigation.hide()
+	var row := HBoxContainer.new()
+	navigation.add_child(row)
+	for button in [pin_button,reference]:
+		row.add_child(button)
+		button.custom_minimum_size.y = 44
+		button.add_theme_font_size_override("font_size",17)
+		button.add_theme_stylebox_override("normal",Style.box(Style.Ocean,Style.Rim,9,2,6))
+		button.add_theme_stylebox_override("hover",Style.box(Style.Plate,Style.Highlight,9,2,6))
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	pin_button.custom_minimum_size.x = 100
+	pin_button.pressed.connect(_toggle_pin)
+	reference.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reference.clip_text = true
+	reference.expand_icon = true
+	reference.add_theme_constant_override("icon_max_width",32)
+	reference.add_theme_color_override("font_color",Style.Gold)
+	reference.pressed.connect(_swap)
+	rail.custom_minimum_size.y = 32
+	rail.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	rail.gui_input.connect(_seek)
+	rail.draw.connect(_draw_rail)
+	navigation.add_child(rail)
 	pager.add_theme_constant_override("separation", 6)
-	copy.add_child(pager)
+	navigation.add_child(pager)
 	pager.hide()
 	_arrow(-1)
 	var strip := HBoxContainer.new()
@@ -157,14 +195,18 @@ func _build_pager(copy: VBoxContainer) -> void:
 	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	strip.add_theme_constant_override("separation", 6)
 	pager.add_child(strip)
-	var chosen := Style.box(Style.GoldWash, Style.Gold, 3, 3, 2)
-	chosen.set_border_width_all(0)
-	chosen.border_width_bottom = 3
+	var chosen := Style.box(Color("#204347"),Style.Mint,3,3,6)
+	var hot := Style.box(Style.Plate,Style.Highlight,3,3,6)
+	for edge: Color in Style.QualityEdge:
+		var skin := Style.box(Style.Ocean,Color(edge,.65),3,3,6)
+		skin.border_width_bottom = 2
+		tile_skins.append(skin)
 	for i in 5:
 		var tile := Button.new()
-		tile.custom_minimum_size = Vector2(48, 56)
+		tile.custom_minimum_size = Vector2(54, 60)
 		tile.theme_type_variation = &"SpellSlot"
-		tile.add_theme_constant_override("icon_max_width", 36)
+		tile.add_theme_constant_override("icon_max_width", 38)
+		tile.add_theme_stylebox_override("hover",hot)
 		tile.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tile.expand_icon = true
 		tile.toggle_mode = true
@@ -177,15 +219,82 @@ func _build_pager(copy: VBoxContainer) -> void:
 		tiles.append(tile)
 	_arrow(1)
 
+func _toggle_pin() -> void:
+	_pinned = _index if _pinned < 0 else -1
+	_update_reference()
+	for tile in tiles: tile.queue_redraw()
+
+func _swap() -> void:
+	var target := _pinned
+	_pinned = _index
+	_browse(target)
+
+func _update_reference() -> void:
+	rail.queue_redraw()
+	pin_button.text = "取消固定" if _pinned >= 0 else "固定对比"
+	pin_button.tooltip_text = pin_button.text if OS.has_feature("mobile") else pin_button.text + "　C"
+	difference.hide()
+	reference.visible = _pinned >= 0
+	if _pinned < 0: return
+	var other := _items[_pinned]
+	var current := _items[_index]
+	if current.inspect_model and current.inspect_model == other.inspect_model and Style.shows_wear(current) and Style.shows_wear(other) and current.maximum_uses == other.maximum_uses:
+		var delta := current.remaining_uses - other.remaining_uses
+		if delta:
+			difference.text = "%+d" % delta
+			difference.add_theme_color_override("font_color",Style.Mint if delta > 0 else Color("#ff9487"))
+			difference.show()
+	reference.disabled = _index == _pinned
+	reference.icon = Style.stack_face(other).icon
+	reference.text = other.inventory_label()
+	if Style.shows_wear(other): reference.text += "  " + other.wear_label()
+	if not reference.disabled: reference.text += "  ⇄"
+	reference.tooltip_text = _locations[other] + "　" + reference.text
+	if not reference.disabled: reference.tooltip_text += "　交换"
+
+func _draw_rail() -> void:
+	var step := rail.size.x / _items.size()
+	for i in _items.size():
+		var active := i == _index
+		var h := 12 if active else 6
+		var color: Color = Style.QualityEdge[Style.stack_face(_items[i]).rarity]
+		rail.draw_rect(Rect2(i*step,16-h*.5,step*.86,h),Style.Mint if active else Color(color,.76))
+		if i == _pinned:
+			Style.spark(rail,Vector2((i+.43)*step,5),4,Style.Gold)
+
+func _seek(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index != MOUSE_BUTTON_LEFT or not event.pressed: return
+	elif not (event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+		return
+	var target := clampi(floori(event.position.x * _items.size() / rail.size.x),0,_items.size()-1)
+	if target != _index: _browse(target)
+	rail.accept_event()
+
 func _tile_wear(tile: Button, i: int) -> void:
 	var tool := _items[_first + i]
-	if tool.maximum_uses > 1 and not tool.stackable() and not tool.reusable:
+	if _first + i == _pinned:
+		Style.spark(tile,Vector2(tile.size.x-9,10),6,Style.Gold)
+	if tile.button_pressed:
+		Style.spark(tile,Vector2(8,8),4+3*_shine,Style.Mint)
+		var half := (tile.size.x*.5-6)*(1.0-.72*_shine)
+		var mid := Vector2(tile.size.x*.5,3)
+		tile.draw_line(mid-Vector2.RIGHT*half,mid+Vector2.RIGHT*half,Style.Mint,2)
+	if tool.stackable() and tool.quantity > 1:
+		var font := tile.get_theme_font("font")
+		var at := Vector2(0,tile.size.y-4)
+		var count := "×%d" % tool.quantity
+		tile.draw_string_outline(font,at,count,HORIZONTAL_ALIGNMENT_RIGHT,tile.size.x-4,15,4,Style.Ocean)
+		tile.draw_string(font,at,count,HORIZONTAL_ALIGNMENT_RIGHT,tile.size.x-4,15,Style.Paper)
+	if Style.shows_wear(tool):
 		Style.wear_marks(tile, Rect2(5, tile.size.y - 9, tile.size.x - 10, 3), tool, 1)
 
 func _arrow(step: int) -> void:
 	var button := Button.new()
-	button.custom_minimum_size = Vector2(46, 56)
-	button.flat = true
+	button.custom_minimum_size = Vector2(46, 60)
+	button.add_theme_stylebox_override("normal",Style.box(Style.Ocean,Style.Rim,0,0,6))
+	button.add_theme_stylebox_override("hover",Style.box(Style.Plate,Style.Highlight,0,0,6))
+	button.add_theme_stylebox_override("pressed",Style.pickup_skin(true))
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.accessibility_name = "上一件" if step < 0 else "下一件"
 	button.tooltip_text = button.accessibility_name
@@ -223,16 +332,16 @@ static func mount_lens(heading: Control, action: Callable, inline := false) -> B
 
 func _item_note(summary: String) -> String:
 	if summary: return summary
-	if item.document_id: return "撤离时每份获得 %d 点经验。" % item.tier
+	if item.document_id: return "撤离经验 +%d / 份" % item.tier
 	if item.inspection_note: return item.inspection_note
-	if item.recording_id: return "带出后可学习或升级同名技能。"
+	if item.recording_id: return ""
 	match item.use_method:
-		Item.Binding.Method.CUT: return "切割可降低拘束具的挣扎耐久上限。"
-		Item.Binding.Method.OIL: return "降低滑脱耐久上限，随后 3 次有效滑脱的伤害翻倍。"
-		Item.Binding.Method.PICK: return "每撬一次机械锁消耗 1 点耐久。"
+		Item.Binding.Method.CUT: return "切割会降低挣扎耐久上限。"
+		Item.Binding.Method.OIL: return "润滑后滑脱耐久上限降低，接下来 3 次有效滑脱伤害翻倍。"
+		Item.Binding.Method.PICK: return "每次撬锁消耗 1 点耐久。"
 		Item.Binding.Method.KEY:
 			if String(item.key_for).begins_with("access_"): return "贴近对应门禁的读卡器。"
-			return "只能打开对应的保险柜。" if String(item.key_for).begins_with("safe_") else "只能打开对应的房门。"
+			if String(item.key_for).begins_with("safe_"): return "仅用于对应的保险柜"
 	return ""
 
 func show_items(thing: Item, locations: Dictionary[Item, String], launcher: Control, height := 0) -> void:
@@ -243,8 +352,10 @@ func show_items(thing: Item, locations: Dictionary[Item, String], launcher: Cont
 	_items.assign(locations.keys())
 	_height = height
 	pager.visible = _items.size() > 1
-	# Reserve the tall preview across pages only when comparing stacks with a contents list.
+	navigation.visible = pager.visible
+	rail.visible = _items.size() > tiles.size()
 	var preview := PagedSize if pager.visible and _items.any(func(entry: Item): return entry.mixed_stack()) else PreviewSize
+	if pager.visible: preview.y += 88 if rail.visible else 50
 	photo_frame.custom_minimum_size = preview
 	exhibit.custom_minimum_size = preview
 	fixture_marks.present([])
@@ -255,9 +366,24 @@ func show_items(thing: Item, locations: Dictionary[Item, String], launcher: Cont
 	counter.visible = pager.visible
 	_browse(_items.find(thing))
 
+func _turn_page(light: float) -> void:
+	_shine = light
+	tiles[_index-_first].queue_redraw()
+	var preview: Control = exhibit if exhibit.visible else photo_frame
+	preview.modulate.a = 1.0-light*.42
+
+func _stop_turn() -> void:
+	if _turn:
+		_turn.kill()
+		_turn = null
+		_shine = 0.0
+		exhibit.modulate.a = 1
+		photo_frame.modulate.a = 1
+
 func _browse(index: int) -> void:
 	_index = posmod(index, _items.size())
 	if pager.visible:
+		_update_reference()
 		counter.text = "%d / %d" % [_index + 1, _items.size()]
 		_first = clampi(_index - (tiles.size() >> 1), 0, maxi(0, _items.size() - tiles.size()))
 		for i in tiles.size():
@@ -268,16 +394,18 @@ func _browse(index: int) -> void:
 			var other := _items[at]
 			var face := Style.stack_face(other)
 			tile.icon = face.icon
-			var skin := Style.box(Style.Ocean, Style.QualityEdge[face.rarity], 3, 3, 2)
-			skin.set_border_width_all(0)
-			skin.border_width_bottom = 1
-			tile.add_theme_stylebox_override("normal", skin)
+			tile.add_theme_stylebox_override("normal",tile_skins[face.rarity])
 			tile.tooltip_text = other.inventory_label()
 			if not other.reusable and not other.stackable(): tile.tooltip_text += "　" + other.wear_label()
 			tile.queue_redraw()
 			tile.accessibility_name = tile.tooltip_text
 			tile.set_pressed_no_signal(at == _index)
 	if item == _items[_index]: return
+	if item:
+		_stop_turn()
+		_turn = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_turn.tween_method(_turn_page,1.0,0.0,.18)
+	var previous := item
 	item = _items[_index]
 	exhibit.dragging = false
 	var summary := item.stack_summary()
@@ -289,11 +417,22 @@ func _browse(index: int) -> void:
 	description.text = _item_note(summary)
 	description.visible = not description.text.is_empty()
 	clock.visible = item is Remote
-	value.text = "×%d" % item.quantity if item.stackable() else item.wear_label()
-	if item is Remote: value.text = "%d 秒" % Remote.COOLDOWN
+	value.add_theme_color_override("font_color",Style.wear_color(item) if Style.shows_wear(item) else Style.Mint)
 	var kind := item.category_label()
 	if not summary: kind += " · " + item.rarity_label()
-	caption.text = kind + "　" + ("冷却" if item is Remote else ("数量" if item.stackable() else "耐久"))
+	if item is Remote:
+		kind += "　冷却"
+		value.text = "%d 秒" % Remote.COOLDOWN
+	elif item.is_shard:
+		value.text = "剩余使用次数　%d 次" % item.quantity
+	elif item.stackable():
+		kind += "　数量"
+		value.text = "×%d" % item.quantity
+	elif item.reusable:
+		value.text = "不限次数"
+	else:
+		value.text = "剩余 %s 次" % item.wear_label()
+	caption.text = kind
 	measure.accessibility_name = caption.text + " " + value.text
 	_show_caption()
 	height_badge.set_range(_height if _height else item.height)
@@ -302,7 +441,8 @@ func _browse(index: int) -> void:
 	marks.queue_redraw()
 	exhibit.visible = item.inspect_model != null
 	photo_frame.visible = item.inspect_model == null
-	exhibit.show_model(item.inspect_model,item.display_upright,item.pixel_inspection)
+	if not previous or previous.inspect_model != item.inspect_model or previous.display_upright != item.display_upright or previous.pixel_inspection != item.pixel_inspection:
+		exhibit.show_model(item.inspect_model,item.display_upright,item.pixel_inspection)
 	if exhibit.visible:
 		exhibit.grab_focus()
 	else:
@@ -327,6 +467,7 @@ func show_facility(info: Array, show_contents: bool, launcher: Control, site: No
 	if compact and description.text == FixtureMarks.States[data.state]:
 		description.text = ""
 	description.visible = not description.text.is_empty()
+	value.remove_theme_color_override("font_color")
 	value.text = str(info[3]) if not compact and info.size() > 3 else ""
 	caption.text = "门型"
 	measure.accessibility_name = caption.text + " " + value.text
@@ -334,7 +475,15 @@ func show_facility(info: Array, show_contents: bool, launcher: Control, site: No
 	grade.hide()
 	clock.hide()
 	height_badge.present([] if compact else info)
-	marks.hide()
+	hook_wear = site as ThinHook
+	marks.visible = hook_wear != null
+	if hook_wear:
+		caption.text = "耐久"
+		title.text = "断裂的挂钩" if hook_wear.remaining <= 0 else hook_wear.FINISH[hook_wear.quality] + "挂钩"
+		value.text = "%d / %d" % [ceili(hook_wear.remaining), hook_wear.CAPACITY[hook_wear.quality]]
+		measure.accessibility_name = caption.text + " " + value.text
+		measure.show()
+		marks.queue_redraw()
 	stats.visible = compact or measure.visible or height_badge.visible
 	_show_caption()
 	# Compact HUD marks follow the optional model fields.
@@ -377,7 +526,13 @@ func close() -> void:
 	if not visible:
 		return
 	hide()
+	_gesture_start = Vector2.INF
+	_stop_turn()
 	item = null
+	_pinned = -1
+	navigation.hide()
+	difference.hide()
+	reference.icon = null
 	_items.clear()
 	_locations = {}
 	pager.hide()
@@ -389,13 +544,41 @@ func close() -> void:
 	origin = null
 
 func _wear() -> void:
+	if not item and is_instance_valid(hook_wear):
+		marks.draw_rect(Rect2(0,2,marks.size.x,7), Color("#394258"))
+		marks.draw_rect(Rect2(0,2,marks.size.x * hook_wear.remaining / hook_wear.CAPACITY[hook_wear.quality],7),hook_wear.wear_color())
+		return
 	if not item or item.reusable:
 		return
 	Style.wear_marks(marks, Rect2(0, 2, marks.size.x, 7), item)
 
+func _gesture(event: InputEventMouseButton) -> void:
+	var bounds := panel.get_global_rect()
+	if event.pressed:
+		_gesture_start = Vector2.INF
+		if not bounds.has_point(event.position):
+			_gesture_start = event.position
+		elif pager.visible and event.position.x >= title.global_position.x and event.position.y < navigation.global_position.y and not close_button.get_global_rect().has_point(event.position):
+			_gesture_start = event.position
+		return
+	var start := _gesture_start
+	_gesture_start = Vector2.INF
+	if event.canceled or not start.is_finite(): return
+	var delta := event.position - start
+	if not bounds.has_point(start):
+		if not bounds.has_point(event.position) and delta.length_squared() <= 100:
+			get_viewport().set_input_as_handled()
+			close()
+	elif pager.visible and absf(delta.x) >= 48 and absf(delta.x) > absf(delta.y)*1.4:
+		_browse(_index - int(signf(delta.x)))
+
 func _input(event: InputEvent) -> void:
 	if not visible: return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("inspect_body"):
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_gesture(event)
+		return
+	var back: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed
+	if back or event.is_action_pressed("ui_cancel") or event.is_action_pressed("inspect_body"):
 		close()
 		get_viewport().set_input_as_handled()
 		return
@@ -407,6 +590,14 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventJoypadButton:
 		if event.button_index == JOY_BUTTON_LEFT_SHOULDER: step = -1
 		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER: step = 1
+	elif event is InputEventKey and event.keycode == KEY_C and not event.is_command_or_control_pressed():
+		_toggle_pin()
+		get_viewport().set_input_as_handled()
+		return
+	elif event is InputEventKey and event.keycode in [KEY_HOME,KEY_END]:
+		_browse(0 if event.keycode == KEY_HOME else _items.size()-1)
+		get_viewport().set_input_as_handled()
+		return
 	elif event.is_action_pressed("ui_page_up"): step = -1
 	elif event.is_action_pressed("ui_page_down"): step = 1
 	if step:

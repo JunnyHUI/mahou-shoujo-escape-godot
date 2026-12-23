@@ -1,0 +1,349 @@
+extends ColorRect
+
+const Terms := preload("res://factory/terms.gd")
+const Style := preload("res://factory/interface_finish.gd")
+const Night := preload("res://factory/night_ui.gd")
+const Device := preload("res://factory/input_device.gd")
+const Symbols := preload("res://factory/art/terms_tabs.svg")
+const Edge := Color("#394563")
+const Soft := Color("#a7b5ce")
+const Active := Color("#a9ecda")
+const LeftWidth := 916
+const ListHeight := 520
+
+signal back
+signal confirmed
+const Alert := preload("res://factory/alert_rules.gd")
+var rules := Alert.new()
+var opening_seed := 0
+var preview: Button
+var preview_area: Control
+var security_score: Label
+var build
+var selected := {}
+var viewing := false
+var alert := 0
+var hardcore := false
+var panel := Panel.new()
+var list := preload("res://factory/touch_scroll.gd").new()
+var rows := Control.new()
+var summary := preload("res://factory/terms_rewards.gd").new()
+var start: Button
+var hard: Button
+var review: Button
+var clear: Button
+var tabs: Array[Button] = []
+var levels: Array[Button] = []
+var group := 0
+var last_group := 0
+var options := {}
+
+func place(node: Control, rect: Rect2, parent := panel as Control) -> void:
+	parent.add_child(node)
+	node.position = rect.position
+	node.size = rect.size
+
+func button(text: String, rect: Rect2, action: Callable, parent := panel as Control) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.pressed.connect(action)
+	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	Device.bind_menu_accept(b)
+	place(b,rect,parent)
+	return b
+
+func _choice(b: Button, accent: Color, points: int, read_only: bool) -> void:
+	b.toggle_mode = true
+	b.add_theme_font_size_override("font_size",points)
+	for state: String in ["normal","hover","pressed","hover_pressed","disabled"]:
+		var chosen := state in ["pressed","hover_pressed"]
+		var hover := state in ["hover","hover_pressed"]
+		var fill := accent if chosen else Color("#23304b")
+		var border := accent if chosen or hover else Color("#465472")
+		var ink := Style.Ink if chosen else Style.Paper
+		if state=="disabled":
+			fill = Color("#141d31")
+			border = Color("#2d3951")
+			ink = Color("#7d8ba5")
+		var skin := Style.box(fill.lightened(.08) if hover else fill,border,2,1,6)
+		if chosen:
+			skin.border_width_bottom = 3
+			skin.border_color = accent.darkened(.25)
+		b.add_theme_stylebox_override(state,skin)
+		b.add_theme_color_override("font_color" if state=="normal" else "font_"+state+"_color",ink)
+	var focus := Style.box(Color.TRANSPARENT,Night.Violet,0,0,6)
+	focus.draw_center = false
+	focus.set_expand_margin_all(2)
+	b.add_theme_stylebox_override("focus",focus)
+	if read_only:
+		b.mouse_filter = MOUSE_FILTER_IGNORE
+		b.focus_mode = FOCUS_NONE
+
+func _ready() -> void:
+	name = "TermsMenu"
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	color = Color("#070b1af5")
+	theme = Style.make_theme(preload("res://factory/art/fonts/body.otf"),19)
+	add_child(panel)
+	panel.size = Vector2(1360,850)
+	panel.set_anchors_and_offsets_preset(PRESET_CENTER,PRESET_MODE_KEEP_SIZE)
+	panel.add_theme_stylebox_override("panel",Style.box(Color("#11192e"),Night.Rim,0,0,11))
+	panel.draw.connect(_frame)
+	place(Style.label("特别收押条例",34,Night.Gold,true),Rect2(96,15,350,62))
+	security_score=Style.label("",18,Night.Gold)
+	security_score.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	place(security_score,Rect2(356,20,190,56))
+	if not viewing:
+		preview=button("初始装备",Rect2(550,21,182,52),func(): page(last_group if group==-2 else -2))
+		_choice(preview,Active,20,false)
+	review = button("",Rect2(746,21,198,52),func(): page(last_group if group==-1 else -1))
+	_choice(review,Night.Violet,20,false)
+	hard = button("",Rect2(968,21,364,52),_toggle_hard)
+	hard.name = "Hard"
+	_choice(hard,Color("#ffab9c"),20,viewing)
+	hard.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hard.draw.connect(_hard_switch)
+	place(Style.label("初始警戒",21,Style.Paper),Rect2(30,90,108,55))
+	for i in 11:
+		var level := button(str(i*10),Rect2(142+i*73,92,70,49),set_alert.bind(i*10))
+		_choice(level,Night.Gold,21,viewing)
+		levels.append(level)
+	for i in Terms.GROUPS.size():
+		var tab := button(Terms.GROUPS[i],Rect2(28+i*114.6,163,113,54),page.bind(i))
+		tab.toggle_mode = true
+		tab.icon = AtlasTexture.new()
+		tab.icon.atlas = Symbols
+		tab.icon.region = Rect2(i*64,0,64,64)
+		tab.add_theme_font_size_override("font_size",16)
+		tab.add_theme_constant_override("icon_max_width",18)
+		tab.add_theme_constant_override("h_separation",3)
+		for state: String in ["normal","hover","pressed","hover_pressed"]:
+			var on := state in ["pressed","hover_pressed"]
+			var skin := Style.box(Color("#302e51") if on else Color("#1b253f"),Night.Violet if on else Edge,10,1,2)
+			skin.set_border_width_all(0)
+			skin.border_width_bottom = 3 if on else 1
+			if state.begins_with("hover"): skin.bg_color = skin.bg_color.lightened(.09)
+			tab.add_theme_stylebox_override(state,skin)
+		tab.add_theme_color_override("font_pressed_color",Night.Violet)
+		tabs.append(tab)
+	place(list,Rect2(28,230,LeftWidth,ListHeight))
+	list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list.follow_focus = true
+	list.add_child(rows)
+	rows.size_flags_horizontal = SIZE_EXPAND_FILL
+	place(summary,Rect2(968,92,364,658))
+	if not viewing:
+		Night.action(button("返回天赋",Rect2(28,772,164,56),cancel))
+		clear = button("清空条例",Rect2(782,772,162,56),_clear)
+		Night.action(clear)
+	else:
+		place(Style.label("本局条例",21,Active),Rect2(30,772,400,56))
+	start = button("返回暂停菜单" if viewing else "开始白给",Rect2(968,772,364,56),cancel if viewing else accept)
+	start.add_theme_font_size_override("font_size",23)
+	Night.action(start,true)
+	rules.value=alert
+	if not viewing: rules.prune(selected)
+	page(-1 if viewing and not selected.is_empty() else 0)
+	start.grab_focus()
+	Style.reveal(panel)
+
+func _frame() -> void:
+	Night.wash(panel,Rect2(2,9,1356,115),Color("#736bd824"),Color("#736bd800"),true)
+	Night.line(panel,Vector2(27,1),Vector2(884,1))
+	Night.line(panel,Vector2(1332,849),Vector2(590,849),Night.Violet)
+	var p := Vector2(56,47)
+	Night.orbit(panel,p,23,Night.Gold)
+	Style.spark(panel,p,19,Night.Gold)
+	Night.line(panel,Vector2(333,27),Vector2(333,67),Color(Night.Gold,.46))
+	panel.draw_line(Vector2(28,760),Vector2(1332,760),Edge)
+	for i in 11:
+		var width := 67 if i < 10 else 69
+		var tint := Color("#ffa08d") if i>=4 else Night.Gold
+		panel.draw_rect(Rect2(143+i*73,146,width,3),tint if i*10<=alert else Edge)
+
+func _hard_switch() -> void:
+	var tint := Color("#ffae9d") if hardcore else Soft
+	var fill := Color("#733f4e") if hardcore else Color("#141d30")
+	hard.draw_style_box(Style.box(fill,tint,0,0,12),Rect2(294,14,51,24))
+	hard.draw_circle(Vector2(332 if hardcore else 307,26),8,tint)
+
+func _toggle_hard() -> void:
+	hardcore = not hardcore
+	update()
+
+func _clear() -> void:
+	selected.clear()
+	if group<0: page(last_group)
+	else: update()
+
+func blocked(key: String, level := 1) -> String:
+	return rules.unavailable(key,level,selected)
+
+func _next_level(key: String, direction: int) -> int:
+	var level: int=selected.get(key,0)+direction
+	while level>0 and level<=Terms.RULES[key][3].size() and blocked(key,level): level+=direction
+	return level
+
+# -1 is the cross-category selection, in the same order as the catalogue.
+func page(index: int) -> void:
+	if preview_area:
+		preview_area.queue_free()
+		preview_area=null
+	list.visible=index!=-2
+	group = index
+	if index>=0: last_group = index
+	for node in rows.get_children():
+		rows.remove_child(node)
+		node.queue_free()
+	options.clear()
+	if index==-2:
+		preview_area=preload("res://factory/opening_preview.gd").new()
+		place(preview_area,Rect2(28,230,LeftWidth,ListHeight))
+		update()
+		return
+	var keys := Terms.RULES.keys().filter(func(key): return selected.has(key) if group==-1 else Terms.RULES[key][0]==group)
+	var stride := clampi(ListHeight/maxi(1,keys.size()),65,104)
+	rows.custom_minimum_size.y = keys.size()*stride
+	list.scroll_vertical = 0
+	for i in keys.size():
+		_add_row(keys[i],i*stride,stride,LeftWidth-(22 if keys.size()*stride>ListHeight else 0))
+	update()
+
+func _add_row(key: String, y: int, stride: int, width: int) -> void:
+	var rule: Array = Terms.RULES[key]
+	var row := Panel.new()
+	var height := stride-4
+	place(row,Rect2(0,y,width,height),rows)
+	row.mouse_filter = MOUSE_FILTER_PASS
+	var top := floori((height-56)*.5)
+	var title := Style.label(rule[1],21,Style.Paper)
+	place(title,Rect2(22,top,124,28),row)
+	var why := Style.label("",17,Color("#ffb6a5"))
+	place(why,Rect2(156,top+1,395,28),row)
+	var desc := Style.label("",18,Soft)
+	place(desc,Rect2(22,top+28,width-296,28),row)
+	var field := Panel.new()
+	place(field,Rect2(width-(94 if viewing else 254),top+3,80 if viewing else 240,50),row)
+	field.add_theme_stylebox_override("panel",Style.box(Color("#10182c"),Edge,0,0,6))
+	var value := Style.label("",23,Style.Paper)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	place(value,Rect2(0 if viewing else 80,2,80,34),field)
+	field.draw.connect(_marks.bind(field,key))
+	var entry := {"panel":row,"title":title,"why":why,"desc":desc,"value":value,"field":field}
+	if not viewing:
+		entry.less = _step_button(field,key,-1)
+		entry.more = _step_button(field,key,1)
+	options[key] = entry
+
+func _step_button(field: Panel, key: String, direction: int) -> Button:
+	var more := direction>0
+	var b := button("+" if more else "−",Rect2(160 if more else 0,0,80,50),_step.bind(key,direction),field)
+	Night.action(b,false,0)
+	b.add_theme_font_size_override("font_size",28)
+	b.add_theme_color_override("font_disabled_color",Color("#63718e"))
+	b.add_theme_color_override("font_color",Active if more else Style.Paper)
+	b.accessibility_name = ("提高" if more else "降低")+Terms.RULES[key][1]
+	return b
+
+# A step selects the next defined tier. Some clauses start at two danger points.
+func _marks(field: Panel, key: String) -> void:
+	var steps: int = Terms.RULES[key][3].size()
+	var x := field.size.x*.5-steps*7+2
+	for i in steps:
+		field.draw_rect(Rect2(x+i*14,40,10,3),Active if i<selected.get(key,0) else Color("#475474"))
+
+func _step(key: String, direction: int) -> void:
+	var next := _next_level(key,direction)
+	if next>=0 and next<=Terms.RULES[key][3].size(): toggle(key,next)
+
+func toggle(key: String, level: int) -> void:
+	if viewing or (level>0 and blocked(key,level)): return
+	if level==0 or selected.get(key)==level:
+		selected.erase(key)
+		rules.prune(selected)
+		if group==-1:
+			_refresh_review()
+			return
+	else:
+		selected[key]=level
+		rules.prune(selected)
+	update()
+
+func _refresh_review() -> void:
+	var previous := list.scroll_vertical
+	page(last_group if selected.is_empty() else -1)
+	list.scroll_vertical = previous
+
+func set_alert(value: int) -> void:
+	if viewing: return
+	alert=value
+	rules.value=alert
+	if alert<40: hardcore=false
+	rules.prune(selected)
+	if group==-1:
+		_refresh_review()
+		return
+	update()
+
+func update() -> void:
+	security_score.text="警戒加分  +%d"%Terms.alert_points(alert)
+	if preview: preview.set_pressed_no_signal(group==-2)
+	if preview_area: preview_area.present(rules,selected,opening_seed)
+	for i in levels.size():
+		levels[i].set_pressed_no_signal(alert==10*i)
+	panel.queue_redraw()
+	hard.disabled = alert<40
+	hard.text = "   硬核　" + ("警戒 40 解锁" if alert<40 else ("危险值×2 · 无法存档" if hardcore else "关闭"))
+	hard.set_pressed_no_signal(hardcore)
+	hard.queue_redraw()
+	review.disabled = selected.is_empty()
+	review.text = "已选条例　%d" % selected.size()
+	review.set_pressed_no_signal(group==-1)
+	if clear: clear.disabled = selected.is_empty()
+	var counts := {}
+	for key in selected:
+		var category: int = Terms.RULES[key][0]
+		counts[category] = counts.get(category,0)+1
+	for i in tabs.size():
+		tabs[i].set_pressed_no_signal(group==i)
+		tabs[i].text = Terms.GROUPS[i]+(" %d"%counts[i] if counts.has(i) else "")
+	for key in options:
+		var entry: Dictionary = options[key]
+		var level: int = selected.get(key,0)
+		var next := _next_level(key,1)
+		var shown := level if level else (next if next<=Terms.RULES[key][3].size() else 1)
+		var reason := blocked(key,shown)
+		var muted := not reason.is_empty()
+		entry.why.text = reason
+		entry.desc.text = Terms.description(key,shown)
+		entry.desc.add_theme_color_override("font_color",Active if level else (Color("#8d9cb8") if muted else Style.Quiet))
+		entry.title.add_theme_color_override("font_color",Active if level else (Soft if muted else Style.Paper))
+		var skin := Style.box(Color("#1c3541") if level else Color("#19233c"),Color("#568f8e") if level else Color("#27334d"),0,0,5)
+		skin.border_width_left = 4
+		entry.panel.add_theme_stylebox_override("panel",skin)
+		var tiers: Array = Terms.RULES[key][3]
+		entry.value.text = tiers[level-1][1] if level else "0"
+		entry.value.add_theme_color_override("font_color",Active if level else Soft)
+		entry.field.queue_redraw()
+		if not viewing:
+			entry.less.disabled = level==0
+			entry.more.disabled = muted or next>tiers.size()
+			entry.more.tooltip_text = reason if entry.more.disabled else Terms.description(key,next)
+			entry.less.tooltip_text = Terms.description(key,_next_level(key,-1)) if _next_level(key,-1)>0 else ("取消条例" if level else "")
+	summary.refresh(selected,build.skill(&"luck")>=3,alert,hardcore)
+
+func accept() -> void:
+	rules.prune(selected)
+	confirmed.emit()
+	queue_free()
+
+func cancel() -> void:
+	back.emit()
+	queue_free()
+
+func _input(event: InputEvent) -> void:
+	var secondary: bool = event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT
+	if secondary or event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if group==-2: page(last_group)
+		else: cancel()

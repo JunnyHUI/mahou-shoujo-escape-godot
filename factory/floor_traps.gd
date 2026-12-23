@@ -1,5 +1,7 @@
 extends Node2D
 
+const Terms := preload("res://factory/terms.gd")
+
 const Actor := preload("res://player/player.gd")
 const Encounter := preload("res://factory/patrol_encounter.gd")
 const FloorAccess := preload("res://factory/floor_access.gd")
@@ -21,6 +23,9 @@ var encounter: Encounter
 var sites: Array[Vector2] = []
 var plates: Dictionary[Vector2i, int] = {}
 var spent: Dictionary[Vector2i, bool] = {}
+var rearm: Dictionary[Vector2i, float] = {}
+var preferred: Array[Vector2] = []
+var line_exclusion: Callable
 var _pulse := 0.0
 var _flash := Node2D.new()
 var _flash_kind := Kind.BIND
@@ -46,13 +51,36 @@ func configure(player: Actor, manager: Encounter, access: FloorAccess) -> void:
 			var room: String = floor_node.location_at(at)
 			if room in ["", "东侧出口", "出口"]: continue
 			sites.append(at)
+	if Terms.rank("ambush"):
+		var stage := floor_node.get_parent()
+		var hotspots: Array[Vector2] = []
+		for door in stage.new_doors: hotspots.append(door.global_position)
+		for box in stage.containers:
+			hotspots.append(box.to_global(Vector2(box.footprint.get_center().x,box.footprint.end.y+22)))
+		for point in sites:
+			if floor_node.location_at(point)=="环廊" and _corner(point,access):
+				preferred.append(point)
+				continue
+			for target in hotspots:
+				if point.distance_squared_to(target)<=42*42:
+					preferred.append(point)
+					break
 	encounter.alert_changed.connect(_top_up)
 	reset_layout()
+
+func _corner(point: Vector2, access: FloorAccess) -> bool:
+	for axis in [Vector2.RIGHT,Vector2.LEFT]:
+		if not access.contains(point+axis*GRID): continue
+		for side in [Vector2.UP,Vector2.DOWN]:
+			if access.contains(point+side*GRID) and not access.contains(point+(axis+side)*GRID):
+				return true
+	return false
 
 func reset_layout() -> void:
 	_previous = plates
 	plates = {}
 	spent.clear()
+	rearm.clear()
 	revealed.clear()
 	_pulse = 0.0
 	_flash.hide()
@@ -60,12 +88,14 @@ func reset_layout() -> void:
 	_top_up()
 
 func _top_up() -> void:
-	var remaining: int = COUNT[encounter.alert.tier] - plates.size()
+	var remaining: int = roundi(COUNT[encounter.alert.tier]*(1.0+Terms.factor("traps"))) - plates.size()
 	if remaining <= 0: return
 	# Alert changes never rearm a spent plate or put a new one under the player.
 	# Keep the source arrays in map order so the RNG state alone can resume a draw.
 	var candidates := sites.duplicate()
+	var priority := preferred.duplicate()
 	for i in remaining:
+		if not priority.is_empty() and rng.randf()<0.67 and _place(priority): continue
 		if not _place(candidates):
 			push_error("No free pressure plate site")
 			break
@@ -79,6 +109,7 @@ func _place(candidates: Array[Vector2]) -> bool:
 		candidates.pop_back()
 		var key := Vector2i(point/GRID)
 		if plates.has(key) or _previous.has(key) or actor.global_position.distance_squared_to(point) < 48*48: continue
+		if line_exclusion.is_valid() and line_exclusion.call(point):continue
 		plates[key] = UNROLLED
 		return true
 	return false
@@ -97,17 +128,42 @@ func reveal(sight: Node) -> int:
 func _roll_kind() -> int:
 	return contact_rng.randi_range(0, Kind.VIBRATION if actor.has_motors() else Kind.HEAD)
 
-func _physics_process(_delta: float) -> void:
+var last_viewer := Vector2.INF
+
+func _inside(at: Vector2, center: Vector2) -> bool:
+	var offset := (at-center).abs()
+	return maxf(offset.x,offset.y)<=HALF*(1.0+Terms.factor("plate_range"))
+
+func _advance_rearm(delta: float) -> void:
+	if rearm.is_empty(): return
+	for key in rearm.keys():
+		rearm[key]=maxf(0,rearm[key]-delta)
+		if rearm[key]>0 or _inside(actor.global_position,Vector2(key)*GRID): continue
+		rearm.erase(key)
+		spent.erase(key)
+		queue_redraw()
+
+func _physics_process(delta: float) -> void:
+	_advance_rearm(delta)
+	if Terms.rank("hidden") and actor.global_position.distance_squared_to(last_viewer)>16:
+		last_viewer=actor.global_position
+		queue_redraw()
 	if actor.being_escorted or (actor.bed and actor.bed.transferring): return
 	if actor.posture == Actor.Posture.STANDING and actor.step.active: return
-	var at := actor.global_position
+	_trigger_at(actor.global_position,false)
+
+func decoy_trigger(at: Vector2) -> bool:
+	return _trigger_at(at,true)
+
+func _trigger_at(at: Vector2, projection: bool) -> bool:
 	var key := Vector2i((at/GRID).round())
-	if not plates.has(key) or spent.has(key): return
+	if not plates.has(key) or spent.has(key): return false
 	var center := Vector2(key)*GRID
-	var offset := (at-center).abs()
-	if maxf(offset.x,offset.y) > HALF: return
-	spent[key] = true
-	revealed.erase(key)
+	if not _inside(at,center): return false
+	if not projection or not Terms.rank("tamper"):
+		spent[key] = true
+		if Terms.rank("rearm"): rearm[key]=Terms.factor("rearm")
+		revealed.erase(key)
 	var kind := _roll_kind()
 	_flash.position = center
 	_flash.show()
@@ -116,13 +172,33 @@ func _physics_process(_delta: float) -> void:
 	_pulse = .52
 	set_process(true)
 	queue_redraw()
+	_apply_effect(kind,center,projection)
+	after_trigger(center,projection,kind)
+	return true
+
+# Only a physical trigger can dispatch patrols or start a chain.
+func after_trigger(center: Vector2, projection: bool, primary := UNROLLED) -> void:
+	if Terms.rank("signal"):
+		encounter.dispatch_nearby(center,preload("res://factory/alarm_gate.gd").RESPONSE_RANGE)
+	if not Terms.rank("chain") or contact_rng.randf()>=Terms.factor("chain"): return
+	var last := Kind.VIBRATION if actor.has_motors() else Kind.HEAD
+	var exclude := primary>=0 and primary<=last
+	var extra := contact_rng.randi_range(0,last-int(exclude))
+	if exclude and extra>=primary: extra+=1
+	_apply_effect(extra,center,projection)
+
+func _apply_effect(kind: int, center: Vector2, projection: bool) -> void:
+	if projection:
+		actor.action_reported.emit("替身触发了" + str(NAMES[kind]),&"enemy")
+		if kind == Kind.ALARM: encounter.trigger_alarm(center,encounter.alert.trap.alarm)
+		return
 	var detail := str(NAMES[kind])
-	if kind == Kind.MARK: detail += " · %d 分钟" % (encounter.alert.trap.mark / 60.0)
+	if kind == Kind.MARK and not actor.pleasure.permanent_mark: detail += " · %d 分钟" % (encounter.alert.trap.mark*(1.0+Terms.factor("mark")) / 60.0)
 	if kind == Kind.VIBRATION: detail += " · %d 秒" % encounter.alert.trap.overdrive
 	actor.report_action("触发了" + detail, &"enemy", preload("res://factory/art/commands/trap_mark.svg"), detail)
 	match kind:
 		Kind.ALARM: encounter.trigger_alarm(center, encounter.alert.trap.alarm)
-		Kind.MARK: actor.pleasure.apply_mark(encounter.alert.trap.mark)
+		Kind.MARK: actor.pleasure.apply_mark(encounter.alert.trap.mark*(1.0+Terms.factor("mark")))
 		Kind.HEAD: encounter.alert.head_trap(actor.body)
 		Kind.HEELS: encounter.alert.fit_trap_gear(actor.body, &"footwear")
 		Kind.STIMULUS: encounter.alert.stimulus_trap(actor.body, encounter.rng)
@@ -150,10 +226,11 @@ func _draw() -> void:
 			draw_circle(at + Vector2(0, 4.5), 1.4, accent)
 			continue
 		# Live plates borrow the floor seams. The stamped cross stays visible after activation.
-		draw_rect(panel, Color("#131b2736") if used else Color("#11192408"))
-		draw_rect(panel, Color("#17212d80") if used else Color("#1119242e"), false, 0.5 if used else 0.32)
+		var dim := Terms.rank("hidden")>0 and at.distance_to(actor.global_position)>56.0
+		draw_rect(panel, Color("#131b2736") if used else Color("#11192404" if dim else "#11192408"))
+		draw_rect(panel, Color("#17212d80") if used else Color("#11192417" if dim else "#1119242e"), false, 0.5 if used else 0.32)
 		var bolt := Vector2.ONE * (1.06 if used else 0.72)
-		var bolt_color := Color("#283339b0") if used else Color("#10192350")
+		var bolt_color := Color("#283339b0") if used else Color("#10192328" if dim else "#10192350")
 		for sx in [-1,1]:
 			for sy in [-1,1]:
 				var p := at+Vector2(sx,sy)*(HALF-1.6)

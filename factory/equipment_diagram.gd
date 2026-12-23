@@ -10,6 +10,7 @@ const Pins := {
 	&"mid_forearm":Vector2(100,121), &"wrist":Vector2(103,137), &"wrist_rope":Vector2(103,134),
 	&"palm":Vector2(105,146), &"fingers":Vector2(107,156), &"tape_left":Vector2(105,145),
 	&"tape_right":Vector2(15,145), &"tape_together":Vector2(103,150),
+	&"chastity_front":Vector2(60,144), &"chastity_back":Vector2(59,138),
 	&"suit":Vector2(60,53), &"suit_back":Vector2(60,45),
 	&"thigh_root":Vector2(74,153), &"mid_thigh":Vector2(74,176), &"above_knee":Vector2(74,197),
 	&"below_knee":Vector2(74,220), &"mid_calf":Vector2(74,243), &"ankle":Vector2(74,276),

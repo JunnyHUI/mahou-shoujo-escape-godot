@@ -35,7 +35,7 @@ add('试装', '贞操带', A+'portrait_chastity_belt.png',readFrame(meta(A+'port
 for(const [i,t] of meta(A+'portrait_mouth_plug.png').split('[sub_resource').slice(1).entries())
   add('试装','口部配件 '+(i+1),A+'portrait_mouth_plug.png',readFrame(t))
 const sets={
-  '基础立绘':{hero_base:'站姿',hero_unbound:'双臂自由',title_character:'标题画面',hero_latex_suit:'乳胶全身拘束衣 · 正面',hero_latex_suit_back:'乳胶全身拘束衣 · 背面',field_actor:'地图像素人物'},
+  '基础立绘':{hero_base:'站姿',hero_unbound:'双臂自由',title_character:'标题画面',hero_latex_suit:'乳胶全身拘束衣 · 正面',hero_latex_suit_back:'乳胶全身拘束衣 · 背面'},
   '绳缚':{portrait_rope_back_japanese:'日式后手',portrait_rope_back_prayer:'后手观音',portrait_rope_back_straight:'直臂后手',portrait_rope_front:'上身绳',portrait_rope_legs:'腿绳',portrait_rope_crotch:'股绳'},
   '动作图集':{fall_atlas:'摔倒',leg_atlas:'腿部挣扎',arm_atlas:'手臂挣扎',recline_atlas:'仰躺 · 皮带',rope_climax_atlas:'仰躺 · 绳缚',raised_feet:'抬腿',armbinder_atlas:'单手套',armbinder_leather:'单手套 · 替换层',unbound_atlas:'自由站姿 · 背面'},
   '腿脚':{portrait_legs:'腿带 · 红',portrait_legs_black:'腿带 · 黑',portrait_legs_navy:'腿带 · 蓝',portrait_ankle_cuffs:'脚踝皮铐',portrait_ankle_cuffs_navy:'脚踝皮铐 · 蓝',portrait_ankle_shackles:'金属踝铐',portrait_high_heels:'高跟鞋',portrait_high_heels_navy:'高跟鞋 · 蓝',portrait_toe_cuffs:'趾铐',portrait_spread_feet:'双脚分开'},

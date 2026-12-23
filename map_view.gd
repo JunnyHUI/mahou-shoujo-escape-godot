@@ -20,6 +20,7 @@ var _tracking_units := false
 var _spots: Dictionary[Node2D, Vector2] = {}
 const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
+const EdgeRadius := 25.0
 const MaxZoom := 3
 const ZoomStep := 1.5
 const LabelSize := 19
@@ -43,12 +44,38 @@ var _marks := Node2D.new()
 var _pressed := false
 var _dragging := false
 var _origin := Vector2.ZERO
-var _pan_start := Vector2.ZERO
+var _last_drag := Vector2.ZERO
+var _edge_site: Node2D
+var _player_edge := Vector2.INF
+var _contacts: Dictionary[int, Vector2] = {}
+var _pinch_span := 0.0
+var _filters: Array[Button] = []
+var _counts := PackedInt32Array()
+var _kind := -1
+var _prior_zoom := 0
+var _prior_pan := Vector2.ZERO
+var _matches: Array[Node2D] = []
+var _preview: Node2D
+var _ping_site: Node2D
+var _browse_motion: Tween
+var _browse_buttons: Array[Button] = []
+var _reset_filter: Button
+var _scrub: Control
+var _mark_preview: Button
+var _zoom_tween: Tween
+var _zoom_flash := 0.0
+var _feedback: Node2D
+var _pulse: Tween
+var _phase := 1.0
+var _pulse_player := false
+var _hovered: Node2D
+var _close: Button
 var _pan := Vector2.ZERO
 var _zoom := 0
 var _zoom_buttons: Array[Button] = []
 var _locate: Button
 var _target: Button
+var _opposite: Button
 var _clear: Button
 var _target_text := ""
 var _travel := Vector2.ZERO
@@ -91,13 +118,26 @@ func configure(plan: Dictionary, explored: Memory, debug: bool, mini: bool, inpu
 	_marks.draw.connect(_paint_marks)
 	resized.connect(_frame)
 	if not compact:
+		_feedback = Node2D.new()
+		add_child(_feedback)
+		_feedback.draw.connect(_draw_feedback)
+		mouse_exited.connect(_hover.bind(null))
+		_close = _map_button(self,"收起地图")
+		_close.text = "×"
+		_close.pressed.connect(dismissed.emit)
 		_make_zoom_controls()
+		_make_filters()
+		visibility_changed.connect(_stop_browse)
 		_locate = _map_button(self, "定位角色")
-		_locate.pressed.connect(func(): _focus_point(player_point))
+		_locate.pressed.connect(func(): _focus_point(player_point,true))
 		_locate.draw.connect(_draw_locate)
 		_target = _map_button(self, "定位标记")
 		_target.pressed.connect(func(): _focus_point(landmarks.sites[landmarks.tracked]))
 		_target.draw.connect(_draw_target)
+		_opposite = _map_button(self,"切换到管道另一端")
+		_opposite.text = "另一端"
+		_opposite.add_theme_font_size_override("font_size",18)
+		_opposite.pressed.connect(_switch_vent)
 		_clear = _map_button(self, "取消标记")
 		_clear.text = "×"
 		_clear.pressed.connect(func(): landmarks.toggle_tracking(landmarks.tracked))
@@ -115,7 +155,180 @@ func _map_button(parent: Control, label: String) -> Button:
 	button.add_theme_stylebox_override("hover", Style.box(Style.Plate, Mint, 4, 2))
 	button.add_theme_stylebox_override("pressed", Style.box(Style.Rim, Mint, 4, 2))
 	button.accessibility_name = label
+	button.tooltip_text = label
 	return button
+
+func _make_filters() -> void:
+	_counts.resize(Landmarks.Titles.size())
+	for i in Landmarks.Titles.size():
+		var button := _map_button(self,Landmarks.Titles[i])
+		button.pressed.connect(_filter_map.bind(i))
+		button.draw.connect(_draw_filter.bind(button,i))
+		_filters.append(button)
+	for step in [-1,1]:
+		var button := _map_button(self,"上一个地点" if step<0 else "下一个地点")
+		button.text = "‹" if step<0 else "›"
+		button.size = Vector2(48,48)
+		button.pressed.connect(_browse.bind(step))
+		_browse_buttons.append(button)
+	_scrub = Control.new()
+	add_child(_scrub)
+	_scrub.mouse_default_cursor_shape = Control.CURSOR_HSIZE
+	_scrub.gui_input.connect(_seek)
+	_scrub.draw.connect(_draw_scrub)
+	_mark_preview = _map_button(self,"标记地点")
+	_mark_preview.add_theme_font_size_override("font_size",18)
+	_mark_preview.clip_text = true
+	_mark_preview.pressed.connect(_toggle_preview)
+	_reset_filter = _map_button(self,"显示全部地点")
+	_reset_filter.text = "全部"
+	_reset_filter.tooltip_text = "显示全部地点　Backspace" if not OS.has_feature("mobile") else "显示全部地点"
+	_reset_filter.add_theme_font_size_override("font_size",18)
+	_reset_filter.pressed.connect(_filter_map.bind(-1))
+
+func _layout_filters() -> void:
+	var left := 240 if size.x>=1180 else 70
+	var step := minf(130,floorf((size.x-left-80)/_filters.size()))
+	for i in _filters.size():
+		var button := _filters[i]
+		button.position = Vector2(left+i*step,9)
+		button.size = Vector2(step-5,50)
+	var y := size.y-BarHeight+10
+	var start := 80 if size.x<1150 else 165
+	_browse_buttons[0].position = Vector2(start,y)
+	_scrub.position = Vector2(start+48,y)
+	_scrub.size = Vector2(clampf(size.x-1120,84,244),48)
+	_browse_buttons[1].position = Vector2(_scrub.position.x+_scrub.size.x,y)
+	_mark_preview.position = Vector2(_browse_buttons[1].position.x+58,y)
+	_reset_filter.position = Vector2(size.x-308,y)
+	_reset_filter.size = Vector2(72,48)
+
+func _draw_filter(button: Button, index: int) -> void:
+	var active := index == _kind
+	if active:
+		button.draw_rect(Rect2(1,1,button.size.x-2,48),Color(Mint,.15))
+		button.draw_rect(Rect2(2,47,button.size.x-4,3),Mint)
+	var wide := button.size.x>=98
+	var caption: String = Landmarks.Titles[index]
+	var tone := Mint if active else Paper
+	Landmarks.symbol(button,Vector2(19,25),index,1.25)
+	if wide:
+		button.draw_string(FontFace,Vector2(36,22),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16,tone)
+	button.draw_string(FontFace,Vector2(36,42 if wide else 32),str(_counts[index]),HORIZONTAL_ALIGNMENT_LEFT,-1,17,tone if active else Style.Print)
+
+# Only discovered, usable sites participate. Never enumerate the scene for this list.
+func _index_sites() -> void:
+	_counts.fill(0)
+	_matches.clear()
+	for site in landmarks.sites:
+		var kind := Landmarks.kind(site)
+		if kind == Landmarks.Kind.NONE: continue
+		_counts[kind] += 1
+		if kind == _kind: _matches.append(site)
+	for i in _filters.size():
+		var button := _filters[i]
+		button.disabled = _counts[i]==0
+		button.modulate.a = .46 if button.disabled else 1.0
+		button.accessibility_name = "%s　%d" % [Landmarks.Titles[i],_counts[i]]
+		button.queue_redraw()
+	if _matches.is_empty(): _kind = -1
+	if not _matches.has(_preview): _preview = null
+	if _kind>=0:
+		_matches.sort_custom(func(a,b):
+			return player_point.distance_squared_to(landmarks.sites[a]) < player_point.distance_squared_to(landmarks.sites[b]))
+	_reset_filter.visible = _kind>=0
+	_scrub.visible = _reset_filter.visible
+	for button in _browse_buttons:
+		button.visible = _kind>=0
+		button.disabled = _matches.size()<2 and _preview!=null
+
+func _filter_map(index: int) -> void:
+	if _kind<0:
+		_prior_zoom = _zoom
+		_prior_pan = _pan
+	_kind = -1 if index==_kind else index
+	_preview = null
+	_hover(null)
+	_spots.clear()
+	_edge_site = null
+	_index_sites()
+	_marks.queue_redraw()
+	_feedback.queue_redraw()
+	if _kind<0:
+		_zoom = _prior_zoom
+		_pan = _prior_pan
+	_frame()
+	if _kind>=0: _browse(1)
+
+func _browse(step: int) -> void:
+	if _matches.is_empty(): return
+	var index := _matches.find(_preview)
+	if index<0: index = -1 if step>0 else 0
+	_select_match(posmod(index+step,_matches.size()))
+
+func _toggle_preview() -> void:
+	landmarks.toggle_tracking(_preview)
+	if landmarks.tracked: _ping(false)
+
+func _sync_preview() -> void:
+	_scrub.queue_redraw()
+	_mark_preview.visible = _preview != null
+	if not _preview: return
+	var selected := _preview == landmarks.tracked
+	var label := Landmarks.description(_preview)
+	_mark_preview.tooltip_text = ("取消标记" if selected else "标记") + "　" + label
+	_mark_preview.accessibility_name = _mark_preview.tooltip_text
+	_mark_preview.add_theme_color_override("font_color",Mint if selected else Gold)
+	var symbol := "✓" if selected else "＋"
+	_mark_preview.text = symbol if _mark_preview.size.x < 112 else symbol + " " + label
+
+func _draw_scrub() -> void:
+	var n := _matches.size()
+	if not n: return
+	var index := _matches.find(_preview)
+	var width := _scrub.size.x-20
+	var dx := width / n
+	_scrub.draw_string(FontFace,Vector2(0,23),"%d / %d" % [index+1,n],HORIZONTAL_ALIGNMENT_CENTER,_scrub.size.x,17,Gold)
+	for i in n:
+		var x := 10+i*dx
+		_scrub.draw_rect(Rect2(x,34,maxf(1,dx-minf(dx*.2,3)),4),Gold if i==index else Style.Rim)
+		if _matches[i]==landmarks.tracked:
+			_scrub.draw_circle(Vector2(x+dx*.5,44),2.5,Mint)
+		if i==index:
+			_scrub.draw_circle(Vector2(x+dx*.5,36),5,Gold,true,-1,true)
+
+func _seek(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if not event.pressed: return
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_browse(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1)
+			_scrub.accept_event()
+			return
+		if event.button_index!=MOUSE_BUTTON_LEFT: return
+	elif not (event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT): return
+	var fraction := clampf((event.position.x-10)/(_scrub.size.x-20),0,1)
+	var index := mini(_matches.size()-1,floori(fraction*_matches.size()))
+	if _preview!=_matches[index]: _select_match(index)
+	_scrub.accept_event()
+
+func _select_match(index: int) -> void:
+	_preview = _matches[index]
+	_sync_preview()
+	for button in _browse_buttons: button.disabled = _matches.size()==1
+	if _zoom==0: _zoom_at(1,size*.5)
+	var goal := _focus_offset(landmarks.sites[_preview])
+	_stop_browse()
+	if _pan.distance_to(goal)<24:
+		_move_plan(goal)
+	else:
+		_browse_motion = create_tween()
+		_browse_motion.tween_method(_apply_pan,_pan,goal,.21).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_ping(false,_preview)
+
+func _stop_browse() -> void:
+	if _browse_motion:
+		_browse_motion.kill()
+		_browse_motion = null
 
 func _make_zoom_controls() -> void:
 	var row := HBoxContainer.new()
@@ -134,15 +347,42 @@ func _make_zoom_controls() -> void:
 		button.pressed.connect(_zoom_button.bind(step))
 		_zoom_buttons.append(button)
 
+func _switch_vent() -> void:
+	var vent: Landmarks.Vent = landmarks.tracked
+	landmarks.toggle_tracking(vent.other)
+	_focus_point(landmarks.sites[vent.other])
+
+func _place_target() -> void:
+	var width := clampf(size.x - 740, 200, 286)
+	var x := roundf((size.x - width - 54) * .5)
+	if _kind>=0:
+		width = minf(width,maxf(158,size.x-850))
+		x = size.x-320-width-54
+		var end := x-10 if landmarks.tracked else size.x-320
+		_mark_preview.size = Vector2(maxf(48,end-_mark_preview.position.x),48)
+	_sync_preview()
+	var y := size.y - BarHeight + 10
+	_target.position = Vector2(x,y)
+	_target.size = Vector2(width - (86 if _opposite.visible else 0),48)
+	_opposite.position = Vector2(x+width-80,y)
+	_opposite.size = Vector2(80,48)
+	_clear.position = Vector2(x+width+6,y)
+	_clear.size = Vector2(48,48)
+
 func _refresh_tracking() -> void:
 	_marks.queue_redraw()
 	if compact: return
+	if visible and player_point.is_finite(): _index_sites()
 	var site := landmarks.tracked
+	_feedback.queue_redraw()
 	_target.visible = site != null
 	_clear.visible = _target.visible
+	_opposite.visible = landmarks.route_by_vent.has(site)
+	_place_target()
 	if site:
 		_target_text = Landmarks.description(site)
 		_target.accessibility_name = "定位" + _target_text
+		_target.tooltip_text = _target_text
 		_target.queue_redraw()
 
 func _draw_locate() -> void:
@@ -151,21 +391,91 @@ func _draw_locate() -> void:
 	_locate.draw_circle(center, 3.5, Gold)
 	for axis in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
 		_locate.draw_line(center + axis * 8, center + axis * 14, Gold, 2, true)
+	if _locate.size.x<100: return
 	_locate.draw_string(FontFace, Vector2(44,31), "定位角色", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Paper)
 
 func _draw_target() -> void:
 	if not landmarks.tracked: return
-	Landmarks.symbol(_target, Vector2(24,24), Landmarks.kind(landmarks.tracked), 1.35)
+	Landmarks.site_symbol(_target, Vector2(24,24), landmarks.tracked, 1.35)
 	_target.draw_string(FontFace, Vector2(46,31), _target_text, HORIZONTAL_ALIGNMENT_LEFT, _target.size.x - 60, 18, Mint)
 	var at := Vector2(_target.size.x - 16, 24)
 	_target.draw_polyline(PackedVector2Array([at+Vector2(-4,-6), at+Vector2(2,0), at+Vector2(-4,6)]), Mint, 2, true)
 
-func _focus_point(point: Vector2) -> void:
+# The short ping repaints only this overlay, never the rooms or the fog.
+func _ping(player: bool, site: Node2D = null) -> void:
+	_ping_site = site
+	if _pulse: _pulse.kill()
+	_pulse_player = player
+	_pulse = create_tween()
+	_pulse.tween_method(_advance_ping,0.0,1.0,.52)
+
+func _advance_ping(t: float) -> void:
+	_phase = t
+	_feedback.queue_redraw()
+
+func _hover(site: Node2D) -> void:
+	if _hovered == site: return
+	if landmarks.route_by_vent.has(site) or landmarks.route_by_vent.has(_hovered): _marks.queue_redraw()
+	_hovered = site
+	_feedback.queue_redraw()
+
+func _draw_feedback() -> void:
+	if _zoom_flash > 0:
+		var at := Vector2(size.x-224+_zoom*50,size.y-BarHeight+5)
+		_feedback.draw_rect(Rect2(at-Vector2(2,4),Vector2(50,9)),Color(Mint,.28*_zoom_flash))
+		_feedback.draw_rect(Rect2(at-Vector2(0,1),Vector2(46,3)),Color(Paper,_zoom_flash))
+	if _hovered and _spots.has(_hovered):
+		_feedback.draw_arc(_spots[_hovered],19 if _edge_site == _hovered else 15,0,TAU,40,Color(Paper,.86),1.5,true)
+	if _preview and _spots.has(_preview) and _preview!=_edge_site:
+		var pos := _spots[_preview]
+		for i in 4:
+			var angle := i*PI*.5
+			_feedback.draw_arc(pos,18,angle-.45,angle+.45,12,Gold,2.5,true)
+	if _phase >= 1: return
+	var at := _geometry.transform * player_point
+	if not _pulse_player:
+		var pin := _ping_site if _ping_site else landmarks.tracked
+		if not _spots.has(pin): return
+		at = _spots[pin]
+		if landmarks.route_by_vent.has(pin) and _focused_route() == landmarks.route_by_vent[pin]:
+			_trace_duct(pin)
+	var ink := Gold if _pulse_player or (_ping_site and _ping_site != landmarks.tracked) else Mint
+	var fade := 1.0-_phase
+	var r := (27.0 if _pulse_player else 14.0)+28.0*(1.0-fade*fade)
+	_feedback.draw_arc(at,r,0,TAU,64,Color(ink,fade*.72),2,true)
+	for i in 4:
+		var angle := i*PI*.5
+		var radius := r+8*fade
+		_feedback.draw_arc(at,radius,angle-.22,angle+.22,12,Color(ink,fade),3,true)
+
+# Travel from the paired entrance toward the selected pin, including bends.
+func _trace_duct(vent: Landmarks.Vent) -> void:
+	var route := landmarks.routes[landmarks.route_by_vent[vent]]
+	var length := 0.0
+	for i in range(1,route.size()):
+		length += route[i-1].distance_to(route[i])
+	var remaining := length * (1.0-_phase if landmarks.sites[vent] == route[0] else _phase)
+	for i in range(1,route.size()):
+		var span := route[i-1].distance_to(route[i])
+		if remaining > span:
+			remaining -= span
+			continue
+		var point := _geometry.transform * route[i-1].move_toward(route[i],remaining)
+		if point.y > BarHeight+9 and point.y < size.y-BarHeight-9:
+			_feedback.draw_circle(point,8,Color(Mint,.32),true,-1,true)
+			_feedback.draw_circle(point,3,Paper,true,-1,true)
+		return
+
+func _focus_offset(point: Vector2) -> Vector2:
+	return (size*.5-_centered-point*_geometry.scale).clamp(-_travel,_travel)
+
+func _focus_point(point: Vector2, player := false) -> void:
 	if _zoom == 0: _zoom_at(1, size * 0.5)
-	_move_plan(size * 0.5 - _centered - point * _geometry.scale)
+	_move_plan(_focus_offset(point))
+	_ping(player)
 
 func _zoom_button(step: int) -> void:
-	var anchor := _geometry.transform * player_point
+	var anchor := _geometry.transform * (landmarks.sites[_preview] if _preview else player_point)
 	if not Rect2(Vector2.ZERO,size).grow(-BarHeight).has_point(anchor):
 		anchor = size * 0.5
 	_zoom_at(_zoom + step if step else 0, anchor)
@@ -178,9 +488,24 @@ func _zoom_at(level: int, anchor: Vector2) -> void:
 	_pan = offset - (offset - _pan) * pow(ZoomStep, level - _zoom)
 	_zoom = level
 	_frame()
+	if _zoom_tween: _zoom_tween.kill()
+	_zoom_tween = create_tween()
+	_zoom_tween.tween_method(func(value: float):
+		_zoom_flash = value
+		_feedback.queue_redraw(), 1.0, 0.0, .32)
 
 func _to_plan(world: Rect2) -> Rect2:
 	return Rect2((world.position - MapFloor.OFFSET) / MapFloor.PLAN_SCALE, world.size / MapFloor.PLAN_SCALE)
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_SIZE_CHANGED]:
+		_clear_gesture()
+
+func _clear_gesture() -> void:
+	_pressed = false
+	_dragging = false
+	_contacts.clear()
+	_pinch_span = 0
 
 func follow(world: Vector2, angle: float, pose := 0, body: ActorMarker.Actor.Body = null) -> void:
 	_body = body
@@ -197,10 +522,19 @@ func follow(world: Vector2, angle: float, pose := 0, body: ActorMarker.Actor.Bod
 	player_point = point
 	heading = angle
 	if not compact:
-		_pressed = false
+		_clear_gesture()
+		_hover(null)
 		_spots.clear()
+		_edge_site = null
+		_ping(true)
+		_player_edge = Vector2.INF
+		if _zoom_tween: _zoom_tween.kill()
+		_zoom_flash = 0
 		_zoom = 0
 		_pan = Vector2.ZERO
+		_kind = -1
+		_preview = null
+		_index_sites()
 		if landmarks.tracked: _refresh_tracking()
 	_frame()
 
@@ -211,7 +545,11 @@ func _frame() -> void:
 	if not compact:
 		var area := _extent if reveal_all or _tracking_units else _to_plan(memory.explored_bounds).intersection(_extent)
 		if not area.has_area(): area = Rect2(player_point, Vector2.ONE)
+		for route in landmarks.routes.values():
+			for point in route: area = area.expand(point)
+		for site in _matches: area = area.expand(landmarks.sites[site])
 		area = area.expand(player_point).grow(16)
+		_layout_filters()
 		center = area.get_center()
 		var available := size - Vector2(196, 2 * BarHeight + 56)
 		scale_factor = minf(4.5, minf(available.x / area.size.x, available.y / area.size.y)) * pow(ZoomStep, _zoom)
@@ -220,12 +558,11 @@ func _frame() -> void:
 		_zoom_buttons[1].disabled = _zoom == 0
 		_zoom_buttons[2].disabled = _zoom == MaxZoom
 		var y := size.y - BarHeight + 10
+		_close.position = Vector2(size.x-66,10)
+		_close.size = Vector2(48,48)
 		_locate.position = Vector2(20, y)
-		_locate.size = Vector2(132, 48)
-		_target.size = Vector2(clampf(size.x - 740, 200, 286), 48)
-		_target.position = Vector2(roundf((size.x - _target.size.x - 54) * 0.5), y)
-		_clear.position = _target.position + Vector2(_target.size.x + 6, 0)
-		_clear.size = Vector2(48, 48)
+		_locate.size = Vector2(48 if _kind>=0 and size.x<1150 else 132, 48)
+		_place_target()
 	if not compact and not is_equal_approx(_geometry.scale.x, scale_factor):
 		_geometry.queue_redraw()
 	_geometry.scale = Vector2.ONE * scale_factor
@@ -233,16 +570,31 @@ func _frame() -> void:
 	_move_plan(_pan)
 
 func _move_plan(offset: Vector2) -> void:
+	_stop_browse()
+	_apply_pan(offset)
+
+func _apply_pan(offset: Vector2) -> void:
 	_pan = offset.clamp(-_travel, _travel)
 	_geometry.position = _centered + _pan
+	if not compact:
+		_hover(null)
+		mouse_default_cursor_shape = Control.CURSOR_DRAG if _dragging else (Control.CURSOR_MOVE if _zoom else Control.CURSOR_POINTING_HAND)
+		_feedback.queue_redraw()
 	_marks.queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and _pressed and not compact:
+	if event is InputEventMouseMotion and not compact:
+		if not _pressed:
+			var site := _site_at(event.position,13) if not device.using_touch else null
+			_hover(site)
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if site or not _zoom or _near_player_edge(event.position) else Control.CURSOR_MOVE
+			return
 		var delta: Vector2 = event.position - _origin
 		if _dragging or delta.length_squared() > 64:
 			_dragging = true
-			_move_plan(_pan_start + delta)
+			# Discard overshoot against the map edge so reversing responds immediately.
+			_move_plan(_pan + event.position - _last_drag)
+			_last_drag = event.position
 		accept_event()
 		return
 	if not event is InputEventMouseButton: return
@@ -254,28 +606,92 @@ func _gui_input(event: InputEvent) -> void:
 	if event.button_index != MOUSE_BUTTON_LEFT: return
 	accept_event()
 	if event.pressed:
+		_stop_browse()
 		_pressed = true
 		_dragging = false
 		_origin = event.position
-		_pan_start = _pan
+		_last_drag = _origin
 		return
 	var clicked: bool = _pressed and not _dragging and not event.canceled and Rect2(Vector2.ZERO, size).has_point(event.position)
 	_pressed = false
+	_dragging = false
+	mouse_default_cursor_shape = Control.CURSOR_MOVE if _zoom else Control.CURSOR_POINTING_HAND
 	if not clicked: return
 	if compact:
 		expand_requested.emit()
 		return
 	var site := _site_at(event.position, 21.0 if device.using_touch else 13.0)
-	if site:
+	if site and site == _edge_site and site == landmarks.tracked:
+		_focus_point(landmarks.sites[site])
+	elif site:
 		landmarks.toggle_tracking(site)
+		if landmarks.tracked: _ping(false)
+	elif _near_player_edge(event.position):
+		_focus_point(player_point,true)
 	else:
 		dismissed.emit()
 
+# The first touch still drives mouse emulation. A second contact cancels its tap.
+func _pinch(event: InputEvent) -> void:
+	var at: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
+	if event is InputEventScreenTouch:
+		if not event.pressed:
+			_contacts.erase(event.index)
+			if _contacts.size() < 2: _pinch_span = 0
+			return
+		if _contacts.size() >= 2 or at.y < BarHeight or at.y >= size.y-BarHeight: return
+	elif not _contacts.has(event.index): return
+	_contacts[event.index] = at
+	if _contacts.size() != 2: return
+	_pressed = false
+	_dragging = false
+	var pair := _contacts.values()
+	var span := maxf(40, pair[0].distance_to(pair[1]))
+	if _pinch_span == 0:
+		_pinch_span = span
+		return
+	var ratio := span / _pinch_span
+	if ratio > 1.25 or ratio < .8:
+		_zoom_at(_zoom + (1 if ratio > 1 else -1), pair[0].lerp(pair[1],.5))
+		_pinch_span = span
+
 func _input(event: InputEvent) -> void:
 	if compact or not visible: return
-	if event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and Keys.matches(event, &"map")):
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_pinch(event)
+		return
+	var back: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed
+	if back or event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and Keys.matches(event, &"map")):
 		get_viewport().set_input_as_handled()
 		dismissed.emit()
+	elif event is InputEventJoypadButton and event.pressed and _kind>=0 and not _pressed and event.button_index in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:
+		_browse(1 if event.button_index==JOY_BUTTON_RIGHT_SHOULDER else -1)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not _pressed and not event.get_modifiers_mask():
+		var command: StringName = Keys.MapCommands.get(event.keycode, &"")
+		match event.keycode:
+			KEY_UP: _move_plan(_pan + Vector2.DOWN*64)
+			KEY_DOWN: _move_plan(_pan + Vector2.UP*64)
+			KEY_LEFT: _move_plan(_pan + Vector2.RIGHT*64)
+			KEY_RIGHT: _move_plan(_pan + Vector2.LEFT*64)
+			KEY_ENTER, KEY_KP_ENTER:
+				if not _preview or event.echo: return
+				_toggle_preview()
+			_ when command in [&"previous", &"next"]:
+				if _kind<0: return
+				_browse(1 if command == &"next" else -1)
+			_ when command == &"tracked":
+				if not landmarks.tracked: return
+				_focus_point(landmarks.sites[landmarks.tracked])
+			_ when command == &"clear":
+				if _kind<0 or event.echo: return
+				_filter_map(-1)
+			_ when command == &"player": _focus_point(player_point,true)
+			_ when command == &"zoom_in": _zoom_button(1)
+			_ when command == &"zoom_out": _zoom_button(-1)
+			_ when command == &"reset_zoom": _zoom_button(0)
+			_: return
+		get_viewport().set_input_as_handled()
 
 func _draw() -> void:
 	Night.wash(self, Rect2(Vector2.ZERO, size),Color("#1c2040f1") if compact else Color("#191e3d"),Ink,true)
@@ -294,26 +710,18 @@ func _draw_legend() -> void:
 		_marks.draw_line(Vector2(0,at),Vector2(size.x,at),Style.Rim)
 	Night.orbit(_marks,Vector2(36,34),21,Night.Violet)
 	Style.spark(_marks, Vector2(36,34), 13, Night.Gold)
-	_marks.draw_string(FontFace, Vector2(73,44), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Paper)
-	var width := 0.0
-	for label in Landmarks.Titles:
-		width += 30 + label.length() * 18
-	var gap := minf(32, (size.x - 448 - width) / (Landmarks.Titles.size() - 1))
-	var x := (size.x - width - gap * (Landmarks.Titles.size() - 1)) * .5 + 12
-	for i in Landmarks.Titles.size():
-		Landmarks.symbol(_marks, Vector2(x,34), i, 1.35)
-		_marks.draw_string(FontFace,Vector2(x+17,41),Landmarks.Titles[i],HORIZONTAL_ALIGNMENT_LEFT,-1,18,Style.Print)
-		x += 30 + Landmarks.Titles[i].length() * 18 + gap
-	var close := "点空白处收起" if device.using_touch else "收起　%s / Esc" % Keys.label(&"map")
-	_marks.draw_string(FontFace, Vector2(size.x - 270, 42), close, HORIZONTAL_ALIGNMENT_RIGHT, 240, 19, Style.Print)
-	_marks.draw_colored_polygon(PackedVector2Array([Vector2(182,y+22),Vector2(193,y+42),Vector2(182,y+38),Vector2(171,y+42)]),Gold)
-	_marks.draw_string(FontFace, Vector2(203,y+41), "朝向", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
-	_marks.draw_rect(Rect2(258,y+31,24,6),Gold)
-	_marks.draw_string(FontFace, Vector2(293,y+41), "门", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
-	if not landmarks.tracked and not _spots.is_empty():
-		_marks.draw_string(FontFace, Vector2(0,y+41), "点图标标记地点", HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Style.Quiet)
-	var hint := "拖动查看" if _zoom else ("" if device.using_touch else "滚轮缩放")
-	if landmarks.tracked and size.x < 1140: return
+	if size.x>=1180: _marks.draw_string(FontFace, Vector2(73,44), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Paper)
+	if _kind<0:
+		_marks.draw_colored_polygon(PackedVector2Array([Vector2(182,y+22),Vector2(193,y+42),Vector2(182,y+38),Vector2(171,y+42)]),Gold)
+		_marks.draw_string(FontFace, Vector2(203,y+41), "朝向", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
+		_marks.draw_rect(Rect2(258,y+31,24,6),Gold)
+		_marks.draw_string(FontFace, Vector2(293,y+41), "门", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
+	if _kind<0 and not landmarks.tracked and not _spots.is_empty():
+		_marks.draw_string(FontFace, Vector2(355,y+41), "点图标标记地点", HORIZONTAL_ALIGNMENT_CENTER, size.x-710, 18, Style.Quiet)
+	for i in MaxZoom+1:
+		_marks.draw_rect(Rect2(size.x-224+i*50,y+4,46,3),Mint if i <= _zoom else Style.Rim)
+	var hint := "拖动查看" if _zoom else ("双指缩放" if device.using_touch else "滚轮缩放")
+	if _kind>=0 or (landmarks.tracked and size.x < 1140): return
 	_marks.draw_string(FontFace, Vector2(size.x-410,y+41), hint, HORIZONTAL_ALIGNMENT_RIGHT, 166, 18, Style.Quiet)
 
 # Zoom changes stroke widths. Panning only moves the cached plan.
@@ -380,11 +788,18 @@ func _site_at(at: Vector2, radius: float) -> Node2D:
 		if d <= distance and is_instance_valid(site):
 			distance = d
 			best = site
+	# The chevron extends beyond the ordinary icon. Neighbouring pins keep priority.
+	if not best and not compact and _edge_site and at.distance_squared_to(_spots[_edge_site]) <= EdgeRadius * EdgeRadius:
+		return _edge_site
 	return best
 
 func _get_tooltip(at: Vector2) -> String:
 	var site := _site_at(at, 10)
-	return Landmarks.description(site) if site else ""
+	if site: return Landmarks.description(site)
+	return "定位角色" if _near_player_edge(at) else ""
+
+func _near_player_edge(at: Vector2) -> bool:
+	return _player_edge.distance_squared_to(at) <= EdgeRadius * EdgeRadius
 
 func _available(at: Vector2, radius: float) -> bool:
 	var box := Rect2(at, Vector2.ZERO).grow(radius)
@@ -411,7 +826,7 @@ func _place_symbol(origin: Vector2, bounds: Rect2, radius: float) -> Vector2:
 
 # Intersect the bearing with the inset map edge. The small expand control owns its corner.
 func _bearing_point(area: Rect2, direction: Vector2) -> Vector2:
-	var inset := 18.0 if compact else 26.0
+	var inset := 18.0 if compact else EdgeRadius+8
 	var half := area.size * 0.5 - Vector2.ONE * inset
 	var ray := direction / half
 	var offset := direction / maxf(absf(ray.x), absf(ray.y))
@@ -420,10 +835,15 @@ func _bearing_point(area: Rect2, direction: Vector2) -> Vector2:
 	return area.get_center() + offset
 
 func _draw_tracking(at: Vector2, bearing: Vector2) -> void:
-	var radius := 9.0 if compact else 11.0
+	var radius := 9.0 if compact else (15.0 if not bearing.is_zero_approx() else 11.0)
 	_marks.draw_arc(at, radius, 0, TAU, 40, Ink, 4, true)
 	_marks.draw_arc(at, radius, 0, TAU, 40, Mint, 2, true)
-	if bearing.is_zero_approx(): return
+	if bearing.is_zero_approx():
+		if not compact and landmarks.route_by_vent.has(landmarks.tracked):
+			for i in 4:
+				var angle := PI*.5*i + PI*.25
+				_marks.draw_arc(at,17,angle-.32,angle+.32,9,Paper,2.5,true)
+		return
 	var center := at + bearing * (radius + 2)
 	var side := bearing.orthogonal() * (5 if compact else 7)
 	var chevron := PackedVector2Array([center + side, center + bearing * (4 if compact else 6), center - side])
@@ -432,6 +852,7 @@ func _draw_tracking(at: Vector2, bearing: Vector2) -> void:
 
 func _paint_landmarks(t: Transform2D, player: Vector2) -> void:
 	_spots.clear()
+	_edge_site = null
 	var area := Rect2(Vector2.ZERO, size)
 	if compact:
 		_occupied.append(Rect2(size - Vector2(28,26), Vector2(28,26)))
@@ -457,13 +878,30 @@ func _paint_landmarks(t: Transform2D, player: Vector2) -> void:
 			bearing = area.get_center().direction_to(origin)
 			var edge := _bearing_point(area, bearing)
 			_spots[tracked] = edge
-			_occupied.append(Rect2(edge, Vector2.ZERO).grow(radius + 5))
+			_edge_site = tracked
+			_occupied.append(Rect2(edge, Vector2.ZERO).grow(radius + 5 if compact else EdgeRadius))
+			if not compact:
+				_marks.draw_circle(edge,18,Ink,true,-1,true)
+				_marks.draw_circle(edge,18,Color(Mint,.22),true,-1,true)
+	_player_edge = Vector2.INF
+	if not compact and not area.grow(-22).has_point(player):
+		var direction := area.get_center().direction_to(player)
+		_player_edge = _bearing_point(area, direction)
+		if _edge_site and _player_edge.distance_to(_spots[_edge_site]) < 54:
+			_player_edge = _spots[_edge_site] - direction * 56
+		_occupied.append(Rect2(_player_edge,Vector2.ZERO).grow(EdgeRadius))
+		_marks.draw_circle(_player_edge,18,Ink,true,-1,true)
+		_marks.draw_arc(_player_edge,16,0,TAU,40,Gold,2,true)
+		var side := direction.orthogonal()*7
+		_marks.draw_colored_polygon(PackedVector2Array([_player_edge+direction*10,_player_edge-direction*6+side,_player_edge-direction*3,_player_edge-direction*6-side]),Gold)
 	for site in landmarks.sites:
 		var origin := t * landmarks.sites[site]
-		if not area.has_point(origin) or Landmarks.kind(site) == Landmarks.Kind.NONE: continue
+		if not area.has_point(origin): continue
+		var kind := Landmarks.kind(site)
+		if kind == Landmarks.Kind.NONE or (_kind>=0 and kind!=_kind and site!=tracked): continue
 		var at := _place_symbol(origin, bounds, radius)
 		if at == Vector2.INF:
-			if site != tracked: continue
+			if site != tracked and site != _preview: continue
 			at = origin.clamp(bounds.position, bounds.end)
 		_spots[site] = at
 		_occupied.append(Rect2(at, Vector2.ZERO).grow(radius))
@@ -471,7 +909,10 @@ func _paint_landmarks(t: Transform2D, player: Vector2) -> void:
 			_marks.draw_line(origin,at,Style.Quiet,1.2,true)
 			_marks.draw_circle(origin,1.7,Paper)
 	for site in _spots:
-		Landmarks.symbol(_marks, _spots[site], Landmarks.kind(site), .88 if compact else 1.1)
+		if landmarks.route_by_vent.has(site):
+			var highlight := landmarks.route_by_vent[site] == _focused_route()
+			_marks.draw_arc(_spots[site],9 if compact else 12,0,TAU,32,Mint if highlight else Landmarks.Lilac,3 if highlight else 2,true)
+		Landmarks.site_symbol(_marks, _spots[site], site, .88 if compact else 1.1)
 	if tracked and _spots.has(tracked):
 		_draw_tracking(_spots[tracked], bearing)
 
@@ -503,11 +944,32 @@ func _paint_units(t: Transform2D) -> void:
 		_marks.draw_string(FontFace,Vector2(235,BarHeight+29),"炮台",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Paper)
 		_marks.draw_string(FontFace,Vector2(306,BarHeight+29),tr("%d 秒") % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,17,Mint)
 
+func _focused_route() -> int:
+	return landmarks.route_by_vent.get(_hovered, landmarks.route_by_vent.get(_preview, landmarks.route_by_vent.get(landmarks.tracked,-1)))
+
+func _draw_routes(t: Transform2D) -> void:
+	var focus := _focused_route()
+	for pair in landmarks.routes:
+		if pair != focus:
+			_route_line(t * landmarks.routes[pair], Landmarks.Lilac if focus < 0 else Color(Landmarks.Lilac,.4),false)
+	if focus >= 0:
+		_route_line(t * landmarks.routes[focus],Mint,true)
+
+func _route_line(line: PackedVector2Array, tint: Color, active: bool) -> void:
+	var weight := (1.5 if compact else 2.5) + (1 if active else 0)
+	if active: _marks.draw_polyline(line,Color(Mint,.22),weight+7,true)
+	_marks.draw_polyline(line,Color(Ink,.74),weight+2,true)
+	for i in range(1,line.size()):
+		_marks.draw_dashed_line(line[i-1],line[i],tint,weight,4 if compact else 8)
+	for point in [line[0],line[-1]]:
+		_marks.draw_circle(point,2.5,tint)
+
 func _paint_marks() -> void:
 	if player_point == Vector2.INF: return
 	var t := _geometry.transform
 	var p := t * player_point
 	_occupied.clear()
+	_draw_routes(t)
 	if not compact:
 		var labeled := {}
 		for f in layout.floors:
@@ -524,8 +986,10 @@ func _paint_marks() -> void:
 		for corner in [Vector2(1,1), Vector2(-1,1), Vector2(1,-1), Vector2(-1,-1)]:
 			var origin: Vector2 = size * 0.5 - (size * 0.5 - Vector2.ONE) * corner
 			_marks.draw_polyline(PackedVector2Array([origin + Vector2(10 * corner.x,0), origin, origin + Vector2(0,10 * corner.y)]), Mint, 2)
-		_marks.draw_rect(Rect2(size.x - 26, size.y - 24, 21, 19), Ink)
-		_marks.draw_string(FontFace, size - Vector2(63, 9), "＋" if device.using_touch else Keys.label(&"map"), HORIZONTAL_ALIGNMENT_RIGHT, 54, 16, Paper)
+		var shortcut := "＋" if device.using_touch else Keys.label(&"map")
+		var span := clampf(FontFace.get_string_size(shortcut,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x + 2, 13, maxf(13,size.x - 26))
+		_marks.draw_rect(Rect2(size.x - span - 13, size.y - 24, span + 8, 19), Ink)
+		_marks.draw_string(FontFace, size - Vector2(span + 9, 9), shortcut, HORIZONTAL_ALIGNMENT_RIGHT, span, Keys.fit_key(FontFace,shortcut,span,16), Paper)
 	_paint_landmarks(t,p)
 	if _tracking_units: _paint_units(t)
 	var arrow := PackedVector2Array([Vector2(0,-9), Vector2(6,6), Vector2(0,3), Vector2(-6,6)])
@@ -533,11 +997,12 @@ func _paint_marks() -> void:
 		_marks.draw_circle(p, 10, Color("#121826de"))
 		_marks.draw_colored_polygon(Transform2D(heading, p) * arrow, Gold)
 		return
-	_marks.draw_circle(p, 24, Ink, true, -1, true)
-	_marks.draw_arc(p, 23, 0, TAU, 64, Gold, 2, true)
-	var tip := p + Vector2.UP.rotated(heading) * 29
-	_marks.draw_colored_polygon(Transform2D(heading, tip).scaled_local(Vector2.ONE * 1.35) * arrow, Ink)
-	_marks.draw_colored_polygon(Transform2D(heading, tip) * arrow, Gold)
-	ActorMarker.draw_actor(_marks, posture, heading, p.round(), 1.0, 0, _body)
-	_marks.draw_set_transform_matrix(Transform2D.IDENTITY)
+	if _player_edge == Vector2.INF:
+		_marks.draw_circle(p, 24, Ink, true, -1, true)
+		_marks.draw_arc(p, 23, 0, TAU, 64, Gold, 2, true)
+		var tip := p + Vector2.UP.rotated(heading) * 29
+		_marks.draw_colored_polygon(Transform2D(heading, tip).scaled_local(Vector2.ONE * 1.35) * arrow, Ink)
+		_marks.draw_colored_polygon(Transform2D(heading, tip) * arrow, Gold)
+		ActorMarker.draw_actor(_marks, posture, heading, p.round(), 1.0, 0, _body)
+		_marks.draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_legend()

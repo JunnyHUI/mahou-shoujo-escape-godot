@@ -10,6 +10,7 @@ const DEFAULT_SLOT := Slot.LEFT_HAND
 signal received(item: Item, slot: int)
 signal pocket_used
 signal changed
+signal swapped(source: Slot, destination: Slot)
 signal feet_occupancy_changed
 var selected := DEFAULT_SLOT
 var feet_enabled := true
@@ -17,15 +18,27 @@ var mouth_enabled := true
 var hand_capacity := 2
 var handle_slot := -1
 var _contents: Array[Item] = []
-var pockets: Array[Item] = [null, null]
-const THIGH_START := 6 # Four held slots followed by two magic pockets.
+const MAX_POCKETS := 3
+# Thigh indices stay fixed even when the active pocket row is shorter.
+const THIGH_START := Slot.FEET + 1 + MAX_POCKETS
+var pockets: Array[Item] = [null]
 var thighs: Array[Item] = [null, null]
 var garter: Item
 signal thigh_load_changed(count: int)
 var can_access_pocket: Callable
 
+static func pocket_capacity(magic: int) -> int:
+	return 1 + int(magic >= 5) + int(magic >= 10)
+
 static func is_thigh(slot: int) -> bool:
 	return slot == THIGH_START or slot == THIGH_START + 1
+
+func carries_relic(kind: Item.Relic) -> bool:
+	for item in _contents:
+		if item and item.relic == kind: return true
+	for item in thighs:
+		if item and item.relic == kind: return true
+	return false
 
 func thigh_count() -> int:
 	return thighs.size() - thighs.count(null)
@@ -58,7 +71,9 @@ func empty_thighs() -> Array[Item]:
 
 func drag_item(slot: int) -> Item:
 	if is_thigh(slot): return thighs[slot - THIGH_START]
-	return pockets[slot - Slot.size()] if slot >= Slot.size() else item_at(slot)
+	if slot < Slot.size(): return item_at(slot)
+	var index := slot - Slot.size()
+	return pockets[index] if index < pockets.size() else null
 
 func move_pocket_item(source: int, destination: int, height_at: int) -> void:
 	var old_feet := feet_occupied()
@@ -259,9 +274,12 @@ func swap_held(source: Slot, destination: Slot, source_height: int, destination_
 	if feet_occupied() != had_foot_item:
 		feet_occupancy_changed.emit()
 	changed.emit()
+	swapped.emit(source, destination)
 
 static func can_stack(target: Item, item: Item) -> bool:
 	if not target or not item or target == item: return false
+	if item.is_shard or target.is_shard:
+		return item.is_shard and target.is_shard and target.rarity == item.rarity and item.quantity + target.quantity <= Item.SHARD_LIMIT
 	if item.document_id: return target.document_id != &""
 	return item.recording_id != &"" and target.recording_id != &"" and target.rarity == item.rarity \
 			and target.quantity + item.quantity <= Item.RECORDING_LIMIT

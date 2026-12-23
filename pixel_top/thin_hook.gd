@@ -9,10 +9,44 @@ const ROOMS := ["清洁杂物间", "包装杂物间", "员工休息室"]
 const Binding := preload("res://player/restraint.gd")
 # At a low hook, pointing the feet at the fixture selects the raised-leg view.
 # Turning the other way still allows shoulder assistance.
-const SLOTS := [Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] + Binding.HOOK_ASSISTS
+const SLOTS := [Binding.SUIT_FRONT, Binding.SUIT_BACK] + Binding.HOOK_ASSISTS
 const ART_RECT := Rect2(-5.5, -3, 11, 11)
 const RELEASE_SLOT := 1
 const BEAD_LENGTH := 18.0
+signal broken
+const CAPACITY := [80,130,200]
+const FINISH := ["生锈","普通","加固"]
+const METAL := [Color("#db936b"),Color("#b6cbe3"),Color("#87dbce")]
+var quality := 1
+var remaining := 130.0
+
+func configure_quality(roll: int) -> void:
+	quality = 1 if mount_height == Height.LOW else (0 if roll < 25 else (1 if roll < 80 else 2))
+	remaining = CAPACITY[quality]
+
+func condition() -> String:
+	return "%s挂钩 · %d / %d" % [FINISH[quality], ceili(remaining), CAPACITY[quality]]
+
+func wear_color() -> Color:
+	var ratio: float = remaining / CAPACITY[quality]
+	return Color("#ff8679") if ratio <= 0.25 else (Color("#ffd086") if ratio <= 0.5 else METAL[quality])
+
+func spend(actor, cost: float, falling := false) -> bool:
+	if cost <= 0.0 or remaining <= 0.0: return false
+	remaining = maxf(0.0, snappedf(remaining - cost, 0.0000001))
+	queue_redraw()
+	if remaining > 0.0: return false
+	release()
+	broken.emit()
+	_show_feedback(Feedback.Cue.SNAP, actor.global_position)
+	actor.action_reported.emit("挂钩断了", &"info")
+	if not falling:
+		if actor.posture == actor.Posture.STANDING:
+			actor._lose_balance(true)
+		else:
+			actor.noise_made.emit(actor.NoiseCue.HOOK_BREAK,actor.global_position)
+	return true
+
 var bead_start := 0.0
 const PULL_DISTANCE := 3.0
 const FORCE_STRENGTH := 10
@@ -33,7 +67,14 @@ func _ready() -> void:
 	set_physics_process(false)
 
 func _draw() -> void:
-	draw_texture_rect(Overhead if Options.foundry else Icon, ART_RECT, false)
+	if remaining <= 0.0:
+		draw_rect(Rect2(-4,-2,8,3),Color("#373e4f"))
+		draw_line(Vector2(-1,-1),Vector2(1,1),Color("#aaa4a1"),1.4)
+		return
+	if remaining <= CAPACITY[quality] * 0.5:
+		draw_set_transform(Vector2.ZERO,0.28 if remaining > CAPACITY[quality]*0.25 else 0.55)
+	draw_texture_rect(Overhead if Options.foundry else Icon, ART_RECT, false, METAL[quality])
+	draw_rect(Rect2(-3,-2,6,1),wear_color())
 
 func survey_bounds() -> Rect2:
 	return global_transform * ART_RECT
@@ -55,7 +96,7 @@ func can_release(actor) -> bool:
 	return attached_to(actor) and not _busy(actor)
 
 func first_available(actor) -> StringName:
-	if _attached or actor.zipper_hook or _busy(actor):
+	if remaining <= 0.0 or _attached or actor.zipper_hook or _busy(actor):
 		return &""
 	if available(actor,Binding.BEADS): return Binding.BEADS
 	for slot: StringName in SLOTS:
@@ -64,27 +105,42 @@ func first_available(actor) -> StringName:
 
 func interaction_label(actor, _index: int) -> String:
 	if attached_to(actor): return "脱钩"
-	return "挂上拉珠" if available(actor,Binding.BEADS) else "使用挂钩"
+	if not available(actor,Binding.BEADS): return "使用挂钩"
+	return "挂上肛钩" if actor.body.binding_at(Binding.BEADS).kind == Binding.Kind.ANAL_HOOK else "挂上拉珠"
 
 func contacts(actor, part: StringName) -> bool:
 	if (actor.global_position - global_position).dot(inward) < 0.0:
 		return false
 	return actor.environment_contact(part, interaction_point(), mount_height)
 
+func in_contact_range(actor) -> bool:
+	if remaining <= 0.0 or (actor.global_position - global_position).dot(inward) < 0.0:
+		return false
+	return actor.global_position.distance_squared_to(interaction_point()) <= actor.Footprint.CONTACT_REACH ** 2
+
 func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
+	if not in_contact_range(actor): return false
 	var item = actor.body.binding_at(slot)
 	if not item or actor.body.covered_for_tools(slot):
 		return false
-	if (actor.global_position - global_position).dot(inward) < 0.0:
-		return false
 	var point := interaction_point()
-	if actor.global_position.distance_squared_to(point) > actor.Footprint.CONTACT_REACH ** 2:
-		return false
 	if slot == Binding.BEADS:
 		# The loose end can reach a wall hook above the attachment point.
 		var height := Height.MEDIUM if mount_height == Height.HIGH else mount_height
 		return actor._profile_contacts(&"anus",point,height,false)
 	if slot in Binding.FOOT_HOOKS and actor.posture != actor.Posture.SUPINE: return false
+	if slot in Binding.FACE_HOOKS:
+		if not actor.body.face_hook_exposed(slot) or actor.posture == actor.Posture.SUPINE: return false
+		if actor.marker.to_local(point).y >= 0.0: return false
+	if slot in Binding.ARM_HOOKS:
+		if actor.posture == actor.Posture.SUPINE or actor.body.cuffed_wrist(item): return false
+		if actor.marker.to_local(point).y < 0.0: return false
+	if slot in Binding.LEG_HOOKS:
+		if actor.posture not in [actor.Posture.STANDING, actor.Posture.CROUCHING, actor.Posture.SITTING]: return false
+		if actor.marker.to_local(point).y > 0.0: return false
+	if item.kind == Binding.Kind.REINFORCEMENT_BELT:
+		if actor.posture not in [actor.Posture.STANDING, actor.Posture.CROUCHING]: return false
+		if actor.marker.to_local(point).y < 0.0: return false
 	if slot in actor.body.SHOULDERS:
 		# Both faces of the shoulder can catch a hook, including while seated.
 		# The trial can slide either shoulder into place even if only one remains.
@@ -92,7 +148,7 @@ func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
 		var side: float = actor.marker.to_local(point).x
 		return allow_alignment or absf(side) <= 0.00001 or (side < 0) == (slot == &"shoulder_left")
 	# A standing latch has no higher posture to pull from.
-	if actor.posture == actor.Posture.STANDING and actor.current_strength < FORCE_STRENGTH: return false
+	if item.ZIPPERS.has(item.kind) and actor.posture == actor.Posture.STANDING and actor.current_strength < FORCE_STRENGTH: return false
 	var target: Dictionary = item.hook_target(slot)
 	return not target.is_empty() and actor._profile_contacts(target.profile, point, mount_height, false)
 
@@ -103,12 +159,14 @@ func available(actor, slot: StringName) -> bool:
 	if slot == Binding.BEADS: return true
 	if item.ZIPPERS.has(item.kind):
 		return item.can_unzip(slot)
-	return not item.hook_assisted and actor.body.allows_active(item, item.Method.SLIP, actor.dexterity_at(slot))
+	if item.hook_assisted: return false
+	return actor.body.allows_active(item, item.Method.SLIP, actor.dexterity_at(slot)) or (
+		actor.body.allows_active(item, item.Method.STRUGGLE) and item.struggle_damage_limit(actor.struggle_strength_at(slot)) > 0.0)
 
 func attach(actor, slot: StringName, restoring := false) -> bool:
-	if actor.zipper_hook: return false
+	if remaining <= 0.0 or actor.zipper_hook: return false
 	var item = actor.body.binding_at(slot)
-	if not item or actor.body.covered_by_suit(slot): return false
+	if not item or actor.body.covered_by_suit(slot) or actor.body.prayer_covers(slot): return false
 	var zipper: bool = item.ZIPPERS.has(item.kind)
 	if restoring and slot == Binding.BEADS:
 		if not actor.body.beads_accessible() or actor.global_position.distance_to(interaction_point()) > actor.Footprint.CONTACT_REACH + BEAD_LENGTH: return false
@@ -138,6 +196,7 @@ func attach(actor, slot: StringName, restoring := false) -> bool:
 		item.assist_hook = self
 	set_physics_process(true)
 	if not restoring:
+		if spend(actor,2.0): return false
 		_show_feedback(Feedback.Cue.CATCH, actor.global_position)
 	actor.body.durability_changed.emit()
 	return true
@@ -261,6 +320,7 @@ func _unzip(forced: bool) -> void:
 		outcome += "，%s脱落" % item.display_name
 	var brief: String = "还需卸下大臂加固带" if retained else item.display_name + "脱落"
 	actor.report_action(outcome, &"open", item, brief)
+	if spend(actor,50.0 if forced else 25.0): return
 	if forced and actor.posture == actor.Posture.STANDING:
 		actor._lose_balance()
 
@@ -277,8 +337,8 @@ func _check_attachment() -> void:
 		release()
 
 func detail() -> Array:
-	var description := "推车边缘有一枚低位挂钩。" if mount_height == Height.LOW else "墙上固定着一枚细金属钩。"
-	return ["细挂钩", description, Icon, "", "res://pixel_top/models/thin-hook.tscn", {"height": mount_height}]
+	var description := "推车边缘" if mount_height == Height.LOW else "墙面"
+	return ["断裂的挂钩" if remaining <= 0.0 else condition(), "无法借力" if remaining <= 0.0 else description, Icon, "", "res://pixel_top/models/thin-hook.tscn", {"height": mount_height}]
 
 # Sample the room side of solid wall runs. Reserve enough floor at the mount for
 # the player to walk up and turn, even when the room rolled a large cabinet.

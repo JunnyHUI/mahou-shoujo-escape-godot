@@ -23,7 +23,7 @@ func _source_error(source: Variant, item: Actor.Item) -> String:
 		if Actor.Inventory.is_thigh(source): return "需要用手取出"
 		if actor.inventory.drag_item(source) != item: return "物品已移走"
 		if source < SLOTS.size() and (not actor.inventory.slot_enabled(source) or source == actor.inventory.handle_slot):
-			return "栏位不可用"
+			return "该栏不可用"
 		if source >= SLOTS.size() and not actor.can_access_pocket(): return "背包不可用"
 		return ""
 	if not is_instance_valid(source) or source.is_queued_for_deletion() or not source.is_visible_in_tree():
@@ -51,7 +51,7 @@ func _tool_error(item: Actor.Item, point: StringName) -> String:
 	var binding := actor.body.binding_at(point)
 	if not binding: return "该部位没有装备"
 	if actor.body.covered_by_suit(point): return "先脱下拘束衣"
-	if actor.body.covered_by_armbinder(point): return "被单手套覆盖"
+	if actor.body.covered_by_armbinder(point): return "被" + actor.body.arm_cover_name() + "覆盖"
 	if actor.body.covered_by_tape(point): return "先挣脱外层胶带"
 	if not item.can_use_on(binding, point): return "工具不适用"
 	return ""
@@ -62,7 +62,7 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 	var reason := _source_error(source, item)
 	if not reason.is_empty(): return {"reason":reason}
 	if actor.busy_for_spell() or actor.restraint_controls or actor.transfer_destination >= 0 or stage.hold_target or stage.aimed_spell or stage.channel:
-		return {"reason":"当前动作尚未结束"}
+		return {"reason":"动作进行中"}
 	var cost := _cost(source)
 	var label := "取用"
 	var extra := 0
@@ -73,7 +73,7 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 			Actor.Body.Binding.Method.OIL: label = "润滑"
 			_: label = "开锁"
 	elif destination is WallCrevice:
-		if not source is int or source >= SLOTS.size() or not item.installable: reason = "请从道具栏拖出工具"
+		if not source is int or source >= SLOTS.size() or not item.installable: reason = "从道具栏拖出工具"
 		elif destination.item: reason = "墙缝已有工具"
 		elif not survey.sight.can_see(destination.global_position, false, true): reason = "目标不在视野内"
 		cost = _cost(destination)
@@ -81,19 +81,19 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 	elif destination is int:
 		if Actor.Inventory.is_thigh(destination): return {"reason":"需要用手放入"}
 		if source is int:
-			if source == destination: return {"reason":"原栏位"}
+			if source == destination: return {"reason":"已在此栏"}
 			if maxi(source, destination) >= SLOTS.size():
 				if not actor.can_move_pocket(source, destination):
 					reason = "魔力不足" if actor.mana < Actor.POCKET_COST else "无法换位"
 				cost = 0
 				extra = Actor.POCKET_COST
 			elif not bag.slot_enabled(destination) or bag.handle_slot == destination:
-				reason = "栏位不可用"
+				reason = "该栏不可用"
 			if destination >= SLOTS.size(): label = "存入背包"
 			elif source >= SLOTS.size(): label = "取到" + bag.slot_label(destination)
 			else: label = "换位"
 		elif destination >= SLOTS.size() or not bag.can_receive(destination, item, cost):
-			reason = "栏位不可用"
+			reason = "该栏不可用"
 		elif bag.stack_slot(item, cost) >= SLOTS.size():
 			extra = Actor.POCKET_COST
 	else:

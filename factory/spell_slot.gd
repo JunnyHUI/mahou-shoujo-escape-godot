@@ -22,7 +22,6 @@ var _full := 1.0
 var _charges := false
 var _cast_tween: Tween
 var _pulse := 0.0
-var _show_state := false
 var _named := false
 
 func _ready() -> void:
@@ -31,36 +30,20 @@ func _ready() -> void:
 
 func fit_tile(tile: Vector2, split: bool) -> void:
 	custom_minimum_size = tile
-	var edge := 42 if _named else 56
-	var top := 17 if _named else 23
-	var bottom := 47 if _named else 25
-	var left := 2.0
-	var right := 2.0
-	if split and _named:
-		# Leave the middle line free for the timer or success chance.
-		edge = 16 if _show_state else clampi(int(tile.x) - 52, 18, 30)
-		edge = mini(edge, int(tile.x) - 40)
-		top = 1
-		bottom = 33 if _show_state else 21
-		left = 10
-		right = clampf(tile.x - left - edge, 2, 44)
-	elif split:
-		edge = clampi(int(tile.x) - 39, 23, 42)
-		top = 5
-		bottom = 2
-		right = minf(tile.x - edge - left, 36)
+	var edge := (34 if _named else 46) if split else (58 if _named else 72)
+	var top := 15 if split and _named else (17 if split else (19 if _named else 26))
+	var bottom := int(tile.y) - top - edge
 	add_theme_constant_override("icon_max_width", edge)
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		var box := get_theme_stylebox(state) as StyleBoxFlat
 		box.content_margin_top = top
 		box.content_margin_bottom = bottom
-		box.content_margin_left = left
-		box.content_margin_right = right
+		box.content_margin_left = 2
+		box.content_margin_right = 2
 
-func set_layout(named: bool, with_state: bool) -> void:
-	if _named == named and _show_state == with_state: return
+func set_layout(named: bool) -> void:
+	if _named == named: return
 	_named = named
-	_show_state = with_state
 	fit_tile(custom_minimum_size, custom_minimum_size.y < Face.CommandHeight)
 
 func glyph_center() -> Vector2:

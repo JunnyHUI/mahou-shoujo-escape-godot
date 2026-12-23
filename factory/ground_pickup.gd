@@ -10,6 +10,7 @@ const CLEARANCE := 7.0
 const SKIN := 0.06
 const REBOUND := 0.60
 const DURATION := 0.66
+const SCATTER_TIMES := [0.42, DURATION - 0.42]
 const BOUNCE_TIMES := [0.32, 0.21, 0.13]
 const BOUNCE_HEIGHTS := [6.0, 3.0, 1.3]
 var settled := false
@@ -76,7 +77,7 @@ func drop_from_enemy(actor: Actor, dropped: Item, origin: Vector2, avoid: Packed
 	var best_score := -1.0
 	for turn in [0, 45, -45, 90, -90, 135, -135, 180]:
 		var target := _start + _direction.rotated(deg_to_rad(turn)) * 20.0
-		var end := _trace(target, 1.0)[0]
+		var end := _trace(target, 1.0)
 		var score := INF
 		for point in avoid:
 			score = minf(score, end.distance_squared_to(point))
@@ -152,9 +153,9 @@ func _place_to_side() -> Vector2:
 			break
 	return origin + best
 
-# Return the new position and the remaining flight target. Saving those two
-# points keeps a reflected flight resumable without storing a separate path.
-func _trace(target: Vector2, fraction: float) -> PackedVector2Array:
+# Only live flight commits the reflected target for the next tick and saves.
+# Candidate probes must leave the chosen landing intact.
+func _trace(target: Vector2, fraction: float, update_landing := false) -> Vector2:
 	var space := get_world_2d().direct_space_state
 	var point := global_position
 	for hit in 4:
@@ -177,7 +178,8 @@ func _trace(target: Vector2, fraction: float) -> PackedVector2Array:
 		point += direction * maxf(0.0, motion.length() * sweep[0] - SKIN)
 		target = point + (target - point).bounce(normal) * REBOUND
 		fraction = (fraction - used) / (1.0 - used)
-	return PackedVector2Array([point, target])
+	if update_landing: _landing = target
+	return point
 
 func _physics_process(delta: float) -> void:
 	var clear := _clear_point(global_position)
@@ -192,12 +194,10 @@ func _physics_process(delta: float) -> void:
 	var remaining := DURATION - _elapsed
 	_elapsed = minf(_elapsed + delta, DURATION)
 	var fraction := 1.0 - ((DURATION - _elapsed) / remaining) ** 2
-	var step := _trace(_landing, fraction)
-	global_position = step[0]
-	_landing = step[1]
+	global_position = _trace(_landing, fraction, true)
 	var remainder := _elapsed
 	_lift = 0.0
-	var beats := [0.42, DURATION - 0.42] if _scatter else BOUNCE_TIMES
+	var beats := SCATTER_TIMES if _scatter else BOUNCE_TIMES
 	for i in beats.size():
 		var duration: float = beats[i]
 		if remainder < duration:

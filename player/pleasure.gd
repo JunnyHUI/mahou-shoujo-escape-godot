@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Terms := preload("res://factory/terms.gd")
+
 signal changed
 signal value_changed(amount: float)
 signal climax(scale: float)
@@ -23,6 +25,10 @@ const MARK_SECONDS := 600.0
 const MARK_MULTIPLIER := 1.5
 const AFTERGLOW_GAIN := 0.5
 var mark_left := 0.0
+var permanent_mark: bool:
+	get: return Terms.rank("permanent_mark") > 0
+var marked: bool:
+	get: return mark_left > 0.0 or permanent_mark
 var gain_factor := 1.0
 var lock_left := 0.0
 var lock_duration := 0.0
@@ -60,6 +66,7 @@ func calm() -> void:
 	calm_rate = value * 0.8 / calm_left
 
 func apply_mark(seconds := MARK_SECONDS) -> void:
+	if permanent_mark: return
 	mark_left = maxf(mark_left, seconds)
 	changed.emit()
 
@@ -67,11 +74,12 @@ func gain(amount: float) -> void:
 	# Several pieces can pulse on one payment. A reset ends that accumulation.
 	if lock_left > 0.0 or calm_left > 0.0 or amount <= 0.0:
 		return
-	var multiplier := gain_factor * (MARK_MULTIPLIER if mark_left > 0.0 else 1.0)
-	value += amount * multiplier * (AFTERGLOW_GAIN if after_left > 0.0 else 1.0)
+	var multiplier := gain_factor * (MARK_MULTIPLIER if marked else 1.0)
+	value += amount * (1.0+0.05*Terms.count("buildup")) * multiplier * (AFTERGLOW_GAIN if after_left > 0.0 else 1.0)
 	if value >= maximum:
 		var scale := value / maximum
-		value = 0.0
+		value = maximum*Terms.factor("retain")
+		Terms.use("buildup")
 		lock_duration = 5.0 * scale
 		lock_left = lock_duration
 		_next_after = 30.0 * scale

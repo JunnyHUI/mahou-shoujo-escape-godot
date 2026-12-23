@@ -127,15 +127,14 @@ func run() -> void:
 	for family in [Binding.Family.ROPE, Binding.Family.LEATHER]:
 		p.body.primary_family = family
 		p.strength = 10
-		p.build.points.x = p.strength
 		p.stamina = 80.0
 		p.body.equip_binding(&"sole")
 		trial.inspector._select(&"sole")
 		trial.inspector._act(Method.STRUGGLE)
-		check(trial.round_state.strength == 20 and not p.escape.can_untie(&"sole"), "rope: sitting reach doubles base strength only, got %s" % [[family,p.body._worn.keys(),p.body.arm_grade,p.posture,trial.round_state.strength,p.struggle_strength_at(&"sole"),p.escape.can_untie(&"sole")]])
+		check(trial.round_state.strength == 18 and not p.escape.can_untie(&"sole"), "rope: sitting reach doubles base strength only, got %s" % [[family,p.body._worn.keys(),p.body.arm_grade,p.posture,trial.round_state.strength,p.struggle_strength_at(&"sole"),p.escape.can_untie(&"sole")]])
 		for step in 5:
 			_score(trial)
-		check(not p.body.is_worn(&"sole") and trial.round_state.result_damage == 72.0, "rope: full round removes fine binding")
+		check(not p.body.is_worn(&"sole") and trial.round_state.result_damage == 65.0, "rope: full round removes fine binding")
 		check(trial.portrait.figure.is_visible_in_tree() and trial.portrait.figure.texture == trial.portrait.LegAtlas,
 				"rope: released target keeps leg action")
 		saved = State.capture(current_scene)
@@ -147,7 +146,7 @@ func run() -> void:
 		p = current_scene.player
 		trial = current_scene.get_node("Overlay/Location/StruggleTrial")
 		check(not p.body.is_worn(&"sole") and trial.binding.family == family and not p.escape.balance, "rope: saved summary keeps target separate from worn items")
-		check(trial.round_state.scored_steps() == 5 and trial.round_state.result_damage == 72.0, "rope: released summary retains progress and damage")
+		check(trial.round_state.scored_steps() == 5 and trial.round_state.result_damage == 65.0, "rope: released summary retains progress and damage")
 		check(trial.portrait.figure.is_visible_in_tree() and trial.portrait.figure.texture == trial.portrait.LegAtlas and
 				not (trial.portrait.still and trial.portrait.still.visible), "rope: reloaded summary retains leg action alone")
 		trial._close()

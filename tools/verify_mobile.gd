@@ -16,16 +16,22 @@ func check_menu() -> void:
 	change_scene_to_file("res://factory/title_screen.tscn")
 	await scene_changed
 	var title = current_scene
+	tap(current_scene.get_node("Menu/More"))
+	await process_frame
 	if not title.has_node("Menu/PortraitCompat"):
 		title.get_node("Menu/Resolution").hide()
 		title._add_compat_switch()
 	await process_frame
+	var credits := title.get_node("Menu/Credits") as Button
+	tap(credits)
+	await process_frame
+	check(title.credits_view.is_visible_in_tree() and not credits.is_visible_in_tree(),"touch opens credits")
+	await back()
+	check(credits.is_visible_in_tree() and not title.credits_view.visible,"Android back returns from credits")
 	var marker := title.get_node("Menu/MapMarker") as Button
 	check(marker.text == "初版小人", "default original actor")
 	tap(marker)
 	check(marker.text == "海绵布丁版" and Options.pixel_enabled(), "PR4 from title")
-	tap(marker)
-	check(marker.text == "重绘小人" and Options.pixel_enabled(), "redrawn remains selectable")
 	tap(marker)
 	check(marker.text == "原版箭头" and not Options.pixel_enabled() and not FileAccess.file_exists(Options.settings_path), "map switch applies without storage")
 	check(marker.get_tooltip().contains("尚未保存"), "temporary change indicated in tooltip")
@@ -38,6 +44,10 @@ func check_menu() -> void:
 	check(Options.portrait_compat and cfg.load(Options.settings_path) == OK and cfg.get_value("portrait","compatibility",false), "compatibility switch persists")
 	check(cfg.get_value("map","pixel_actor",true) == false and not marker.get_tooltip().contains("尚未保存"), "pending marker persists with portrait and window")
 	check(not button.get_global_rect().intersects(marker.get_global_rect()), "portrait option clear of map switch")
+	cfg.set_value("map","pixel_actor","redrawn")
+	cfg.save(Options.settings_path)
+	check(Options._saved_marker() == Options.MarkerStyle.ORIGINAL,"retired marker falls back to original")
+	check(Options.store_option("map","pixel_actor",false),"restore arrow")
 	title._open_saves()
 	await back()
 	check(title.get_node("Menu").visible, "back from saves")

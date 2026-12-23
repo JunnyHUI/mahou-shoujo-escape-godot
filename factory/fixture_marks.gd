@@ -13,7 +13,8 @@ var facts := HBoxContainer.new()
 var contents := PanelContainer.new()
 var heading := Style.label("箱内物品",15,Style.Highlight)
 var listed: Array = []
-var scroll := ScrollContainer.new()
+var listed_box: Contents.Fixture
+var scroll := preload("res://factory/touch_scroll.gd").new()
 var sensed := VBoxContainer.new()
 var note := Label.new()
 var previous: Dictionary = {}
@@ -34,6 +35,7 @@ func mount(preview: HBoxContainer, column: VBoxContainer) -> void:
 	preview.add_child(self)
 	column.add_child(contents)
 	contents.name = "SensedContents"
+	sensed.visibility_changed.connect(_reveal_if_visible, CONNECT_DEFERRED)
 	contents.hide()
 	contents.add_theme_stylebox_override("panel", Style.box(Color("#0e182b"), Style.Rim, 9, 6))
 	var list := VBoxContainer.new()
@@ -57,6 +59,10 @@ func mount(preview: HBoxContainer, column: VBoxContainer) -> void:
 	scroll.follow_focus = true
 	sensed.size_flags_horizontal = SIZE_EXPAND_FILL
 	scroll.add_child(sensed)
+
+func _reveal_if_visible() -> void:
+	if is_instance_valid(listed_box):
+		Contents.reveal(listed_box,sensed,listed)
 
 func _show_items(stacks: Array) -> void:
 	_clear(sensed)
@@ -85,9 +91,11 @@ func present(info: Array) -> bool:
 	contents.visible = not stacks.is_empty()
 	if contents.visible:
 		heading.text = "携带物品" if data.has("cargo") else "箱内物品"
-		if listed != stacks:
+		if listed != stacks or listed_box != data.get("container"):
+			listed_box = data.get("container")
 			_show_items(stacks)
 			listed = stacks
+			_reveal_if_visible()
 	if not visible:
 		return false
 	if previous == data and _door_type == info[3]:

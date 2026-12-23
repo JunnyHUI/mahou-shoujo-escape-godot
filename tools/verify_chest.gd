@@ -62,7 +62,7 @@ func _paused_replacement() -> void:
 		await scene_changed
 		player = current_scene.player
 		player.escape.advance(10.0)
-		check(not player.escape.target and player.body.binding_at(site).durability == 120.0 and
+		check(not player.escape.target and player.body.binding_at(site).durability == 108.0 and
 				player.inventory.item_at(Hand).uses_spent == 0 and player.mana == mana, "chest: no action or costs rebound to replacement")
 		if method == Method.CUT:
 			tool = player.inventory.item_at(Hand)
@@ -145,7 +145,7 @@ func _chest_rope(player) -> void:
 			check(not player.escape.can_untie(Outer), "chest: back prevents hand removal")
 			body.apply_tool(Outer, Method.OIL, 1.0)
 			wrap.receive_escape_damage(100.0, Method.STRUGGLE, false)
-			check(wrap.durability == 120.0 and wrap.oiled_slips == 0, "chest: no oil or linked wear")
+			check(wrap.durability == 108.0 and wrap.oiled_slips == 0, "chest: no oil or linked wear")
 			check(body.set_sample_upper_piece(point, false), "chest: remove supporting rope")
 			check(not body.is_worn(Outer) and not body.active_gear.has(wrap) and body.binding_at(Chest) == ring, "chest: lose only outer rope")
 			body.equip_binding(Outer)
@@ -157,12 +157,12 @@ func _chest_rope(player) -> void:
 	body.equip_binding(Outer)
 	var chest = body.binding_at(Outer)
 	body.apply_tool(Outer, Method.CUT, 0.05)
-	check(chest.durability == 72.0, "chest: normal rope cutting factor")
+	check(is_equal_approx(chest.durability,64.8), "chest: normal rope cutting factor")
 	body.equip_upper_rope(Upper.Front.JAPANESE, Upper.Back.STRAIGHT, 3, 1.0, true)
-	check(body.binding_at(Outer) == chest and chest.durability == 72.0, "chest: atomic front swap preserves wear")
+	check(body.binding_at(Outer) == chest and is_equal_approx(chest.durability,64.8), "chest: atomic front swap preserves wear")
 	body.equip_binding(Binding.SUIT_FRONT)
 	body.apply_tool(Outer, Method.CUT, 1.0, true)
-	check(body.is_worn(Binding.SUIT_FRONT) and chest.durability == 72.0 and not body.can_equip_chest_rope(), "chest: suit blocks access")
+	check(body.is_worn(Binding.SUIT_FRONT) and is_equal_approx(chest.durability,64.8) and not body.can_equip_chest_rope(), "chest: suit blocks access")
 	body.set_sample_worn(Binding.SUIT_FRONT, false)
 	for point in Upper.BACK_SLOTS: body.take_off(point)
 	check(body.arm_grade == 1 and player.escape.can_untie(Outer), "chest: remaining front ropes allow hand removal")

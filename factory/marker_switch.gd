@@ -4,7 +4,9 @@ const Options := preload("res://factory/display_options.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Marker := preload("res://player/marker.gd")
 signal changed(enabled: bool)
-const Labels := ["初版小人", "海绵布丁版", "重绘小人", "原版箭头"]
+const Labels := ["初版小人", "海绵布丁版", "原版箭头"]
+
+var wears_hat := false
 
 func _next() -> int:
 	return (Options.marker_style + 1) % Labels.size()
@@ -40,7 +42,9 @@ func _draw() -> void:
 	var center := Vector2(17,size.y * .5)
 	if Options.pixel_enabled():
 		var icon_sheet := Marker.base_sheet(Options.marker_style, Marker.Actor.Posture.STANDING)
-		draw_texture_rect_region(icon_sheet,Rect2(center - Vector2(16,20),Vector2(32,40)),Rect2(Vector2.ZERO,Marker.CELL))
+		var icon_rect := Rect2(center - Vector2(16,20),Vector2(32,40))
+		draw_texture_rect_region(icon_sheet,icon_rect,Rect2(Vector2.ZERO,Marker.CELL))
+		if wears_hat: draw_texture_rect_region(Marker.Field.SantaHat,icon_rect,Rect2(Vector2.ZERO,Marker.CELL))
 	else:
 		draw_circle(center,8,Style.Paper,false,1.5,true)
 		draw_circle(center,3,Style.Paper,true,-1,true)

@@ -73,6 +73,16 @@ func blocks_seat(point: Vector2, radius: float) -> bool:
 func _start_pull() -> void:
 	_start_slide = slide
 
+func break_panel() -> void:
+	release_grip()
+	breached = true
+	has_lock = false
+	slide = TRAVEL
+	_update_panel()
+	opened = true
+	lock_changed.emit()
+	queue_redraw()
+
 func is_closed() -> bool:
 	return is_zero_approx(slide)
 
@@ -125,6 +135,7 @@ func push_if_contact(motion: Vector2, actor: Actor) -> void:
 		_slide_by(amount, actor)
 
 func _slide_by(amount: float, actor: Actor, enemy_access := false) -> void:
+	if breached: return
 	if has_lock and not enemy_access:
 		return
 	var next := clampf(slide + amount, 0.0, TRAVEL)

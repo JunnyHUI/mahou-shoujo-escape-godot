@@ -69,6 +69,8 @@ func run() -> void:
 	await refresh()
 	var mana = p.mana
 	check(not p.can_move_thigh(0, First) and not p.can_move_thigh(3, First) and not p.can_move_thigh(4, First), "thigh: only hands")
+	check(p.thigh_move_block(0, First) == "请用手部栏存取", "thigh: non-hand hint")
+	check(p.thigh_move_block(Left, First).is_empty(), "thigh: valid drag has no block")
 	await swipe(bar.buttons[Left].get_global_rect().get_center(),bar.buttons[First].get_global_rect().get_center())
 	check(bag.thighs[0] == key and not bag.item_at(Left) and p.mana == mana,"thigh: touch drag free")
 	if bag.thighs[0] != key:
@@ -76,6 +78,8 @@ func run() -> void:
 		quit(1)
 		return
 	give(p,Loot.master_key(),Right)
+	check(p.thigh_move_block(Right, First) == "收纳格已占用", "thigh: occupied storage hint")
+	check(p.thigh_move_block(First, Right) == "手里已有道具", "thigh: occupied hand hint")
 	bag.select(Right)
 	bar.buttons[Second].pressed.emit()
 	check(bag.thighs[1] != null and not bag.item_at(Right),"thigh: right hand")

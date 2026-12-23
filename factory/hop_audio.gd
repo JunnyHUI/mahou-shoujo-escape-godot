@@ -44,6 +44,7 @@ var next_voice := 0
 var variant := 0
 var heel_variant := 0
 var stride_left := 0.0
+var hit_wait := 0.0
 
 func _init(player: Actor) -> void:
 	name = "HopAudio"
@@ -59,6 +60,21 @@ func _init(player: Actor) -> void:
 	actor.action_reported.connect(_on_action)
 	actor.hop_landed.connect(_on_landing)
 	actor.walked.connect(_on_walked)
+	actor.impacted.connect(_on_impact)
+	actor.techniques.strike.connect(_on_strike)
+
+func _physics_process(delta: float) -> void:
+	if not get_tree().paused: hit_wait = maxf(0.0, hit_wait - delta)
+
+func _on_impact() -> void:
+	if hit_wait > 0.0: return
+	hit_wait = 0.26
+	_play(preload("res://factory/audio/hop/bump.wav"), -8.0)
+
+func _on_strike(move: int, _direction, _reach, _heights, _damage) -> void:
+	if actor.techniques.swing_ranged or (actor.techniques.gun_rank and move == Actor.Techniques.Move.PUNCH): return
+	var kick: bool = move == Actor.Techniques.Move.KICK
+	_play(preload("res://factory/audio/hop/swish.wav"), -9.0 if kick else -12.0, 0.86 if kick else 1.25)
 
 func _cuffed() -> bool:
 	var ankle := actor.body.binding_at(&"ankle")
@@ -67,17 +83,20 @@ func _cuffed() -> bool:
 func _on_action(_message: String, cue: StringName) -> void:
 	if cue == &"walk":
 		stride_left = 0.0
-	elif cue == &"hop" and not actor.body.wearing_heels and _cuffed():
-		_play(Lift[variant], -6.0)
+	elif cue == &"hop":
+		if not actor.body.wearing_heels and _cuffed():
+			_play(Lift[variant], -6.0)
+		else:
+			_play(preload("res://factory/audio/hop/spring.wav"), -12.0)
 
 func _on_walked(distance: float, delta: float) -> void:
-	if not actor.body.wearing_heels:
-		stride_left = 0.0
-		return
 	# Use actual travel, with shorter strides when movement is restricted.
 	stride_left -= Actor.stride_fraction(distance, delta)
 	if stride_left <= 0.0:
-		_play(HeelStep[heel_variant], -7.0)
+		if actor.body.wearing_heels:
+			_play(HeelStep[heel_variant], -7.0)
+		else:
+			_play(preload("res://factory/audio/hop/stride.wav"), -14.0, 0.94 + 0.04 * heel_variant)
 		heel_variant = (heel_variant + 1) % HeelStep.size()
 		stride_left += 1.0
 
@@ -91,9 +110,10 @@ func _on_landing(sprinting: bool) -> void:
 		_play(Firm[variant] if sprinting else Soft[variant], -10.0)
 	variant = (variant + 1) % Soft.size()
 
-func _play(sample: AudioStream, gain_db: float) -> void:
+func _play(sample: AudioStream, gain_db: float, pitch := 1.0) -> void:
 	var voice := voices[next_voice]
 	next_voice = (next_voice + 1) % voices.size()
 	voice.stream = sample
 	voice.volume_db = gain_db
+	voice.pitch_scale = pitch
 	voice.play()

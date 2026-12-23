@@ -32,7 +32,7 @@ static func draw(c: Control, slot: StringName, item: Binding, at: Vector2, edge:
 			var dir: int = Sides[slot]
 			var x := 16 + 17 * dir
 			c.draw_colored_polygon(PackedVector2Array([Vector2(x,19),Vector2(x+dir*5,24),Vector2(x,29)]),hue)
-		elif slot in [Binding.SUIT_BACK,&"anus",&"anus_inner"]:
+		elif slot in [Binding.SUIT_BACK,Binding.CHASTITY_BACK,&"anus",&"anus_inner"]:
 			c.draw_texture_rect(Gear.texture(Gear.Mark.TURN),Rect2(-11,16,16,16),false,hue)
 		elif slot in Binding.EGG_SLOTS:
 			var count := Binding.EGG_SLOTS.find(slot) + 1

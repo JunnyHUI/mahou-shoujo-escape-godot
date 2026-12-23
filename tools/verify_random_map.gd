@@ -92,10 +92,10 @@ func check_corner_spring() -> void:
 	current_scene = stage
 	await physics_frame
 	check(stage.run_seed == 1493757781 and stage.mana_springs.size() == 15, "spring roll count")
-	var spring = stage.mana_springs[11]
+	var spring = stage.mana_springs[0]
 	var floor_node = stage.get_node("Floor")
 	var corner := Vector2(3172.3, 580.5)
-	check(spring.rolled_position.is_equal_approx(corner) and spring.grade == spring.Size.LARGE, "preserve legacy spring identity")
+	check(spring.rolled_position.is_equal_approx(corner) and spring.grade == spring.Size.SMALL, "preserve legacy spring identity")
 	check(spring.position.distance_to(corner) > spring.REACH and floor_node.location_at(spring.position) == "机体装配间", "move sealed spring within room")
 	for point in stage.traps.sites:
 		check(point.distance_to(corner) > 16, "no teleport or plate in sealed corner")
@@ -114,6 +114,31 @@ func check_corner_spring() -> void:
 	unload_current_scene()
 	await process_frame
 
+func check_branch_spawns() -> void:
+	for layout_seed in [81,94]:
+		current = layout_seed
+		set_meta(&"opening_seed",layout_seed)
+		var stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
+		root.add_child(stage)
+		current_scene = stage
+		await physics_frame
+		await physics_frame
+		var enc = stage.get_node("PatrolEncounter")
+		if layout_seed == 94:
+			var post: Dictionary = enc._posts[4]
+			var view := Rect2(post.points[0],Vector2.ZERO).grow(40)
+			check(enc._entry_point(post.kind,4,view).x == -1,"avoid branch when the clear end is on screen")
+			var approach: Vector2i = enc._entry_point(post.kind,-1,view)
+			check(approach.x >= 0 and approach.y in enc._posts[approach.x].entries,"another post supplies a clear approach")
+		var branches: Dictionary = stage.get_node("Floor").active_plan.branches
+		for room in branches:
+			var path: Array = branches[room]
+			var street := FloorPlan.world(path[-1].x,path[-1].y)
+			var bend := FloorPlan.world(path[-2].x,path[-2].y)
+			check(not stage.player.test_move(Transform2D(0,bend),street-bend),"clear branch mouth at spawn: "+room)
+		unload_current_scene()
+		await process_frame
+
 func run() -> void:
 	digest.start(HashingContext.HASH_SHA256)
 	for i in 240:
@@ -123,6 +148,7 @@ func run() -> void:
 		if room!="出口": check(variants[room].size()>5,"size variety "+room)
 	check(directions.size()==4,"exit directions")
 	print("GEOMETRY 240 seeds ",digest.finish().hex_encode()," failures ",failures)
+	var multi_room := false
 	var partners := {}
 	var escaped := {}
 	digest.start(HashingContext.HASH_SHA256)
@@ -136,13 +162,30 @@ func run() -> void:
 		var floor_node = stage.get_node("Floor")
 		var plan: Dictionary = floor_node.active_plan
 		check_plates(floor_node)
+		var encounter = stage.get_node("PatrolEncounter")
+		var sites: PackedVector2Array = encounter._mount_sites
+		var start: Vector2 = encounter._doors_by_room["旧工具间"][0].global_position
+		check(sites.size() == encounter.Turret.SITE_COUNT, "enough random turret reserves")
+		for n in sites.size():
+			var point := sites[n]
+			check(floor_node.location_at(point) == "环廊", "turret outside corridor")
+			check(point.distance_to(start) > encounter.Turret.RANGE.back() and point.distance_to(stage.player.position) > encounter.Turret.RANGE.back(), "turret in starting area")
+			for j in n: check(point.distance_to(sites[j]) >= 150, "turrets too close")
+			var local: Vector2 = (point - FloorPlan.OFFSET) / FloorPlan.PLAN_SCALE
+			for box in plan.cover:
+				check(not Rect2(box[0],box[1],box[2],box[3]).grow(11).has_point(local), "turret overlapping cover")
+			for wall in plan.walls:
+				var edge := Geometry2D.get_closest_point_to_segment(local, Vector2(wall[0],wall[1]), Vector2(wall[2],wall[3]))
+				check(edge.distance_to(local) >= 12.9, "turret overlapping wall")
 		check(floor_node.location_at(stage.player.position)=="旧工具间","start")
 		check(stage.ducts.size()==8 and plan.ducts.size()==4,"pair count")
 		var seen := {}
 		stage.player.apply_fitted_posture(stage.player.Posture.SUPINE,stage.player.position)
 		for vent in stage.ducts:
 			var room: String = floor_node.location_at(vent.position+vent.normal*5)
-			check(room in plan.wall_layouts and room!="监控室" and not seen.has(room),"vent room "+room)
+			check(room in plan.wall_layouts and room not in ["监控室","档案室"],"vent room "+room)
+			multi_room = multi_room or seen.has(room)
+			check(room != floor_node.location_at(vent.other.position+vent.other.normal*5), "duct connects different rooms")
 			seen[room] = true
 			check(vent.other.other==vent and vent.landing(stage.player)!=Vector2.INF,"vent landing "+room)
 		check(seen.has("旧工具间"),"tool vent")
@@ -170,10 +213,12 @@ func run() -> void:
 		paused = false
 		unload_current_scene()
 		await process_frame
+	check(multi_room,"multiple ducts in one room")
 	check(partners.size()>2,"random tool destinations")
 	check(escaped.size()==4,"four interactive exit directions")
 	print("ESCAPED ",escaped.keys())
 	print("LIVE 10 maps ",digest.finish().hex_encode()," partners ",partners.keys()," failures ",failures)
+	await check_branch_spawns()
 	await check_corner_spring()
 	print("CORNER failures ",failures)
 	await create_timer(0.3).timeout

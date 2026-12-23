@@ -83,6 +83,8 @@ func _all_rows() -> void:
 		await _click(button)
 		var item := body.binding_at(slot)
 		check(button.button_pressed and item and item.kind == kind and item.dildo_gag == key[2], "equip " + str(key))
+		if kind == Kind.PRAYER_ARMBINDER:
+			check(not body.take_off(slot) and not body.open_zipper(slot) and body.wearing_prayer_sleeve(), "debug: protected shell remains locked in gameplay")
 		if kind in Binding.RINGS or kind == Kind.LATEX_SUIT:
 			check(menu.fit_empty.visible and (not menu.fit_rows.has(slot) or not menu.fit_rows[slot].row.visible),
 					"no fit slider for fixed or decorative piece " + slot)
@@ -102,7 +104,8 @@ func _all_rows() -> void:
 	check(body.egg_slots(Binding.INSERT).size()==1 and body.is_worn(Binding.INSERT),"debug independent egg")
 	await _click(menu.egg_buttons[Binding.EGG_SLOTS[0]])
 	check(body.take_off(Binding.INSERT) and body._worn.is_empty(),"debug insert cleanup")
-	check(seen.size() == 64, "four regions include all single-equipment rows and both tape forms")
+	check(seen.size() == 68 and seen.has([&"armbinder", Kind.PRAYER_ARMBINDER, false]) and seen.has([&"neck", Kind.BELL_COLLAR, false]), "four regions include all single-equipment rows and both tape forms")
+	check(seen.has([&"ankle", Kind.ANKLE_STOCKS, false]) and seen.has([Binding.SUIT_FRONT, Kind.LATEX_SUIT_II, false]), "ankle stocks and second suit have dedicated rows")
 	print("CONSOLE ROWS ", seen.size())
 
 func _reach_icons() -> void:
@@ -166,41 +169,38 @@ func _crotch_rope() -> void:
 	check(body._worn.is_empty() and body.active_gear.is_empty() and not panel.belt.texture, "crotch: remove both sites")
 
 func _chastity_belt() -> void:
-	const Site := &"vagina_outer"
-	var belt := _switch(menu, Site, Kind.CROTCH_BELT)
+	const Site := Binding.CHASTITY
+	var belt := _switch(menu, &"vagina_outer", Kind.CROTCH_BELT)
 	var sample := _switch(menu, Site, Kind.CHASTITY_BELT)
-	var rope := _switch(menu, Site, Kind.CROTCH_ROPE)
+	var rope := _switch(menu, &"vagina_outer", Kind.CROTCH_ROPE)
 	await _tab(sheet.part_region[Site])
 	await _click(belt)
-	var original := body.binding_at(Site)
+	var original := body.binding_at(&"anus")
 	await _click(sample)
 	var worn := body.binding_at(Site)
-	check(worn.kind == Kind.CHASTITY_BELT and worn.display_name == "贞操带" and not belt.button_pressed and
-			body.binding_at(&"anus") == worn and body.active_gear.keys() == [worn] and
-			body.restraint_count == 2 and body.worn_restraints == 1, "chastity: replaces both aliases once")
-	check(worn.level == original.level and worn.max_durability == original.max_durability and
-			worn.gear.escape_methods == original.gear.escape_methods and worn.lockable, "chastity: leather belt rules")
+	check(worn.kind == Kind.CHASTITY_BELT and worn.display_name == "贞操带" and belt.button_pressed and
+			body.binding_at(Binding.CHASTITY_BACK) == worn and body.active_gear.keys() == [original] and
+			body.restraint_count == 4 and body.worn_restraints == 2, "chastity: two shared layers")
+	check(worn.is_shackle and worn.has_lock and not worn.has_slip_track and not worn.allows(Method.CUT) and
+			not worn.allows(Method.STRUGGLE) and not body.take_off(Site), "chastity: lock required")
 	var layer := panel.chastity_belt
-	check(not panel.belt.texture and layer.texture == load("res://factory/art/portrait_chastity_belt.tres") and
-			layer.texture.atlas == load(sheet.ModelPaths[worn.kind]), "chastity: independent layer matches details")
-	menu.fit_rows[Site].slider.value = 65
-	check(body.add_lock(&"anus") and worn.has_lock and not body.take_off(Site), "chastity: shared lock")
+	check(panel.belt.texture and layer.texture == load("res://factory/art/portrait_chastity_belt.tres") and
+			layer.texture.atlas == preload("res://factory/art/portrait_chastity_belt.png") and load(sheet.ModelPaths[worn.kind]) is PackedScene, "chastity: independent layer matches details")
 	var saved := State.capture(current_scene)
-	check(State.Slots._can_restore(saved) and saved.actor.wear.keys() == [Site] and
-			saved.actor.wear[Site].kind == Kind.CHASTITY_BELT, "chastity: one saved row")
+	check(State.Slots._can_restore(saved) and saved.actor.wear.size() == 2 and
+			saved.actor.wear[Site].kind == Kind.CHASTITY_BELT, "chastity: one row per layer")
 	var row: Dictionary = saved.actor.wear[Site]
-	check(not State.Slots._valid_bindings({}, {Site:row, &"anus":row}) and
-			not State.Slots._valid_bindings({}, {&"neck":row}) and State.Slots._valid_bindings({}, {&"anus":row}, true),
+	check(not State.Slots._valid_bindings({}, {Site:row, Binding.CHASTITY_BACK:row}) and
+			not State.Slots._valid_bindings({}, {&"neck":row}) and State.Slots._valid_bindings({}, {Binding.CHASTITY_BACK:row}, true),
 			"chastity: reject duplicates and wrong site, allow detached result at either site")
 	State._restore_actor(current_scene.player, saved.actor)
 	var restored := body.binding_at(Site)
-	check(restored != worn and restored.kind == Kind.CHASTITY_BELT and restored.has_lock and
-			body.binding_at(&"anus") == restored and restored.durability == worn.durability and
-			body.active_gear.keys() == [restored], "chastity: restore shared state")
-	check(body.unlock(Site), "chastity: unlock at other site")
+	check(restored != worn and restored.has_lock and body.binding_at(Binding.CHASTITY_BACK) == restored and
+			body.binding_at(&"anus").kind == Kind.CROTCH_BELT, "chastity: restore shared state")
+	check(body.unlock(Binding.CHASTITY_BACK) and body.binding_at(Site) == restored and not restored.has_lock, "chastity: unlock leaves belt")
 	for grade in [1, 2, 0]:
 		await _click(menu.sample_grades[grade])
-		check(restored.level == grade + 2 and sample.text.ends_with("贞操带"), "chastity: preset keeps name")
+		check(restored.level == grade + 2 and restored.display_name == "贞操带" and sample.text.ends_with("贞操带"), "chastity: preset keeps name")
 	var plate := layer.texture
 	var mesh := layer.surface.mesh
 	check(plate.region.size == plate.atlas.get_size() and plate.margin.position == Vector2(118, 933),
@@ -218,18 +218,17 @@ func _chastity_belt() -> void:
 			layer.visible and layer.surface.visible and layer.texture == plate and body.binding_at(Site) == restored,
 			"chastity: opening the suit restores the same belt above the harness")
 	check(panel.leg_material.get_shader_parameter(&"fitted_waist"), "chastity: restore the fitted silhouette")
-	await _click(belt)
-	check(body.binding_at(Site).kind == Kind.CROTCH_BELT and not sample.button_pressed and panel.belt.texture and not layer.texture and
-			panel.arms.surface.material == panel.cloth_material, "chastity: switch back to leather")
-	check(not panel.leg_material.get_shader_parameter(&"fitted_waist"), "chastity: leather keeps the normal silhouette")
+	check(not current_scene.player.escape.can_untie(Site), "chastity: bound hands cannot remove")
 	for point in [&"mid_forearm", &"palm"]: body.take_off(point)
-	await _click(sample)
+	check(current_scene.player.escape.can_untie(Site) and body.take_off(Site) and panel.belt.texture and not layer.texture,
+			"chastity: removing leaves leather")
+	check(not panel.leg_material.get_shader_parameter(&"fitted_waist"), "chastity: leather keeps the normal silhouette")
 	await _click(rope)
-	check(body.binding_at(Site).kind == Kind.CROTCH_ROPE and not sample.button_pressed and not layer.texture, "chastity: rope replaces sample")
 	await _click(sample)
-	check(not rope.button_pressed and body.take_off(&"anus") and body._worn.is_empty() and
+	check(body.binding_at(&"anus").kind == Kind.CROTCH_ROPE and sample.button_pressed and layer.texture, "chastity: worn over rope")
+	check(body.unlock(Site) and body.take_off(Binding.CHASTITY_BACK) and body.take_off(&"anus") and body._worn.is_empty() and
 			body.active_gear.is_empty() and not panel.belt.texture and not layer.texture and panel.figure.texture == Portrait.UnboundArt,
-			"chastity: removing at second site leaves the unbound portrait untouched")
+			"chastity: removal at second site restores unbound portrait")
 
 func _tape() -> void:
 	const Left := Binding.TAPE_HANDS[0]
@@ -668,6 +667,7 @@ func run() -> void:
 	flip = console.portrait_flip
 	menu = hud.get_node("PauseMenu")
 	body = current_scene.player.body
+	body.primary_family = Binding.Family.LEATHER
 	for slot in body._worn.keys():
 		body.unlock(slot)
 		body.take_off(slot)

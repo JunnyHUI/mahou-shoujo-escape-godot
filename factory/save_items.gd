@@ -65,10 +65,14 @@ func capture(stage) -> Dictionary:
 		var item := pool[i]
 		data.records.append([item.uses_spent,item.quantity,item.height,list(item.stack_members),item.key_for,
 			item.tier,item.display_name,item is ShockCapsule,item.document_id,item.recording_id])
-		if item.is_needle:
+		if item.is_shard:
+			data.records.back().append({"shard":item.rarity})
+		elif item.is_needle:
 			data.records.back().append({"needle":true})
 		elif item.supply_id in Loot.Supplies.TOOLS:
 			data.records.back().append({"tool":item.supply_id})
+		elif item.relic:
+			data.records.back().append({"relic":item.relic})
 		elif item.is_garter:
 			data.records.back().append({"garter":true})
 		elif item is Loot.Remote:
@@ -77,6 +81,8 @@ func capture(stage) -> Dictionary:
 	return data
 
 func _extra(record: Array, vault_seed: int) -> Item:
+	if record.size() > 10 and record[10].has("relic"): return Loot.relic(record[10].relic)
+	if record.size() > 10 and record[10].has("shard"): return Loot.shard(record[10].shard)
 	if record.size() > 10 and record[10].get("needle",false): return Loot.Needle.duplicate()
 	if record.size() > 10 and record[10].has("tool"):
 		return Loot.supply(record[10].tool)
@@ -136,9 +142,7 @@ func merge_legacy_keys(data: Dictionary) -> void:
 		for item in fixture.loot:
 			if item.is_room_key() and keep.call(ids[item]):
 				box.loot.append(ids[item])
-		if box.loot.is_empty() != box.searched:
-			box.searched = box.loot.is_empty()
-			data.world.total += 1 if box.searched else -1
+		box.searched = box.loot.is_empty()
 
 func restore(stage, data: Dictionary) -> void:
 	var knives := knife_ids(data)
@@ -154,7 +158,7 @@ func restore(stage, data: Dictionary) -> void:
 		var row: Array = data.records[i]
 		if item is Loot.Remote and row.size() > 10:
 			item.ready_at = row[10].remote
-		item.uses_spent = row[0]
+		item.uses_spent = Loot.restored_wear(item,row[0])
 		if i+1 in knives:
 			# Preserve the remaining uses of old three-use blades up to the new limit.
 			var left: int = data.get("knife_limit", 3) - item.uses_spent
@@ -183,7 +187,9 @@ func restore(stage, data: Dictionary) -> void:
 		site.queue_redraw()
 	var inv = stage.player.inventory
 	inv._contents.assign(resolve(data.held))
-	inv.pockets.assign(resolve(data.pockets))
+	var saved_pockets := resolve(data.pockets)
+	saved_pockets.resize(inv.pockets.size())
+	inv.pockets.assign(saved_pockets)
 	inv.thighs.assign(resolve(data.get("thighs",[0,0])))
 	inv.garter = pool[data.get("garter",0)]
 	inv.selected = data.selected

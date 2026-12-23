@@ -101,7 +101,7 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	elif not subject is Node:return info
 	elif subject==bed:kind="cot"
 	elif subject is AccessDoor.Reader:kind="card-reader"
-	elif subject is AccessDoor:kind="access-panel"
+	elif subject is AccessDoor:kind="alarm-gate" if alarm_gates.has(subject) else "access-panel"
 	elif subject is HingedDoor:kind="hinged-panel"
 	elif subject in door_names:kind="sliding-panel"
 	elif subject is WallCrevice:kind="crevice"
@@ -110,7 +110,7 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	if pixel_info.size()==3:pixel_info.append("")
 	if subject is WallCrevice:
 		pixel_info[2] = preload("res://pixel_top/crevice.svg")
-	var extension := ".tscn" if kind in ["crevice","mop-cart","monitor-console","electronic-safe","electronic-safe-open"] else ".glb"
+	var extension := ".tscn" if kind in ["alarm-gate","crevice","mop-cart","monitor-console","electronic-safe","electronic-safe-open"] else ".glb"
 	pixel_info.append(SceneArt.model(kind+extension))
 	if info.back() is Dictionary:pixel_info.append(info.back())
 	return pixel_info

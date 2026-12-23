@@ -74,12 +74,10 @@ func inventory() -> void:
 					outcomes[Loot.roll_rarity(tier,roll/100.0,luck,alert)-1]+=1
 				var base := lucky if luck else counts
 				check(outcomes==[100*base[0]-6*alert,100*base[1]+4*alert,100*base[2]+2*alert],"media odds per initial alert")
-				var doubled := [0,0,0]
+				var hard_outcomes := [0,0,0]
 				for roll in 10000:
-					doubled[Loot.roll_rarity(tier,roll/100.0,luck,alert,true)-1]+=1
-				var rare: int = outcomes[2]*2
-				var uncommon := mini(10000-rare,outcomes[1]*2)
-				check(doubled==[10000-rare-uncommon,uncommon,rare],"hardcore doubles final rates with rare priority")
+					hard_outcomes[Loot.roll_rarity(tier,roll/100.0,luck,alert,true)-1]+=1
+				check(hard_outcomes==outcomes,"hardcore leaves zero danger rates unchanged")
 
 func check_stock(box) -> void:
 	check(Loot.ROOM_STOCK.has(box.room),"missing room profile "+box.room)

@@ -7,6 +7,24 @@ const White := preload("res://factory/art/beads_white.png")
 var toggle := Button.new()
 var zoom := Button.new()
 var picture := TextureRect.new()
+var backing := ShaderMaterial.new()
+const Motion := preload("res://factory/portrait_motion.gd")
+var free_back: Motion
+var hook_start := 0.0
+
+func _is_hook() -> bool:
+	return gear != null and gear.kind == Binding.Kind.ANAL_HOOK
+
+func _show_free_back() -> void:
+	if not free_back:
+		free_back = Motion.new()
+		picture.add_child(free_back)
+	# Hold frame zero of the standard back portrait, clipped to the detail window.
+	free_back.set_clip(preload("res://factory/art/qte/unbound_idle.res"),Options.fabric("res://factory/art/qte/unbound_atlas.png"))
+	free_back.show()
+	picture.texture = null
+	_fit_strand()
+
 var readout := Label.new()
 var strand := preload("res://factory/bead_strand.gd").new()
 var pulling := false
@@ -23,7 +41,6 @@ func _ready() -> void:
 	for child in [picture,readout,toggle,zoom]:
 		add_child(child)
 		child.mouse_filter = Control.MOUSE_FILTER_STOP
-	var backing := ShaderMaterial.new()
 	backing.shader = preload("res://factory/bead_backing.gdshader")
 	backing.set_shader_parameter("plate",preload("res://factory/art/bead_backing.png"))
 	picture.material = backing
@@ -49,17 +66,19 @@ func sync(body, portrait: Control) -> void:
 	if not next and gear and gear.durability <= 0 and opened and visible:
 		if not closing:
 			closing = true
-			linger = .42
-			strand.target = 10
+			linger = 1.0 if _is_hook() else .42
+			if _is_hook(): _show_free_back()
+			else: strand.target = 10
 			readout.text = "耐久 0%"
 			set_process(true)
 			queue_redraw()
 		return
 	closing = false
+	if free_back: free_back.hide()
 	if next != gear:
 		opened = true
 		enlarged = false
-		if next:
+		if next and next.kind == Binding.Kind.BEADS:
 			strand.set_grade(next.level)
 			strand.step_time = .18
 			strand.reset(10 - next.bead_count())
@@ -67,6 +86,15 @@ func sync(body, portrait: Control) -> void:
 	visible = gear != null and portrait.get_parent() == get_parent()
 	if not visible:
 		set_process(false)
+		return
+	strand.visible = not _is_hook()
+	picture.clip_contents = _is_hook()
+	picture.material = null if _is_hook() else backing
+	if _is_hook():
+		set_process(false)
+		picture.texture = Options.fabric("res://factory/art/anal_hook.png")
+		readout.text = "肛钩 · %d%%" % ceili(gear.durability)
+		arrange()
 		return
 	strand.target = 10 - gear.bead_count()
 	set_process(strand.progress != strand.target)
@@ -91,10 +119,13 @@ func _grab(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		if not event.pressed:
 			pointer = -2
+		elif _is_hook():
+			pointer = id
+			hook_start = event.position.y
 		elif strand.handle(strand.target).distance_to((event.position-strand.position)/strand.scale)<maxf(64.,20./strand.scale.x):
 			pointer = id
 	elif not (event is InputEventMouseMotion or event is InputEventScreenDrag): return
-	cursor = (event.position-strand.position)/strand.scale
+	cursor = event.position if _is_hook() else (event.position-strand.position)/strand.scale
 	picture.accept_event()
 
 func show_pull(action) -> void:
@@ -116,7 +147,11 @@ func show_pull(action) -> void:
 		toggle.disabled = active
 		zoom.disabled = active
 		arrange()
-	if active and action.bead_chain>0:
+	if active and _is_hook() and not get_tree().paused:
+		var tension := clampf((cursor.y-hook_start)/maxf(1.,picture.size.y*.2),0.,1.) if pointer!=-2 else -1.
+		action.drag_bead(get_process_delta_time(),tension)
+		strand.strain = action.bead_effort
+	elif active and action.bead_chain>0:
 		pointer = -2
 		strand.guiding = false
 		strand.step_time = action.bead_interval()
@@ -138,6 +173,8 @@ func show_pull(action) -> void:
 			readout.text = "失控中…"
 		elif action.bead_margin()<0:
 			readout.text = "还差 %d 点力量" % -action.bead_margin()
+		elif _is_hook():
+			readout.text = "按住图片向下拉"
 		elif action.bead_risk():
 			readout.text = "再拉一颗就会失控"
 		else:
@@ -145,13 +182,19 @@ func show_pull(action) -> void:
 	queue_redraw()
 
 func _fit_strand() -> void:
+	if free_back and free_back.visible:
+		# Mirror around the crop center without changing the shared portrait.
+		var zoom_scale := minf(picture.size.x/1071.,picture.size.y/1262.)
+		var basis := Transform2D(Vector2(-zoom_scale,0),Vector2(0,zoom_scale),Vector2.ZERO)
+		basis.origin = picture.size*.5 - basis * Vector2(804,1350)
+		free_back.transform = basis
 	var factor := minf(picture.size.x/799.,picture.size.y/740.)
 	strand.scale = Vector2.ONE * maxf(.001,factor)
 	strand.position = (picture.size - Vector2(799,740)*factor)*.5
 
 func _process(delta: float) -> void:
 	if get_tree().paused: return
-	var moving := strand.advance(delta)
+	var moving := false if _is_hook() else strand.advance(delta)
 	if moving and (not closing or strand.progress < 10): return
 	if closing:
 		linger -= delta
@@ -168,7 +211,7 @@ func arrange() -> void:
 	var h := w*.92 if opened else 0.0
 	size = Vector2(w,h+76 if opened else 38)
 	position = host.position + host.size - size - Vector2(0,4)
-	toggle.text = "收起" if opened else "拉珠特写"
+	toggle.text = "收起" if opened else ("肛钩特写" if _is_hook() else "拉珠特写")
 	zoom.text = "−" if enlarged else "+"
 	zoom.visible = opened
 	readout.visible = opened
@@ -188,10 +231,10 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#18192dfc"))
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#a793c9"),false,1.0)
 	if not gear or not opened: return
-	if pulling and not closing:
+	if _is_hook() or (pulling and not closing):
 		var rail := Rect2(8,size.y-34,size.x-16,6)
 		draw_rect(rail,Color("#47405c"))
-		rail.size.x *= strand.strain
+		rail.size.x *= strand.strain if pulling and not closing else gear.durability / 100.0
 		draw_rect(rail,Color("#ffda9c"))
 		return
 	var step := (size.x-14)/10.0

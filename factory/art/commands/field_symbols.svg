@@ -137,4 +137,9 @@
     <path d="M3 20c-1-8 6-10 11-5l4 4c5 5 12 2 11-5m-17 8-5 6m13-6 5 6"/>
     <path d="M16 14V3m-5 5 5-5 5 5"/>
   </g>
+  <g id="dazzle" transform="translate(128 160)">
+    <circle cx="16" cy="16" r="10" fill="#af642e" stroke="#ffd587" stroke-width="1.5"/>
+    <path d="M16 1l3 10 8-6-5 8 9 3-9 3 5 8-8-5-3 9-3-9-8 5 5-8-9-3 9-3-5-8 8 6z" fill="#ffdf83" stroke="#fff5c3"/>
+    <path d="M16 5l2 9 8 2-8 2-2 9-2-9-8-2 8-2z" fill="#fff"/>
+  </g>
 </svg>

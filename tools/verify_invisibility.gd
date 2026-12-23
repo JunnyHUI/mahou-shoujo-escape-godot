@@ -72,7 +72,7 @@ func crossing(pair: Array, center: Vector2) -> void:
 			for unit in pair: check(unit.mode==unit.Mode.RETURN,"search limited to sight memory")
 	check(is_equal_approx(p.stamina,stamina),"no attacks against invisible player")
 	for unit in pair:
-		check(unit.mode==unit.Mode.PATROL,"returned to separate circuits")
+		check(unit.mode==unit.Mode.PATROL,"returned to separate circuits on seed "+str(current_scene.run_seed))
 	check(pair[0].position.x>center.x+50 and pair[1].position.x<center.x-50,"patrols pass each other")
 	p.advance_condition(15.0)
 	for unit in pair:
@@ -224,7 +224,7 @@ func run() -> void:
 	check(Cloak.best_method(p.body) == Spell.Method.NONE and p.PERCEPTION.best_method(p.body) == Spell.Method.MOUTH, "mouth alone only works for flexible spells")
 	p.body.take_off(&"palm")
 	p.body.equip_binding(&"mouth", p.body.Binding.Kind.BALL_GAG, true)
-	check(p.cast_spell(Cloak) == Spell.Result.NO_METHOD and p.mana == 80, "hands alone insufficient")
+	check(p.cast_spell(Cloak) == Spell.Result.NO_METHOD and p.mana == 100 - Cloak.mana_cost, "hands alone insufficient")
 	check(hud.spell_readout(Cloak).mouth.blocked and not hud.spell_readout(Cloak).hands.blocked, "only mouth unavailable")
 	var badge = hud.spell_readout(Cloak)
 	check(badge.require_both and badge.mouth.required and badge.hands.required and badge.parts_box.has_area(), "cloak requires both icons")
@@ -299,6 +299,26 @@ func run() -> void:
 	await physics_frame
 	var junction: Vector2 = current_scene.get_node("Floor").active_plan.junction
 	var center: Vector2 = current_scene.MapFloor.world(junction.x-94,junction.y)
+	# Reserve a straight aisle for the three synthetic circuits, including hulls
+	# and passing space. A random cover prop can otherwise occupy the whole loop.
+	var area := RectangleShape2D.new()
+	area.size = Vector2(204,62)
+	var probe := PhysicsShapeQueryParameters2D.new()
+	probe.shape = area
+	probe.collision_mask = encounter.units[1].collision_mask
+	probe.exclude = encounter.grid_for(encounter.units[1]).query.exclude
+	var space = p.get_world_2d().direct_space_state
+	var found := false
+	for shift in range(0,320,16):
+		for side in [-1,1]:
+			var at := center + Vector2(shift*side,0)
+			probe.transform = Transform2D(0,at+Vector2(0,6))
+			if not space.intersect_shape(probe,1).is_empty(): continue
+			center = at
+			found = true
+			break
+		if found: break
+	check(found,"open aisle for three separate circuits on seed "+str(current_scene.run_seed))
 	await crossing([encounter.units[0],encounter.units[1]],center)
 	await crossing([encounter.units[1],encounter.units[2]],center)
 	await crossing([encounter.units[0],encounter.units[1],encounter.units[3]],center)

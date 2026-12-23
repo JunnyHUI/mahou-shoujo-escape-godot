@@ -10,7 +10,6 @@ script = ExtResource("1")
 display_name = "牢门钥匙"
 icon = ExtResource("2")
 inspect_model = ExtResource("3")
-inspection_note = "这把钥匙能打开牢门。"
 use_method = 5
 key_for = &"cell_door"
 reusable = true

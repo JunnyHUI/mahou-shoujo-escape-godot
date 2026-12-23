@@ -5,18 +5,7 @@ const Actor := preload("res://player/player.gd")
 const RIM_RADIUS := Actor.RIM_RADIUS
 const Field := preload("res://player/field_poses.gd")
 const Outfit := preload("res://factory/display_options.gd")
-static var _costume: Texture2D
-static var _pearl := false
-static var Atlas: Texture2D:
-	get:
-		if not _costume or _pearl != Outfit.pearl:
-			_pearl = Outfit.pearl
-			_costume = Outfit.fabric("res://pixel_top/field_actor.png")
-		return _costume
 const CELL := Vector2(40,52)
-const Kind := Actor.Body.Binding.Kind
-enum Layer { CLOTH = 4, BIT, BALL, HARNESS, MASK, COLLAR }
-const MouthLayers := {Kind.MOUTH_PLUG: Layer.BIT, Kind.CLOTH_WAD: Layer.CLOTH, Kind.X_GAG: Layer.CLOTH, Kind.OPENER: Layer.BALL, Kind.CLOTH_GAG: Layer.CLOTH, Kind.BIT_GAG: Layer.BIT, Kind.BALL_GAG: Layer.BALL, Kind.HARNESS_GAG: Layer.HARNESS}
 # Only the sprite and its guide scale up. Contact tests still use the footprint.
 const PIXEL_SIZE := RIM_RADIUS * 1.38 / 18.0
 const PIXEL_RIM := PIXEL_SIZE * 23.0
@@ -24,6 +13,10 @@ const WALK := [3,0,6,0]
 const DETAIL := 4.0
 const DOT_RADIUS := 2.68
 var pixel_mode := true
+const LAND_TIME := 0.21
+const HIT_TIME := 0.26
+var _landing := 0.0
+var _hurt := 0.0
 var _walk_distance := 0.0
 var _stride := 0.0
 var _frame_offset := 0
@@ -34,6 +27,10 @@ func _ready() -> void:
 	if not Engine.is_editor_hint():
 		var player := get_parent() as Actor
 		player.walked.connect(_on_walked)
+		player.hop_landed.connect(func(_running):
+			if pixel_mode: _landing = LAND_TIME)
+		player.impacted.connect(func():
+			if pixel_mode and _hurt <= 0.0: _hurt = HIT_TIME)
 		player.posture_changed.connect(queue_redraw.unbind(1))
 		player.inventory.changed.connect(queue_redraw)
 		use_pixels(Outfit.pixel_enabled())
@@ -42,6 +39,8 @@ func _ready() -> void:
 
 func use_pixels(enabled: bool) -> void:
 	pixel_mode = enabled
+	_landing = 0.0
+	_hurt = 0.0
 	_stride = 0.0
 	_frame_offset = 0
 	_walk_distance = 0.0
@@ -53,16 +52,20 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_LOCAL_TRANSFORM_CHANGED:
 		queue_redraw()
 
-func _on_walked(distance: float, _delta: float) -> void:
+func _on_walked(distance: float, delta: float) -> void:
 	if pixel_mode:
-		_walk_distance = distance
+		_walk_distance = Actor.stride_fraction(distance, delta)
 
 # Only walking drives footsteps. A landing, teleport or change of pose must not start a stride.
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var next := 0
+	if _hurt > 0.0 or _landing > 0.0 or _walk_distance > 0.0 or _stride > 0.0:
+		_hurt = maxf(0.0, _hurt - delta)
+		_landing = maxf(0.0, _landing - delta)
+		queue_redraw()
 	if _walk_distance > 0.0:
-		next = WALK[int(_stride / 4.0)]
-		_stride = fmod(_stride + _walk_distance, 16.0)
+		next = WALK[int(_stride * 2.0)]
+		_stride = fmod(_stride + _walk_distance, 2.0)
 		_walk_distance = 0.0
 	else:
 		_stride = 0.0
@@ -70,68 +73,83 @@ func _physics_process(_delta: float) -> void:
 		_frame_offset = next
 		queue_redraw()
 
-static func _pose_row(body: Actor.Body, pr4 := false) -> int:
+static func _pose_row(body: Actor.Body) -> int:
 	if not body: return 0
-	var arms := body.arm_grade > 0
+	var arms := body.arm_grade > 0 or body.upper_rope != null or body.is_worn(&"shoulder_left") or body.is_worn(&"shoulder_right")
 	var legs := body.leg_grade() > 0 or body.is_worn(&"ankle")
-	if pr4:
-		# PR4 groups shoulder straps with arms and leaves toe-only bindings out.
-		arms = arms or body.upper_rope != null or body.is_worn(&"shoulder_left") or body.is_worn(&"shoulder_right")
-	else:
-		legs = legs or body.feet_bound
 	return int(arms) + 2 * int(legs)
 
-static func _pose_frame(pose: int, view: int, stride: int, jumping := false) -> int:
-	match pose:
-		Actor.Posture.SUPINE: return 12
-		Actor.Posture.SITTING: return 9 + view
-		Actor.Posture.CROUCHING: return 13 + stride + view
-		_: return (22 if jumping else stride) + view
-
 static func base_sheet(style: int, pose: int) -> Texture2D:
-	if style == Outfit.MarkerStyle.REDRAWN: return Atlas
 	if style == Outfit.MarkerStyle.ORIGINAL and pose == Actor.Posture.STANDING: return Field.Standing
 	return Field.Original
 
-static func draw_actor(canvas: Node2D, pose: int, heading: float, center: Vector2, pixel_size: float, stride := 0, body: Actor.Body = null, jumping := false) -> void:
+static func draw_actor(canvas: Node2D, pose: int, heading: float, center: Vector2, pixel_size: float, stride := 0, body: Actor.Body = null, jumping := false, motion := Transform2D.IDENTITY) -> void:
 	var facing := Vector2.UP.rotated(heading)
 	var view := 0 if facing.y > 0.6 else (2 if facing.y < -0.6 else 1)
 	var style := Outfit.marker_style
 	var lying := pose == Actor.Posture.SUPINE
-	var pr4 := style == Outfit.MarkerStyle.PR4
+	var transformed: bool = body != null and body.miracle_rank > 0
+	var pr4 := style == Outfit.MarkerStyle.PR4 and not transformed
 	var rotate := lying and not pr4
 	var flip := -1.0 if not rotate and view == 1 and facing.x < 0 else 1.0
 	var angle := heading if rotate else 0.0
 	var target := Rect2(-CELL * 0.5, CELL)
-	var row := _pose_row(body, pr4) if pr4 or style == Outfit.MarkerStyle.REDRAWN else 0
+	var row := _pose_row(body) if pr4 else 0
 	if pr4 and stride and (lying or (row & 2 and not jumping)):
 		center += Vector2.UP.rotated(-canvas.global_rotation) * pixel_size
-	canvas.draw_set_transform(center, angle - canvas.global_rotation, Vector2(flip, 1.0) * pixel_size)
-	if pr4 and (row or pose != Actor.Posture.STANDING):
+	var anchor := Transform2D(-canvas.global_rotation, center)
+	canvas.draw_set_transform_matrix(anchor * motion * Transform2D(angle, Vector2(flip, 1.0) * pixel_size, 0.0, Vector2.ZERO))
+	if transformed:
+		_draw_miracle(canvas, 0 if lying else view, stride, pose)
+	elif pr4 and (row or pose != Actor.Posture.STANDING):
 		Field.draw(canvas, pose, view, stride, row)
-		return
-	if style != Outfit.MarkerStyle.REDRAWN:
-		if pose == Actor.Posture.CROUCHING:
-			Field.draw_crouch(canvas, view)
-		else:
-			var tile := _pose_frame(pose, view, stride)
-			canvas.draw_texture_rect_region(base_sheet(style, pose), target, Rect2(Vector2.RIGHT * tile * CELL.x, CELL))
-		return
-	var frame := _pose_frame(pose, view, stride, jumping)
-	var source := Rect2(Vector2(frame, row) * CELL, CELL)
-	var sprite := Atlas
-	canvas.draw_texture_rect_region(sprite, target, source)
-	if not body or (not lying and view == 2): return
-	if body.blindfold_level > 0:
-		source.position.y = Layer.MASK * CELL.y
-		canvas.draw_texture_rect_region(sprite, target, source)
-	var mouth := body.binding_at(&"mouth")
-	if mouth and MouthLayers.has(mouth.kind):
-		source.position.y = MouthLayers[mouth.kind] * CELL.y
-		canvas.draw_texture_rect_region(sprite, target, source)
-	if body.is_worn(&"neck"):
-		source.position.y = Layer.COLLAR * CELL.y
-		canvas.draw_texture_rect_region(sprite, target, source)
+	elif lying:
+		Field.draw_supine(canvas)
+	elif pose == Actor.Posture.CROUCHING:
+		Field.draw_crouch(canvas, view)
+	else:
+		var tile := (9 if pose == Actor.Posture.SITTING else stride) + view
+		canvas.draw_texture_rect_region(base_sheet(style, pose), target, Rect2(Vector2.RIGHT * tile * CELL.x, CELL))
+	var actor := body.get_parent() as Actor if body else null
+	if actor and actor.build.progress.wears_santa_hat:
+		Field.draw_hat(canvas, pose, view, stride, pr4, row)
+
+static func _draw_miracle(canvas: Node2D, view: int, stride: int, pose: int) -> void:
+	const Ink := Color("#462765")
+	const Violet := Color("#9160d6")
+	const Light := Color("#d8b5ff")
+	const Snow := Color("#fff6ff")
+	var seated := pose == Actor.Posture.SITTING or pose == Actor.Posture.CROUCHING
+	var y := 6 if seated else 2
+	var swing := 0 if seated or not stride else (1 if stride==3 else -1)
+	for side in [-1,1]:
+		var x: int = side*3-2+(2 if seated and view==1 else 0)
+		var heel: int = 16+side*swing
+		canvas.draw_rect(Rect2(x,y+5,5,heel-y-2),Ink)
+		canvas.draw_rect(Rect2(x+1,y+5,3,heel-y-5),Snow)
+		canvas.draw_rect(Rect2(x+1,heel,3,2),Violet)
+		canvas.draw_rect(Rect2(x,heel-2,4,1),Light)
+		canvas.draw_rect(Rect2(side*6-2,y,4,6),Ink)
+		canvas.draw_rect(Rect2(side*6-1,y,2,5),Snow)
+	canvas.draw_rect(Rect2(-5,y,11,6),Ink)
+	canvas.draw_rect(Rect2(-4,y,9,6),Snow)
+	for n in 6:
+		var w := 5+mini(n,4)
+		canvas.draw_rect(Rect2(-w,y+4+n,w*2+1,1),Ink)
+		canvas.draw_rect(Rect2(1-w,y+4+n,w*2-1,1),[Violet,Light,Light,Violet,Snow,Ink][n])
+	for x in [-6,-2,2,6]:
+		canvas.draw_rect(Rect2(x,y+6,2,2),Violet)
+		canvas.draw_rect(Rect2(x,y+9,2,1),Snow)
+	var tile := stride+view
+	var h := 32 if view==2 else 28
+	canvas.draw_texture_rect_region(Field.Standing,Rect2(-20,y-28,40,h),Rect2(tile*40,0,40,h))
+	var bow := 4 if view==1 else 0
+	canvas.draw_rect(Rect2(bow-3,y,7,3),Violet)
+	canvas.draw_rect(Rect2(bow-1,y+1,3,2),Color("#ff62b6"))
+	canvas.draw_rect(Rect2(bow,y+1,1,1),Snow)
+	var wing := 11 if view==2 else -11
+	canvas.draw_rect(Rect2(wing-1,y-13,3,1),Snow)
+	canvas.draw_rect(Rect2(wing-1,y-12,2,2),Snow)
 
 func _draw_pixel_rim(proportions: Vector2, half_arc: float, center: float) -> void:
 	# The tip stays at the real interaction point. Leave room for it in the front arc.
@@ -166,6 +184,57 @@ func _draw_classic(lift: Vector2, proportions: Vector2, half_arc: float, dot_sca
 func jump_guide_radius() -> float:
 	return (PIXEL_RIM if pixel_mode else RIM_RADIUS) + 1.7
 
+# Screen-space squash around the feet. The footprint, arrow and hit tests stay fixed.
+func _sprite_motion(player: Actor, jumping: bool) -> Transform2D:
+	var shift := Vector2.ZERO
+	var roll := 0.0
+	var stretch := 0.0
+	var standing := player.posture == Actor.Posture.STANDING
+	var pivot := 19.0 * PIXEL_SIZE if standing else 0.0
+	if player.bounce_left > 0.0:
+		var t := 1.0 - player.bounce_left / Actor.BOUNCE_SECONDS
+		var phase := t / 0.62 if t < 0.62 else (t - 0.62) / 0.38
+		var weight := 1.0 if t < 0.62 else 0.47
+		stretch = -0.22 * cos(TAU * phase) * weight * (1.0 - smoothstep(0.84, 1.0, t))
+		roll = sin(t * TAU * 1.7) * (1.0 - t) * 0.48
+		shift.x = sin(t * TAU) * (1.0 - t) * 2.0
+	elif jumping:
+		stretch = 0.15 * cos(PI * player.step.phase) + 0.05
+		roll = sin(TAU * player.step.phase) * 0.08
+	elif player.windup_elapsed > 0.0:
+		stretch = -0.18 * smoothstep(0.0, player.hop_windup_duration(), player.windup_elapsed)
+	elif _landing > 0.0 and standing:
+		var t := 1.0 - _landing / LAND_TIME
+		stretch = -0.24 * cos(t * TAU) * (1.0 - t) * (1.0 - t)
+	elif _walk_distance > 0.0 or _stride > 0.0:
+		var stride := sin(PI * _stride)
+		var rise := stride * stride
+		var weight := 1.0 if standing else 0.52
+		shift = Vector2(stride * 0.55, -rise * 1.45) * weight
+		roll = stride * 0.075 * weight
+		stretch = (rise - 0.5) * 0.105 * weight
+	var move := player.techniques
+	if move.swing_left > 0.0 and player.bounce_left <= 0.0:
+		var t := 1.0 - move.swing_left / move.swing_seconds()
+		var kick := move.swing == Actor.Techniques.Move.KICK
+		var reach := sin(PI * pow(t, 0.7))
+		var push := reach - 0.34 * sin(t * TAU + PI * 0.5) * (1.0 - t)
+		var axis := Vector2.UP.rotated(move.swing_angle)
+		if not kick and move.gun_rank == move.Firearm.SNIPER:
+			shift -= axis * reach * 4.6
+		else:
+			shift += axis * push * (-2.3 if move.swing_ranged or (not kick and move.gun_rank) else 2.1)
+		roll += (0.23 if kick else 0.12 * move.hand_side) * push
+		stretch += sin(t * TAU) * (0.14 if kick else 0.09)
+	if _hurt > 0.0 and player.bounce_left <= 0.0:
+		var t := 1.0 - _hurt / HIT_TIME
+		var recoil := sin(t * TAU * 1.75) * (1.0 - t)
+		shift += Vector2(recoil * 1.8, -absf(recoil) * 1.4)
+		roll -= recoil * 0.2
+		stretch -= recoil * 0.16
+	shift.y -= pivot * stretch
+	return Transform2D(roll, Vector2(1.0 - stretch * 0.72, 1.0 + stretch), 0.0, shift)
+
 func _draw() -> void:
 	var lift := Vector2.ZERO
 	var proportions := Vector2.ONE
@@ -190,7 +259,10 @@ func _draw() -> void:
 		if Actor.Inventory.is_hand(player.inventory.selected) or (player.inventory.hand_capacity == 0 and player.inventory.selected != Actor.Inventory.Slot.FEET):
 			var half_angle: float = Actor.HAND_HALF_ANGLE[player.body.arm_grade]
 			var sources := Actor.Contact.hand_sources(pose, player.body.upper_back_method)
-			if &"upper_arm" in sources:
+			if player.body.wearing_jacket():
+				half_angle = PI * 0.5
+				arc_center = -PI * 0.5
+			elif &"upper_arm" in sources:
 				half_angle = PI * 0.5
 				if pose == Actor.Posture.SUPINE: arc_center = -PI * 0.5
 			elif &"shoulder_left" in sources:
@@ -201,7 +273,7 @@ func _draw() -> void:
 		jumping = pose == Actor.Posture.STANDING and player.step.active
 		if jumping:
 			if pixel_mode:
-				lift = Vector2.UP.rotated(-global_rotation) * 1.65 * sin(PI * player.step.phase)
+				lift = Vector2.UP.rotated(-global_rotation) * 4.6 * sin(PI * player.step.phase)
 			else:
 				dot_scale += 0.18 * sin(PI * player.step.phase)
 		if player.windup_elapsed > 0.0:
@@ -221,7 +293,13 @@ func _draw() -> void:
 		var body: Actor.Body = null if Engine.is_editor_hint() else (get_parent() as Actor).body
 		if pose == Actor.Posture.SUPINE and Outfit.marker_style != Outfit.MarkerStyle.PR4:
 			lift += Vector2.DOWN * PIXEL_SIZE * 1.5
-		draw_actor(self, pose, global_rotation, lift, PIXEL_SIZE, _frame_offset, body, jumping)
+		var motion := Transform2D.IDENTITY
+		if not Engine.is_editor_hint():
+			motion = _sprite_motion(get_parent() as Actor, jumping)
+		if jumping or _landing > 0.0:
+			draw_set_transform(Vector2.DOWN.rotated(-global_rotation) * 19.0 * PIXEL_SIZE, -global_rotation, Vector2(1, 0.28))
+			draw_circle(Vector2.ZERO, 6.0 if jumping else 7.5, Color("#10162862"), true, -1, true)
+		draw_actor(self, pose, global_rotation, lift, PIXEL_SIZE, _frame_offset, body, jumping, motion)
 	else:
 		_draw_classic(lift, proportions, half_arc, dot_scale, arc_center)
 	# Shorten the pixel arrow from its base, keeping the tip on the interaction point.

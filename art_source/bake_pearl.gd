@@ -78,7 +78,7 @@ func run():
 	for item in [["portrait_rope_front",10],["portrait_rope_legs",11],["portrait_rope_crotch",12],["portrait_ankle_shackles",15],["portrait_spread_feet",16],
 		["title_character",17],["portrait_rope_back_japanese",18,428],["portrait_rope_back_straight",18,425],["portrait_rope_back_prayer",18,484],
 		["qte/arm_atlas",20],["qte/armbinder_atlas",21],["qte/armbinder_leather",31],["qte/fall_atlas",22],["qte/leg_atlas",23],["qte/raised_feet",24],["qte/recline_atlas",25],["qte/rope_climax_atlas",26],["qte/unbound_atlas",27],
-		["garter_back_arms",28],["garter_front_arms",28,1],["res://pixel_top/field_actor",30]]:
+		["garter_back_arms",28],["garter_front_arms",28,1]]:
 		var file:String=item[0]+(".webp" if item[1] in [20,21,22,23,25] else ".png")
 		if not want(file): continue
 		if item[1] in [11,15]: footwear_mask(item[1])

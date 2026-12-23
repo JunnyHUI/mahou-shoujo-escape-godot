@@ -1,6 +1,7 @@
 extends Control
 
 const Style := preload("res://factory/interface_finish.gd")
+const Keys := preload("res://factory/key_bindings.gd")
 const Round := preload("res://player/balance_struggle.gd")
 const BG := Color("#121d2a")
 const LINE := Color("#344555")
@@ -17,6 +18,19 @@ var flash := 0.0
 var flash_positions := PackedVector2Array()
 var round_state: Round
 var keys := PackedStringArray(["A", "D"])
+
+func set_controls(touch: bool, pad := false, mouse := false) -> void:
+	if touch:
+		keys = PackedStringArray(["向左","向右"])
+		accessibility_description = "按住亮起的一侧，或向那一侧拖动。两侧都亮时，用双指同时按住。"
+	elif pad:
+		keys = PackedStringArray(["LT","RT"])
+		accessibility_description = "LT / RT 分别控制左右两侧。"
+	else:
+		var bindings := [Keys.label(&"move_west"),Keys.label(&"move_east")]
+		keys = PackedStringArray(["左键","右键"] if mouse else bindings)
+		accessibility_description = "%s / %s 或鼠标左右键分别控制左右两侧。" % bindings
+	queue_redraw()
 
 func key_origin(side: int) -> Vector2:
 	return Instrument.key_origin(size.x, size.y - 55, side)

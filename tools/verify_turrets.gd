@@ -7,6 +7,12 @@ func _payloads() -> void:
 	var rules := Alert.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1865
+	for band in [[0,19,95,5,0],[20,39,80,20,0],[40,69,35,55,10],[70,89,10,45,45],[90,99,0,25,75],[100,100,0,10,90]]:
+		for edge in [band[0],band[1]]:
+			rules.value = edge
+			var counts := [0,0,0]
+			for roll in 100: counts[rules.turret_grade(roll)-2] += 1
+			check(counts==band.slice(2),"turret: grade distribution at %d" % edge)
 	for family in [Alert.Binding.Family.LEATHER, Alert.Binding.Family.ROPE]:
 		for level in [0,20,40,70,90,100]:
 			var body := Alert.Body.new()
@@ -14,12 +20,16 @@ func _payloads() -> void:
 			root.add_child(body)
 			rules.value = level
 			for i in 32:
-				var slot := rules.add_random(body, rng, false, false, true)
+				var grade := rules.turret_grade(rng.randi_range(0,99))
+				var slot := rules.add_random(body, rng, false, false, grade)
 				if not slot: break
+				var item := body.binding_at(slot)
+				if Alert.Binding.supports_advanced_belt(item.kind) or item.kind == Alert.Binding.Kind.UPPER_ROPE:
+					check(item.level==grade,"turret: grade %d applied to %s at %d" % [grade, slot, level])
 				check(slot not in [&"palm",&"fingers",&"sole",&"toes"] and body.is_worn(slot), "turret payload: legal slot")
 			check(body.is_worn(&"ankle") and body.is_worn(&"mouth"), "turret payload: ankles and head")
 			check(body.is_worn(&"eyes") == (level >= 40), "turret payload: alert threshold")
-			check(not rules.add_random(body, rng, false, false, true), "turret payload: no fallback to excluded slots")
+			check(not rules.add_random(body, rng, false, false, 4), "turret payload: no fallback to excluded slots")
 			body.free()
 
 func _frame(gun: Turret, at: Vector2) -> void:
@@ -148,11 +158,34 @@ func _shoot(stage, e) -> void:
 	bolt.direction = p.global_position.direction_to(start)
 	bolt.launch(p, stage.get_node("Sight"), start)
 	check(bolt._hit_patrol, "turret: player bolt hits recessed mount")
-	check(gun.health == 0 and gun.collision_layer == 0 and e.alert.value == 6, "turret: permanent shutdown")
+	check(gun.health == 5 and gun.collision_layer != 0, "turret: survives 18 cumulative damage")
+	gun.take_hit(5,false)
+	check(gun.health == 0 and gun.collision_layer == 0 and e.alert.value == 5, "turret: permanent shutdown")
 	for row in [[20,5,140],[40,6,160],[70,8,180],[90,9,180],[100,10,180]]:
 		if row[0] == 70: _screen_limit(stage, e)
 		e.change_alert(row[0]-e.alert.value)
 		check(gun.health == 0 and e.turrets[1].stock == row[1] and e.turrets[1].view_distance == row[2], "turret: scale live stations only")
+
+func _check_redraw(stage, gun: Turret) -> void:
+	stage.process_mode = Node.PROCESS_MODE_DISABLED
+	_frame(gun, Turret.Playfield.rect(root.get_visible_rect().size).get_center())
+	stage.player.global_position = gun.global_position + Vector2.from_angle(deg_to_rad(150)) * 32
+	stage.player.invisible_left = 1.0
+	gun._physics_process(0.01)
+	await process_frame
+	var draws := [0]
+	gun.draw.connect(func(): draws[0] += 1)
+	gun._physics_process(0.01)
+	await process_frame
+	check(gun.visible and draws[0] == 0, "turret: idle mount reuses drawing")
+	stage.player.invisible_left = 0.0
+	gun._physics_process(0.01)
+	await process_frame
+	check(gun.spotted_for > 0 and draws[0] == 1, "turret: tracking redraws immediately")
+	stage.player.invisible_left = 1.0
+	gun._physics_process(0.01)
+	await process_frame
+	check(gun.spotted_for == 0 and draws[0] == 2, "turret: lost target clears tracking arc")
 
 func run() -> void:
 	_payloads()
@@ -165,7 +198,49 @@ func run() -> void:
 	await physics_frame
 	var stage = current_scene
 	var e = stage.get_node("PatrolEncounter")
-	check(e.turrets.size() == 4 and e.enemies.size() == e.units.size()+4, "turret: two entrances and two corners")
+	var positions := PackedVector2Array()
+	for gun in e.turrets:
+		positions.append(gun.global_position)
+		check(gun.has_line_to(gun.position) and e._floor_plan.location_at(gun.position) == "环廊", "turret: clear random placement")
+	check(e.mount_indices.size() == 4 and positions.size() == 4, "turret: new layout")
+	var fresh := State.capture(stage)
+	var spare: Vector2 = e._mount_sites[4]
+	stage.player.global_position = spare
+	for level in [19,20,39,40,20,40,69,70,90,100]:
+		e.change_alert(level - e.alert.value)
+		var expected := mini(6, 4 + Alert.tier_for(level))
+		if level == 20 and positions.size() == 6: expected = 6
+		check(e.turrets.size() == expected, "turret: reinforcement threshold %d" % level)
+		while positions.size() < e.turrets.size():
+			var point: Vector2 = e.turrets[positions.size()].global_position
+			check(point.distance_to(spare) > Turret.RANGE.back(), "turret: no deployment on player")
+			positions.append(point)
+	var reinforced := State.capture(stage)
+	var invalid := reinforced.duplicate(true)
+	invalid.shift.mount_indices[5] = invalid.shift.mount_indices[0]
+	check(not State.Slots._can_restore(invalid), "turret: duplicate mount rejected")
+	invalid.shift.mount_indices[5] = Turret.SITE_COUNT
+	check(not State.Slots._can_restore(invalid), "turret: unknown mount rejected")
+	if not State.Slots.load_run(self, reinforced):
+		check(false,"turret: randomized save rejected")
+		quit(1)
+		return
+	await scene_changed
+	await physics_frame
+	e = current_scene.get_node("PatrolEncounter")
+	check(e.mount_indices.size() == 6 and PackedVector2Array(e.turrets.map(func(gun): return gun.global_position)) == positions, "turret: same mounts in same order on reload")
+	# Exercise the fixed door and long-aisle fixtures from a pre-randomization save.
+	fresh.shift.erase("mount_indices")
+	if not State.Slots.load_run(self, fresh):
+		check(false,"turret: fixed layout save rejected")
+		quit(1)
+		return
+	await scene_changed
+	await physics_frame
+	await physics_frame
+	stage = current_scene
+	e = stage.get_node("PatrolEncounter")
+	check(e.mount_indices.is_empty() and e.turrets.size() == 4 and e.enemies.size() == e.units.size()+4, "turret: legacy entrances and corners")
 	for gun in e.turrets:
 		check(gun not in e.units and e._floor_plan.location_at(gun.position) == "环廊" and gun.has_line_to(gun.position), "turret: clear corridor, separate from dispatch")
 		check(stage.describe_fixture(gun)[2] == Turret.Art, "turret: inspection art")
@@ -198,6 +273,15 @@ func run() -> void:
 	broken = snap.duplicate(true)
 	broken.shift.turrets[1].rounds[0].dir = Vector2.ZERO
 	check(not State.Slots._can_restore(broken), "turret: reject invalid direction")
+	var grades := []
+	for shot in snap.shift.turrets[1].rounds:
+		check(shot.grade in [3,4],"turret: high alert shot grade at launch")
+		grades.append(shot.grade)
+	broken = snap.duplicate(true)
+	broken.shift.turrets[1].rounds[0].grade = 5
+	check(not State.Slots._can_restore(broken), "turret: invalid grade")
+	broken.shift.turrets[1].rounds[0].erase("grade")
+	check(State.Slots._can_restore(broken), "turret: pre-grade round")
 	var old := burst.duplicate(true)
 	for row in old.shift.turrets:
 		row.travel = -1.0 if row.rounds.is_empty() else row.rounds[0].travel
@@ -213,6 +297,7 @@ func run() -> void:
 		await physics_frame
 		e = current_scene.get_node("PatrolEncounter")
 		mount = e.turrets[1]
+		check(mount.rounds.map(func(shot):return shot.grade)==grades,"turret: preserve shot grades across load")
 		var bolts := current_scene.get_children().filter(func(node):return node is State.Bolt)
 		check(bolts.size() == 1 and bolts[0].target == e.turrets[2], "turret: restored homing target")
 		check(e.turrets[0].health == 0 and mount.stock == 0 and mount.reload_left > 5.8 and mount.rounds.size() == 2, "turret: restore destruction, flight and reload")
@@ -237,6 +322,7 @@ func run() -> void:
 		await physics_frame
 		e = current_scene.get_node("PatrolEncounter")
 		check(e.turrets.size() == 4 and e.turrets[0].health == Turret.HEALTH and e.turrets[0].stock == 10, "turret: initialize legacy save at current alert")
+		await _check_redraw(current_scene, e.turrets[1])
 	else: check(false, "turret: legacy load failed")
 	# Let the mixer release the current voice after the last restored scene exits.
 	unload_current_scene()

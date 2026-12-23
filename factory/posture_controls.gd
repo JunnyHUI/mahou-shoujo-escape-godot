@@ -17,7 +17,7 @@ var buttons: Dictionary[Actor.Posture, Button] = {}
 var mode_button := Button.new()
 var preparation := CheckButton.new()
 var reverse_button := Button.new()
-var transition_bar := ProgressBar.new()
+var transition_bar := Face.ActionProgress.new()
 var active_line := Face.SelectionLine.new()
 var _movement_locked := false
 
@@ -51,7 +51,7 @@ func _ready() -> void:
 		button.gui_input.connect(_blocked_input.bind(option[0]))
 		row.add_child(button)
 		buttons[option[0]] = button
-	Face.mount_progress(buttons[Actor.Posture.SITTING], transition_bar)
+	transition_bar.mount(buttons[Actor.Posture.SITTING])
 	process_physics_priority = 1
 	mode_button.name = "StandingMode"
 	Face.new().mount(mode_button, &"gait", true)
@@ -99,12 +99,7 @@ func _refresh_actions() -> void:
 		_show_mode()
 	for pose in buttons:
 		buttons[pose].disabled = pose != player.posture and not player.can_request_posture(pose)
-	transition_bar.visible = player.posture_target >= 0
-	if transition_bar.visible:
-		var button := buttons[player.posture_target as Actor.Posture]
-		if transition_bar.get_parent() != button:
-			transition_bar.reparent(button, false)
-		transition_bar.value = player.posture_progress
+	transition_bar.track(buttons.get(player.posture_target),player.posture_progress)
 
 func _show_mode() -> void:
 	preparation.set_pressed_no_signal(player.jump_preparation)

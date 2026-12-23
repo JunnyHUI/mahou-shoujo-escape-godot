@@ -89,7 +89,7 @@ func interact(stage, box) -> void:
 	await process_frame
 	stage.camera.reset_smoothing()
 	await shot(box.kind)
-	check(stage.candidates().get("prop") == box, "detect " + box.kind)
+	check(stage.nearest_container_or_duct() == box, "detect " + box.kind)
 	check(stage.try_interact(door, &"interact") and p.inventory.handle_slot == hand, "grab " + box.kind)
 	for tick in 22:
 		p.perform_motion(door.axis())

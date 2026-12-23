@@ -14,6 +14,11 @@ var base_ratio := 0.0
 var _last_value := -1.0
 var _last_max := -1.0
 var warning := false
+var recovery_lock := 0.0:
+	set(value):
+		if recovery_lock == value: return
+		recovery_lock = value
+		queue_redraw()
 var threshold: float
 var glyph: int
 var _trail := -1.0
@@ -82,12 +87,19 @@ func _draw() -> void:
 	var focus := get_viewport().gui_get_focus_owner()
 	var selected := has_focus() or hovered == self or (hovered and is_ancestor_of(hovered)) or (focus and is_ancestor_of(focus))
 	symbol(self, glyph, Vector2(13, 19), 26, tint)
+	if recovery_lock > 0.0:
+		draw_arc(Vector2(13,19),15,-PI/2,TAU*recovery_lock-PI/2,48,Style.Gold,2,true)
 	if warning or selected:
 		var value := reading
-		if font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > rail.size.x:
+		var points := 16
+		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		if width > rail.size.x and value.contains(" / "):
 			value = reading.replace(" / ", "/")
-		var points := 16 if font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x <= rail.size.x else 14
-		var label_width := rail.size.x - font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x - 6
+			width = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		if width > rail.size.x:
+			points = 14
+			width = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		var label_width := rail.size.x - width - 6
 		draw_string(font, Vector2(GAUGE_LEFT, 13), value, HORIZONTAL_ALIGNMENT_RIGHT, rail.size.x, points, Style.Print)
 		var title := tr(caption)
 		if label_width >= font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x:
