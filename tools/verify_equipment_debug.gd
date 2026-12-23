@@ -69,6 +69,11 @@ func _all_rows() -> void:
 		var key := [slot, kind, button.get_meta(&"dildo_gag")]
 		check(not seen.has(key) and slot != &"nipples_outer", "unique row " + str(key))
 		seen[key] = true
+		if kind == Kind.PRAYER_BAG:
+			check(button.disabled, "bag disabled in leather run")
+			body.primary_family = Binding.Family.ROPE
+			body.equip_upper_rope(Upper.Front.BOX,Upper.Back.PRAYER)
+			await process_frame
 		if slot == Binding.MUZZLE:
 			check(button.disabled,"muzzle requires a harness")
 			await _click(_switch(menu,&"mouth",Kind.HARNESS_GAG))
@@ -89,6 +94,11 @@ func _all_rows() -> void:
 			check(menu.fit_empty.visible and (not menu.fit_rows.has(slot) or not menu.fit_rows[slot].row.visible),
 					"no fit slider for fixed or decorative piece " + slot)
 		await _click(button)
+		if kind == Kind.PRAYER_BAG:
+			check(body.upper_rope and body.upper_rope.back == Upper.Back.PRAYER, "bag leaves inner ropes")
+			body.primary_family = Binding.Family.LEATHER
+			body.remove_upper_rope()
+			await process_frame
 		if Binding.is_chest_rope_at(slot, kind):
 			check(not body.is_worn(slot) and not panel.upper_rope.chest, "chest: console removes only chest rope")
 			await _tab(page.get_index())
@@ -104,7 +114,7 @@ func _all_rows() -> void:
 	check(body.egg_slots(Binding.INSERT).size()==1 and body.is_worn(Binding.INSERT),"debug independent egg")
 	await _click(menu.egg_buttons[Binding.EGG_SLOTS[0]])
 	check(body.take_off(Binding.INSERT) and body._worn.is_empty(),"debug insert cleanup")
-	check(seen.size() == 68 and seen.has([&"armbinder", Kind.PRAYER_ARMBINDER, false]) and seen.has([&"neck", Kind.BELL_COLLAR, false]), "four regions include all single-equipment rows and both tape forms")
+	check(seen.size() == 69 and seen.has([&"armbinder", Kind.PRAYER_BAG, false]) and seen.has([&"armbinder", Kind.PRAYER_ARMBINDER, false]) and seen.has([&"neck", Kind.BELL_COLLAR, false]), "four regions include all single-equipment rows and both tape forms")
 	check(seen.has([&"ankle", Kind.ANKLE_STOCKS, false]) and seen.has([Binding.SUIT_FRONT, Kind.LATEX_SUIT_II, false]), "ankle stocks and second suit have dedicated rows")
 	print("CONSOLE ROWS ", seen.size())
 

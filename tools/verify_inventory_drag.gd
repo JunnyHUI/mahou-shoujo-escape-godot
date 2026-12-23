@@ -87,6 +87,46 @@ func check_pocket_touch(stage, bar) -> void:
 	actor.mana = actor.POCKET_COST
 	check(not bar._short_mana, "exact pocket cost clears low mana indicator")
 
+func check_discard_choice(stage, bar, held: Vector2, ground: Vector2) -> void:
+	var p = stage.player
+	var bag: Inventory = p.inventory
+	var height: int = p.held_height(Left)
+	var a = stage.Loot.key_for("A",&"room_A")
+	var b = stage.Loot.key_for("B",&"room_B")
+	var c = stage.Loot.key_for("C",&"room_C")
+	bag.select(Left)
+	for key in [a,b,c]:
+		check(bag.receive(key,Left,height,height), "stack key for discard")
+	await refresh()
+	var menu: PopupMenu = bar.discard_menu
+	await swipe(held,ground)
+	check(menu.visible and menu.get_item_metadata(2)==b and a.quantity==3, "drag asks which key")
+	menu.hide()
+	check(a.quantity==3, "cancel keeps stack")
+	bar.discard.pressed.emit()
+	check(menu.visible and menu.size.y>100 and menu.position.y>=0, "discard menu fits")
+	menu.index_pressed.emit(2)
+	check(bag.item_at(Left)==a and a.quantity==2 and not a.has_key(b.key_for) and stage.pickups.any(func(x):return x.item==b), "discard middle key")
+	await refresh()
+	p.discard_selected()
+	await refresh()
+	var accept := InputEventKey.new()
+	accept.keycode = KEY_ENTER
+	accept.pressed = true
+	root.push_input(accept)
+	await refresh()
+	check(bag.item_at(Left)==c and c.height==height and c.quantity==1 and a.quantity==1 and stage.pickups.any(func(x):return x.item==a), "discard leading key")
+	p.discard_selected()
+	check(not bag.item_at(Left) and not menu.visible, "single key drops directly")
+	var card := bag.item_at(Inventory.Slot.MOUTH)
+	var pin = stage.Loot.Vaults.card("监控室",23)
+	check(bag.receive(pin,Left,height,height) and card.quantity==2 and not bag.item_at(Left), "stack with debug exit card")
+	bag.select(Inventory.Slot.MOUTH)
+	p.discard_selected()
+	menu.index_pressed.emit(menu.item_count-1)
+	check(not bag.item_at(Inventory.Slot.MOUTH) and card.quantity==2 and stage.pickups.any(func(x):return x.item==card), "whole stack discard")
+	await refresh()
+
 func run() -> void:
 	root.size = Vector2i(1280, 576)
 	await process_frame
@@ -151,6 +191,7 @@ func run() -> void:
 	await refresh()
 	await swipe(held, ground)
 	check(not bag.item_at(Left), "ordinary ground drop remains available")
+	await check_discard_choice(stage, bar, held, ground)
 	await check_pocket_touch(stage, bar)
 	check(actor.move_pocket(pocket,Left), "retrieve recording before testing the one-slot backpack")
 	for rank in [0,10]:

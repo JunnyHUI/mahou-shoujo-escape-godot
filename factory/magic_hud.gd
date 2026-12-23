@@ -42,6 +42,7 @@ var preview := HBoxContainer.new()
 var line_facts := HBoxContainer.new()
 var line_height := preload("res://factory/height_badge.gd").new()
 var power := Label.new()
+var unfasten := Button.new()
 var cut := Button.new()
 var title := Label.new()
 var detail := Label.new()
@@ -145,6 +146,12 @@ func _ready() -> void:
 	line_facts.add_theme_constant_override("separation",10)
 	line_facts.add_child(line_height)
 	line_facts.add_child(power)
+	line_facts.add_child(unfasten)
+	unfasten.text = "解开"
+	unfasten.custom_minimum_size = Vector2(68,40)
+	unfasten.focus_mode = Control.FOCUS_NONE
+	CommandFace.skin(unfasten)
+	unfasten.pressed.connect(func(): survey.factory.lines.unfasten())
 	line_facts.add_child(cut)
 	line_facts.hide()
 	cut.text = "切断"
@@ -482,6 +489,7 @@ func _sync_line() -> void:
 	var device = survey.selected_line
 	var network = survey.factory.lines
 	cut.visible = network.can_cut()
+	unfasten.visible = network.release_point().is_finite()
 	power.visible = device.kind != 0
 	if not power.visible: return
 	var live: bool = network.active(device)

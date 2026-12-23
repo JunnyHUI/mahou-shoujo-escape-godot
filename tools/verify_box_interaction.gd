@@ -96,6 +96,9 @@ func check_overlap_grip(door,spring)->void:
 
 func check_overlap_search(spring)->void:
 	var contact:Vector2=box.display_contact(box.interaction_point())
+	# The open drawer moves the search point beyond a small spring's radius.
+	spring.global_position=contact+Vector2(-8,3)
+	stage.perception.fixture_moved(spring,spring.survey_bounds())
 	check(spring.contains_pointer(contact) and stage.interaction_target(contact,true)==box,"search contact inside spring")
 	press(KEY_E)
 	check(stage.hold_target==box and stage._hold_item==box.loot.front() and not stage.channel,"E searches box through spring")

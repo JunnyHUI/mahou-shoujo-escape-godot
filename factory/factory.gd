@@ -198,7 +198,7 @@ func _fit_camera() -> void:
 func _launch_bolt(direction: Vector2, subject: Node2D, charge: float, damage: int) -> void:
 	var bolt := MagicBolt.new()
 	bolt.direction = direction
-	if player.body.blindfold_level == 0:
+	if player.body.blindfold_level == 0 and player.bolt_aim.is_zero_approx():
 		# Resolve the current selection on release, including casts from the HUD.
 		bolt.target = perception.enemy_at(perception.selected)
 		if not bolt.target and subject is Patrol and subject.health > 0 and not subject.is_queued_for_deletion():
@@ -208,6 +208,8 @@ func _launch_bolt(direction: Vector2, subject: Node2D, charge: float, damage: in
 	add_child(bolt)
 	var tip := Actor.Footprint.arrow_base(Actor.BODY_PROPORTIONS[player.posture]) + Actor.Footprint.ARROW_SHAPE[0]
 	var muzzle := player.marker.to_global(tip)
+	if not player.bolt_aim.is_zero_approx():
+		muzzle = player.marker.global_position + direction*tip.length()
 	if player.capture_arm:
 		bolt.target = null
 		var start := player.marker.global_position
@@ -942,8 +944,10 @@ func _handle_name(fixture: Openable) -> String:
 	return "柜门把手" if fixture == locker else "门把手"
 
 func _container_changed(fixture: Openable) -> void:
-	if fixture.opened:
-		player.noise_made.emit(Actor.NoiseCue.CONTAINER, fixture.handle_toward(player.global_position))
+	if not fixture.opened: return
+	var slow := fixture.is_gripped() and player.slow_pull()
+	var cue := Actor.NoiseCue.CONTAINER_SMALL if slow else Actor.NoiseCue.CONTAINER
+	player.noise_made.emit(cue, fixture.handle_toward(player.global_position))
 
 func _report_open(fixture: Openable) -> void:
 	if player.being_escorted or (not fixture.opened and not fixture.is_gripped()):

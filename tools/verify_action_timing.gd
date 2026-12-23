@@ -199,7 +199,16 @@ func check_bolts(p: Actor, magic) -> void:
 	p.cancel_cast()
 	magic._process(Tick)
 	check(meter.last_clock.y == meter.Phase.READY and meter.cast_fill == 0, "cancel clears chant")
+	p.marker.global_rotation=0
 	p.press_bolt(&"test")
+	Input.action_press("move_east")
+	p._advance_cast(0.0)
+	Input.action_release("move_east")
+	check(p.bolt_aim.is_equal_approx(Vector2.RIGHT),"steer bolt through right edge")
+	p.set_touch_axis(Vector2(-1,1).normalized(),false)
+	p._advance_cast(0.0)
+	p.set_touch_axis(Vector2.ZERO,false)
+	check(p.bolt_aim.is_equal_approx(Vector2.LEFT),"touch rear diagonal clamped to left edge")
 	var chant := p.cast_windup_seconds(p.BOLT)
 	p.advance_condition(chant * .5,true)
 	magic._process(Tick)
@@ -213,6 +222,21 @@ func check_bolts(p: Actor, magic) -> void:
 	p.cancel_cast()
 	magic._process(Tick)
 	check(meter.cast_fill == 0 and meter.last_clock.y == meter.Phase.READY, "cancel clears full ring")
+	check(p.bolt_aim.is_zero_approx(),"cancel clears manual direction")
+	var fired := []
+	p.bolt_fired.connect(func(dir,_target,_charge,_damage): fired.append(dir))
+	p.magic_proficiency=10
+	p.mana=80
+	p.marker.global_rotation=0
+	p.press_bolt(&"aim_test")
+	Input.action_press("move_east")
+	p._advance_cast(Tick)
+	Input.action_release("move_east")
+	p.release_bolt(&"aim_test")
+	check(fired.size()==1 and fired[0].is_equal_approx(Vector2.RIGHT),"release fires along retained aim")
+	p._advance_cooldowns(1.0)
+	p.press_bolt(&"")
+	check(fired.size()==2 and fired[1].is_equal_approx(Vector2.UP),"next shot uses facing again")
 
 func run() -> void:
 	root.size = Vector2i(1280,800)

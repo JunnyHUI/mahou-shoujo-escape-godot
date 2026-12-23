@@ -16,9 +16,18 @@ const PER_LEVEL := 1000
 # Count only permanent purchases. Exchanged points can be refunded.
 const MAX_LEVEL := 1 + MAXIMUM - INITIAL
 const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
-# A game version owns its progression, talents and run slots. Rebuilds share the same version.
-static var profile_prefix := "user://v%s_" % ProjectSettings.get_setting("application/config/version")
+# 0.03 shipped with g2_. Some local revision builds used v0.03_ instead.
+static func select_prefix(files: PackedStringArray) -> String:
+	var revision := false
+	for file in files:
+		if not (file.ends_with(".cfg") or file.ends_with(".sav") or file.ends_with(".sav.bak")): continue
+		if file.begins_with("g2_"): return "user://g2_"
+		if file.begins_with("v0.03_"): revision = true
+	return "user://v0.03_" if revision else "user://g2_"
+
+static var profile_prefix := select_prefix(DirAccess.get_files_at("user://"))
 static var storage_path := profile_prefix + "escape_progress.cfg"
+var preset := false
 var credit := 0
 var run_id := ""
 var _awards := {}
@@ -67,8 +76,10 @@ var budget: int:
 
 class Cargo:
 	var bonus: Bonus
+	var custody_count := 0
 	var recordings := {}
 	var supplies := {}
+	var supply_samples := {}
 	var relics := []
 	var tiers := [0, 0, 0]
 	var count := 0
@@ -82,15 +93,16 @@ class Cargo:
 		for i in Inventory.THIGH_START + inventory.thighs.size():
 			var item := inventory.drag_item(i)
 			if not item: continue
-			if item.key_for == exit_code:
+			if item.has_key(exit_code):
 				if i < hands: held_card = true
 				elif Inventory.is_thigh(i): thigh_card = true
 				else: stored_card = true
 			if item.relic != Inventory.Item.Relic.NONE or (item is Remote and item.rarity == Inventory.Item.Rarity.RARE):
 				relics.append(item)
 			elif item.supply_id and item.remaining_uses > 0:
-				var key := Pool.stock_key(item.supply_id,item.uses_spent)
-				supplies[key] = supplies.get(key,0) + 1
+				var key := Pool.stock_key(item.supply_id,item.uses_spent,item.last_pick_use)
+				supply_samples[key] = item
+				supplies[key] = supplies.get(key,0) + item.quantity
 			if item.recording_id:
 				for tape in item.stack_items():
 					if Skills.NAMES.has(tape.recording_id):
@@ -116,20 +128,29 @@ static func xp_label(amount: int) -> String:
 static func format_credit(amount: int) -> String:
 	return String.num(amount / 100.0, 2).trim_suffix(".0")
 
-func _init() -> void:
+func _init(is_preset := false) -> void:
+	preset = is_preset
+	if preset:
+		_starter()
+		return
 	var amount := _read()
 	readable = amount >= 0
 	if readable: credit = amount
+
+func _starter() -> void:
+	for id in Skills.COMMON: tapes[id] = Skills.thresholds(id)[1]
+	for id in Skills.UNCOMMON: tapes[id] = Skills.thresholds(id)[0]
+	archive.vouchers = 3
+	archive.coins = 80
+	credit = 17 * PER_LEVEL
 
 func _read() -> int:
 	var config := ConfigFile.new()
 	var error := config.load(storage_path)
 	if error == ERR_FILE_NOT_FOUND:
-		for id in Skills.COMMON: tapes[id] = Skills.thresholds(id)[1]
-		for id in Skills.UNCOMMON: tapes[id] = Skills.thresholds(id)[0]
-		archive.vouchers = 3
-		archive.coins = 80
-		return (18 - 1) * PER_LEVEL
+		# Revision players could save a build or run before their first settlement.
+		if storage_path == "user://v0.03_escape_progress.cfg": _starter()
+		return credit
 	if error != OK: return -1
 	var awards = config.get_value("escape", "awards", {})
 	if not awards is Dictionary: return -1
@@ -169,13 +190,20 @@ func conversion(cargo: Cargo, alert: int) -> Array:
 		need = maxi(0,need-used*unit)
 	return spare
 
+static func custody_percent(count: int) -> int:
+	return 100 + mini(count,5) * 10
+
 func coin_reward(cargo: Cargo, alert: int) -> Dictionary:
 	var spare := conversion(cargo,alert)
 	var bonus := floori(clampi(alert,0,100)/10.0) if new_cargo() else 0
 	var total := bonus + (cargo.relics.size() * Pool.RATES[2] if new_cargo() else 0)
 	for i in 3: total += spare[i] * Pool.RATES[i]
 	var extra := cargo.bonus.coins if cargo.bonus and new_cargo() else 0
-	return {"spare":spare,"alert":bonus,"total":total+extra,"bound":extra}
+	total += extra
+	# Apply once to the shipment. Rounding each source separately loses coins.
+	var rate := custody_percent(cargo.custody_count)
+	var payout := floori(total * rate / 100.0)
+	return {"spare":spare,"alert":bonus,"total":payout,"bound":extra,"custody_bonus":payout-total}
 
 # One physical shipment per run across all its save slots.
 func new_cargo() -> bool:
@@ -286,6 +314,16 @@ func withdraw(keys: Array, magic: int) -> bool:
 # Commit pity, rewards, and costs in a single replacement. An older window
 # or a failed write must not rewind another successful transaction.
 func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _awards, history := _tape_awards, records := _settlements) -> bool:
+	if not preset and not _persist(next,totals,target,awards,history,records): return false
+	archive = next
+	_settlements = records
+	_awards = awards
+	tapes = totals
+	_tape_awards = history
+	credit = target
+	return true
+
+func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Dictionary, history: Dictionary, records: Dictionary) -> bool:
 	var disk = get_script().new()
 	if not readable or not disk.readable or disk.credit != credit or disk.archive.revision != archive.revision: return false
 	next.revision += 1
@@ -305,10 +343,4 @@ func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _
 	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(storage_path)) != OK:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
 		return false
-	archive = next
-	_settlements = records
-	_awards = awards
-	tapes = totals
-	_tape_awards = history
-	credit = target
 	return true

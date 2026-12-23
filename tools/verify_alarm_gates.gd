@@ -77,7 +77,8 @@ func test_rules() -> void:
 	p.inventory.thighs[0] = knife
 	check(r.status(Rule.NO_BLADE,p,e,&"",true) == Status.FAIL, "thigh slot checked")
 	p.inventory.thighs[0] = null
-	p.inventory.thighs[1] = stage.Loot.access_card("监控室",gate.door.access_code)
+	p.inventory.thighs[1] = stage.Loot.Vaults.card("监控室",23)
+	p.inventory._merge_stack(p.inventory.thighs[1],stage.Loot.access_card("监控室",gate.door.access_code))
 	check(r.status(Rule.CARD,p,e,gate.door.access_code,true) == Status.PASS and r.status(Rule.CARD,p,e,&"other",true) == Status.FAIL, "room card identity")
 	p.inventory.thighs[1] = null
 

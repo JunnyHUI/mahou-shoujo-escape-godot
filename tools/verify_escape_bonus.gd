@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Progress := preload("res://player/escape_progress.gd")
+const Loot := preload("res://factory_loot.gd")
 const Bonus := Progress.Bonus
 const Kind := Bonus.Binding.Kind
 var errors := 0
@@ -20,8 +21,24 @@ func shot(label:String):
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0].path_join(label+".png"))
 
+func check_custody_payout():
+	var profile := Progress.new()
+	profile.credit = Progress.LIMIT
+	var cargo := Progress.Cargo.new(Progress.Inventory.new(),&"exit")
+	cargo.tiers = [1,1,0]
+	cargo.relics.append(Loot.relic(Loot.Item.Relic.ORB))
+	# 4 from documents, 10 from the item and 9 from alert. Round only once.
+	for pair in [[0,23],[1,25],[2,27],[3,29],[4,32],[5,34],[9,34]]:
+		cargo.custody_count = pair[0]
+		var award := profile.coin_reward(cargo,90)
+		check(award.total == pair[1] and award.custody_bonus == pair[1]-23,"custody: payout "+str(pair))
+	cargo.tiers = [0,0,0]
+	cargo.relics.clear()
+	check(profile.coin_reward(cargo,0).total == 0,"custody: no flat award")
+
 func run():
 	Progress.storage_path="user://bonus_test_%d.cfg" % OS.get_process_id()
+	check_custody_payout()
 	for pair in [[0,0],[9.99,9],[10,10],[12,11],[30,20],[42,23],[90,35]]:
 		check(Bonus.payout(pair[0])==pair[1],"payout "+str(pair))
 	for pair in [[19,1],[20,1.15],[40,1.3],[70,1.5],[90,1.75],[100,2]]:
@@ -31,6 +48,7 @@ func run():
 	current_scene=stage
 	await physics_frame
 	var p=stage.player
+	var balance: int = p.build.progress.archive.coins
 	var body=p.body
 	body.primary_family=Bonus.Binding.Family.LEATHER
 	for slot in body._worn.keys(): body._remove_binding(slot)
@@ -53,16 +71,20 @@ func run():
 	var reward=Bonus.new(p,90,true)
 	check(reward.gross==reward.subtotal*1.75*1.5,"hardcore before diminishing returns")
 	var menu=stage.get_node("Overlay/Location/PauseMenu")
+	stage.custody_count = 6
 	menu.open_menu()
 	check(menu.estimate.text.contains("+%d " % reward.coins),"estimate")
+	check(menu.estimate.text.contains("×1.5"),"custody: pause shows capped multiplier")
 	await shot("pause")
 	menu._resume()
 	stage._finish_escape()
 	var report=stage.report
 	report._finish_gain()
 	check(report.paid_bonus==reward.coins and report.saved,"same reward")
-	check(Progress.new().archive.coins==reward.coins+9,"exact payment")
+	var total := floori((reward.coins+9)*1.5)
+	check(Progress.new().archive.coins==balance+total and report.coins==total,"custody: all escape coins multiplied once")
 	var history := Progress.new().settlement(p.build.progress.run_id)
+	check(history.custody_count==6 and history.custody_bonus==total-reward.coins-9,"custody: history separates extra coins")
 	check(history.get("hard")==true and history.get("alert")==90 and history.get("bound")==reward.coins and history.get("bonus",[]).size()==reward.rows.size()+2,"escape history bonus breakdown")
 	await shot("report")
 	report.bound_button.pressed.emit()

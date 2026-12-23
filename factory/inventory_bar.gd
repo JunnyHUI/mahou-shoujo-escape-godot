@@ -29,6 +29,8 @@ var _wear := ""
 var action_keys: Dictionary[Button, Label] = {}
 var item_row := HBoxContainer.new()
 var discard := Button.new()
+var discard_menu := PopupMenu.new()
+var _discard_slot := -1
 var equip := Button.new()
 var storage := HBoxContainer.new()
 var storage_grid := VBoxContainer.new()
@@ -162,6 +164,11 @@ func _ready() -> void:
 	cancel_transfer.hide()
 	cancel_transfer.pressed.connect(player.cancel_transfer)
 	item_row.add_child(cancel_transfer)
+	add_child(discard_menu)
+	discard_menu.add_theme_font_size_override("font_size", 18)
+	discard_menu.add_theme_constant_override("v_separation", 12)
+	discard_menu.index_pressed.connect(_discard_choice)
+	player.discard_choice_requested.connect(_offer_discard)
 	discard.pressed.connect(player.discard_selected)
 	item_row.add_child(discard)
 	add_child(item_row)
@@ -570,6 +577,7 @@ func _fly(t: float, icon: TextureRect, base: Vector2, distance: Vector2, arc: fl
 	if t >= 1: icon.z_index = 0
 
 func _refresh() -> void:
+	if discard_menu.visible: discard_menu.hide()
 	if _flight and _flight.is_valid():
 		_flight.kill()
 		_flight = null
@@ -718,6 +726,32 @@ func _sync_transfer(refresh_targets := false) -> void:
 	var popup := transfer.get_popup()
 	if popup.visible and slots != _offered_slots:
 		popup.hide()
+
+func _offer_discard(slot: int, stack: Actor.Item) -> void:
+	_discard_slot = slot
+	discard_menu.clear()
+	discard_menu.add_separator("丢弃")
+	var mixed := stack.mixed_stack()
+	for member in stack.stack_items():
+		var label: String = member.display_name if mixed else member.display_name + " ×1"
+		discard_menu.add_icon_item(member.icon, label)
+		var index := discard_menu.item_count - 1
+		discard_menu.set_item_icon_max_width(index, 32)
+		discard_menu.set_item_metadata(index, member)
+		if not mixed: break
+	discard_menu.add_separator()
+	discard_menu.add_item("整叠丢弃  ×%d" % stack.quantity)
+	discard_menu.reset_size()
+	var tray := item_row.get_global_rect()
+	discard_menu.popup(Rect2i(Vector2i(tray.end.x, tray.position.y - 8) - discard_menu.size, discard_menu.size))
+	discard_menu.set_focused_item(1)
+
+func _discard_choice(index: int) -> void:
+	if get_tree().paused or not is_visible_in_tree(): return
+	if index < 1 or discard_menu.is_item_separator(index): return
+	if inventory.item_at(_discard_slot) != discard_menu.get_item_metadata(1): return
+	var whole := index == discard_menu.item_count - 1
+	player.discard_slot(_discard_slot, discard_menu.get_item_metadata(index), whole)
 
 func _offer_transfer() -> void:
 	_source_slot = inventory.selected

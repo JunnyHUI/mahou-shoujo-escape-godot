@@ -22,6 +22,10 @@ func reload_stage() -> void:
 	bad = data.duplicate(true)
 	for unit in bad.shift.units:
 		if unit.has("iron"):
+			unit.iron.recovery = 1.0
+			check(not Slots._can_restore(bad),"reject unspent recovery point")
+			unit.iron.erase("recovery")
+			check(Slots._can_restore(bad),"legacy iron save")
 			unit.iron.turn = 4
 			check(not Slots._can_restore(bad),"reject invalid attack")
 			break
@@ -84,6 +88,28 @@ func run() -> void:
 	e._check_iron()
 	var b = e.iron_unit
 	check(b and b.health==300,"five kills")
+	b.take_hit(12,false)
+	b._recover(2.0)
+	check(b.health==288 and b.mode==b.Mode.CHASE,"no healing under attack")
+	b.lose_actor()
+	b._recover(2.0)
+	check(b.health==288 and b.mode==b.Mode.SEARCH,"no healing while searching")
+	b.disengage()
+	for i in 60: b._recover(1.0/60)
+	check(b.health==291,"heal three per second after disengaging")
+	b.down_left = 1.0
+	b._recover(1.0)
+	check(b.health==291,"no recovery when down")
+	b.down_left = 0.0
+	b._recover(10.0)
+	check(b.health==300 and b.recovery==0.0,"cap at full health")
+	b.global_position = p.global_position+Vector2.RIGHT*16
+	b.aim=Vector2.LEFT
+	b.act=b.Act.CHARGE
+	b.left=.001
+	var charge_start:Vector2=b.global_position
+	b._update_behavior(.05)
+	check(b.global_position.distance_to(charge_start)<=.211 and b.act==b.Act.FREE,"charge respects last partial step")
 	b.global_position = p.global_position+Vector2.RIGHT*16
 	b.grab()
 	check(p.capture_arm==b,"grab")
@@ -105,11 +131,27 @@ func run() -> void:
 	var profile = p.build.progress
 	var before = profile.archive.coins
 	var hero = s.miracle.hud.hero_voice
+	var pre_kill := var_to_bytes(s.RunState.capture(s))
 	b.take_hit(999,false)
+	b._recover(100.0)
+	check(b.health==0,"no healing after defeat")
 	check(hero.playing and hero.stream.resource_path.ends_with("/miracle/awaken.wav"),"first unlock voice")
-	check(not p.capture_arm and p.body.miracle_rank==1 and p.miracle_time==15 and not p.build.skill(&"miracle"),"instant first transformation without equipping")
+	check(not p.capture_arm and p.body.miracle_rank==1 and p.miracle_time==15 and p.build.skill(&"miracle")==1,"instant first transformation and innate unlock")
 	check(profile.skill_level(&"miracle")==1 and profile.archive.coins==before+15,"direct unlock")
 	check(profile.defeat_iron()==0 and profile.archive.coins==before+15,"no duplicate")
+	var awarded = profile.tapes.duplicate()
+	var same_run = profile.run_id
+	check(Slots.load_run(self,bytes_to_var(pre_kill)),"reload pre-kill save")
+	await scene_changed
+	await physics_frame
+	s = current_scene
+	p = s.player
+	profile = p.build.progress
+	b = s.get_node("PatrolEncounter").iron_unit
+	check(profile.run_id==same_run and b.health>0 and p.miracle_time==0,"same run before replay kill")
+	b.take_hit(999,false)
+	check(not p.capture_arm and p.miracle_time==15 and p.body.miracle_rank==1,"replay restores transformation")
+	check(profile.archive.coins==before+15 and profile.tapes==awarded,"replay grants no extra coins or skill progress")
 	await reload_stage()
 	s = current_scene
 	p = s.player
@@ -140,7 +182,13 @@ func run() -> void:
 	s.miracle.transform_now(true)
 	s.miracle.finish(false,true)
 	check(voice.playing and voice.stream.resource_path.ends_with("/miracle/fade.wav"),"ordinary fade without gear")
-	p.build.skills = {&"miracle":3}
+	check(p.build.skill(&"miracle")==1 and s.miracle.button.visible,"innate skill after first transformation")
+	check(not p.build.set_skill(&"miracle",false) and p.build.Skills.cost(p.build.skills)==0,"innate skill cannot be unequipped or consume slots")
+	for rank in [2,3]:
+		p.build.progress.run_id = "test"+str(rank)
+		check(p.build.progress.defeat_iron()==rank and p.build.skill(&"miracle")==rank,"automatic rank "+str(rank))
+	check(not p.build.skills.has(&"miracle"),"no equipped entry after loading")
+	check(p.Talents.new().skill(&"miracle")==3,"fresh build inherits transformation")
 	p.body.equip_binding(&"wrist")
 	check(p.starlight==5,"equip charge")
 	p.body._remove_binding(&"wrist",&"escaped")
@@ -157,12 +205,12 @@ func run() -> void:
 	check(not p.body.miracle_rank and not p.finale_time and Engine.time_scale==1,"end")
 	s.reset_after_custody()
 	check(not s.cell_gate.breached,"repair")
-	for rank in [2,3,4]:
-		p.build.progress.run_id = "test"+str(rank)
-		check(p.build.progress.defeat_iron()==rank and p.build.progress.skill_level(&"miracle")==mini(rank,3),"rank "+str(rank))
+	p.build.progress.run_id = "test4"
+	check(p.build.progress.defeat_iron()==4 and p.build.skill(&"miracle")==3,"max rank reward")
 	unload_current_scene()
 	await process_frame
 	for trigger in ["alert","card"]:
+		preload("res://factory/alert_rules.gd").initial = 100 if trigger=="alert" else 0
 		s = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 		# Reuse the corridor layout where the failed handoff was reproduced.
 		if trigger=="card": seed(812)
@@ -173,6 +221,16 @@ func run() -> void:
 		p = s.player
 		e = s.get_node("PatrolEncounter")
 		if trigger=="alert":
+			check(e.alert.value==100 and not e.iron_unit,"maximum alert waits for cell exit")
+			check(s.cell_gate.open_for_enemy(p),"open cell for inspection")
+			e._check_iron()
+			check(not e.iron_unit,"door alone does not wake iron")
+			p.global_position = e.cell.to_global(Vector2(0,-48 * e._inside_side(e.cell)))
+			check(e._room_door(p.global_position)!=e.cell,"player crossed cell door")
+			p.being_escorted = true
+			e._check_iron()
+			check(not e.iron_unit,"maximum alert waits during escort outside cell")
+			p.being_escorted = false
 			e.alert.value=99
 			e._check_iron()
 			check(not e.iron_unit,"below alert threshold")

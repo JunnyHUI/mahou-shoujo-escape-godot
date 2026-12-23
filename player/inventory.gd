@@ -211,9 +211,7 @@ func recall_vault_cards() -> Dictionary:
 	var cards := {}
 	for slots in [_contents, pockets, thighs]:
 		for i in slots.size():
-			if slots[i] and slots[i].is_vault_card():
-				cards[slots[i].key_for] = slots[i]
-				slots[i] = null
+			if slots[i]: slots[i] = slots[i].recall_pins(cards)
 	if had_feet != feet_occupied(): feet_occupancy_changed.emit()
 	if load_before != thigh_count(): thigh_load_changed.emit(thigh_count())
 	if not cards.is_empty(): changed.emit()
@@ -244,14 +242,16 @@ func confiscate(include_pockets := true, keep: Array[int] = []) -> Array[Item]:
 		changed.emit()
 	return seized
 
-func remove_at(slot: Slot) -> Item:
+func remove_at(slot: Slot, member: Item = null) -> Item:
 	var item := item_at(slot)
 	if item:
-		_contents[slot] = null
-		if slot == Slot.FEET:
+		if member and (not item.key_group() or (member != item and member not in item.stack_members)):
+			return null
+		_contents[slot] = item.detach_key(member) if member else null
+		if slot == Slot.FEET and not _contents[slot]:
 			feet_occupancy_changed.emit()
 		changed.emit()
-	return item
+	return member if item and member else item
 
 func item_at(slot: Slot) -> Item:
 	return _contents[slot]
@@ -278,6 +278,9 @@ func swap_held(source: Slot, destination: Slot, source_height: int, destination_
 
 static func can_stack(target: Item, item: Item) -> bool:
 	if not target or not item or target == item: return false
+	if item.use_method == Item.Binding.Method.KEY:
+		var group := item.key_group()
+		return group != &"" and target.key_group() == group and target.quantity + item.quantity <= item.key_limit()
 	if item.is_shard or target.is_shard:
 		return item.is_shard and target.is_shard and target.rarity == item.rarity and item.quantity + target.quantity <= Item.SHARD_LIMIT
 	if item.document_id: return target.document_id != &""

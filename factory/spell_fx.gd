@@ -104,6 +104,12 @@ func _draw() -> void:
 	if actor.casting:
 		draw_set_transform(to_local(actor.global_position))
 		_chant(actor.casting.effect, actor.cast_progress, actor.bolt_charge)
+		if actor.casting == Actor.BOLT and not actor.bolt_aim.is_zero_approx() and not actor.capture_arm:
+			var dir := actor.bolt_aim
+			var tip := dir*28.0
+			draw_line(dir*15.0,tip,TINT[Effect.BOLT],1.2,true)
+			for side in [-1,1]:
+				draw_line(tip,tip-dir*5.0+dir.orthogonal()*3.0*side,Color.WHITE,1.3,true)
 	for f in flashes:
 		draw_set_transform(f.origin)
 		var t := f.age / f.duration

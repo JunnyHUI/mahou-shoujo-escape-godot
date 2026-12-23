@@ -415,6 +415,82 @@ func check_exit_reversals() -> void:
 		await physics_frame
 		door.close_for_enemy(actor)
 	await check_chase_queue(enc)
+	await check_mixed_traffic(enc)
+
+func check_mixed_traffic(enc) -> void:
+	const Dt := 1.0 / 60.0
+	var actor = enc.actor
+	var boss = enc._create_unit(Patrol.Kind.BOX, true)
+	var drone: Patrol = enc.units[0]
+	var box: Patrol = enc.units[1]
+	var team := [boss, drone, box]
+	boss.set_physics_process(false)
+	var closet = enc._doors_by_room["包装杂物间"][0]
+	actor.global_position = closet.to_global(Vector2(-3,35))
+	box.global_position = closet.to_global(Vector2(-3,-31))
+	drone.global_position = closet.to_global(Vector2(-22,-26))
+	for unit: Patrol in [box,drone]:
+		unit.begin_chase(false)
+		unit.attack_wait = 10
+		unit._box_remote = true
+		unit.rotation = unit.global_position.angle_to_point(actor.global_position)
+	await physics_frame
+	check(not box.test_move(box.global_transform,Vector2.ZERO) and not drone.test_move(drone.global_transform,Vector2.ZERO), "clear flank setup")
+	for tick in 100:
+		box._update_behavior(Dt)
+		drone._update_behavior(Dt)
+		enc._close_passages()
+		await physics_frame
+	check(closet.to_local(box.global_position).y > 12, "centre unit clears before closer flanker")
+
+	var door = enc._doors_by_room["档案室"][0]
+	actor.global_position = door.to_global(Vector2(-3,63))
+	boss.global_position = door.to_global(Vector2(-3,-47))
+	drone.global_position = door.to_global(Vector2(-3,-24))
+	box.global_position = box._start
+	door.close_for_enemy(actor)
+	await physics_frame
+	check(not enc._open_passage(door,boss) and boss.act == boss.Act.BREACH, "iron starts reader breach")
+	check(enc._open_passage(door,drone), "drone opens reader during breach")
+	boss._update_behavior(Dt)
+	check(not door.breached and boss.act == boss.Act.FREE and not boss.panel, "iron uses friendly opening")
+	boss.begin_chase(false)
+	boss.rotation = boss.global_position.angle_to_point(actor.global_position)
+	boss.distant = 1.5
+	await physics_frame
+	check(boss.sees_actor(), "iron sees player beyond ally")
+	boss._update_behavior(Dt)
+	check(boss.act == boss.Act.FREE, "no charge into ally")
+	drone.global_position = drone._start
+	await physics_frame
+	boss._update_behavior(Dt)
+	check(boss.act == boss.Act.WINDUP, "charge on clear lane")
+	boss.release()
+
+	for side in [1,-1]:
+		actor.global_position = door.to_global(Vector2(-3,side*63))
+		var starts := [Vector2(-3,-30),Vector2(-13,-49),Vector2(7,-49)]
+		for i in team.size():
+			var unit: Patrol = team[i]
+			unit.global_position = door.to_global(starts[i] * Vector2(1,side))
+			unit.paths.invalidate()
+			unit.rotation = unit.global_position.angle_to_point(actor.global_position)
+			unit.begin_chase(false)
+			unit.attack_wait = 10
+			unit._box_remote = true
+		door.open_for_enemy(actor)
+		await physics_frame
+		for tick in 330:
+			for unit: Patrol in team: unit._update_behavior(Dt)
+			enc._close_passages()
+			await physics_frame
+		for unit: Patrol in team:
+			check(unit.mode == Patrol.Mode.CHASE and door.to_local(unit.global_position).y*side>13, "follow iron through reader "+str(side," ",unit.title))
+			unit.disengage()
+			unit.global_position = unit._start
+		await physics_frame
+		enc._close_passages()
+		check(door.is_closed(), "reader closes after last pursuer")
 
 func check_chase_queue(enc) -> void:
 	const Dt := 1.0 / 60.0
@@ -492,6 +568,38 @@ func check_chase_queue(enc) -> void:
 		await physics_frame
 		door.close_for_enemy(actor)
 
+func check_player_crossing(enc, unit: Patrol) -> void:
+	var actor = enc.actor
+	var original: Vector2 = actor.global_position
+	var home := unit.global_position
+	unit.set_physics_process(false)
+	unit.mode = Patrol.Mode.RETURN
+	for door: HingedDoor in enc._doors_by_room["试制间"]:
+		for side in [1,-1]:
+			actor.global_position = door.to_global(Vector2(-3,-side*52))
+			unit.global_position = door.to_global(Vector2(-3,-side*50))
+			await physics_frame
+			check(door.has_lock and enc._open_passage(door,unit),"drone opens locked workshop door")
+			# Leave the swing and the player's full travel clear, even at low flight.
+			unit.global_position = door.to_global(Vector2(-3,side*76))
+			var direction := Vector2(0,side).rotated(door.rotation)
+			actor.apply_fitted_posture(actor.Posture.STANDING,door.to_global(Vector2(-3,-side*6)))
+			actor.marker.global_rotation = Vector2.UP.angle_to(direction)
+			await physics_frame
+			for tick in 60:
+				enc._close_passages()
+				actor.perform_motion(direction)
+				await physics_frame
+			check(door.to_local(actor.global_position).y*side>40,"player follows drone through workshop door "+str(side))
+			check(door.is_closed() and door.has_lock,"workshop door closes locked after player clears swing")
+			actor.global_position = door.to_global(Vector2(-3,-side*15))
+			actor.perform_motion(direction*30)
+			check(door.to_local(actor.global_position).y*side<8,"closed workshop door still blocks player")
+			actor.global_position = original
+			await physics_frame
+			enc._close_passages()
+	unit.global_position = home
+
 func run() -> void:
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
@@ -522,6 +630,7 @@ func run() -> void:
 		if south: check_cloak(enc, unit, south)
 		if kind == Patrol.Kind.DRONE and south:
 			await check_door_chase(enc, unit, south)
+			await check_player_crossing(enc,unit)
 		elif kind == Patrol.Kind.BOX:
 			await check_inspection(enc, unit)
 		unit.free()

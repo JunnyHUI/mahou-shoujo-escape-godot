@@ -4,14 +4,15 @@ const Terms := preload("res://factory/terms.gd")
 
 const SensitiveEquipment := preload("res://player/sensitive_equipment.gd")
 const Upper := preload("res://player/upper_rope_set.gd")
-enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND, JACKET, JACKET_BAND, BELL_COLLAR, ANAL_HOOK, PRAYER_ARMBINDER, ANKLE_STOCKS }
+enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND, JACKET, JACKET_BAND, BELL_COLLAR, ANAL_HOOK, PRAYER_ARMBINDER, ANKLE_STOCKS, PRAYER_BAG }
 # Neutral points on the 1488 x 2208 raised-leg canvas, including its 28 px border.
 const FOOT_HOOKS := {
 	&"toes": {"profile": &"foot", "back": false, "anchor": Vector2(1232,125), "radius": 16.0},
 	&"sole": {"profile": &"foot", "back": false, "anchor": Vector2(1166,272), "radius": 20.0},
 }
 const JACKET_WRIST := &"armbinder"
-const REINFORCED_SLEEVES := [Kind.REINFORCED_ARMBINDER, Kind.PRAYER_ARMBINDER]
+const PRAYER_BAGS := [Kind.PRAYER_ARMBINDER, Kind.PRAYER_BAG]
+const REINFORCED_SLEEVES := [Kind.REINFORCED_ARMBINDER] + PRAYER_BAGS
 const SLEEVES := [Kind.ARMBINDER] + REINFORCED_SLEEVES
 const JACKET_UPPER := &"armbinder_upper_band"
 const JACKET_PARTS := [Kind.JACKET, Kind.JACKET_BAND]
@@ -142,6 +143,7 @@ const TYPES := {
 	Kind.JACKET: {"name": "拘束衣", "family": Family.LEATHER, "level": 4, "maximum": 240.0},
 	Kind.JACKET_BAND: {"name": "加固皮带", "family": Family.LEATHER, "level": 4, "maximum": 180.0},
 	Kind.ARMBINDER: {"name": "单手套", "family": Family.LEATHER, "level": 3, "maximum": 180.0},
+	Kind.PRAYER_BAG: {"name": "背祷拘束袋", "family": Family.LEATHER, "level": 3, "maximum": 180.0},
 	Kind.PRAYER_ARMBINDER: {"name": "背祷式单手套", "family": Family.LEATHER, "level": 3, "maximum": 180.0},
 	Kind.REINFORCED_ARMBINDER: {"name": "加固单手套", "family": Family.LEATHER, "level": 3, "maximum": 180.0},
 	Kind.REINFORCEMENT_BELT: {"name": "加固拘束皮带", "family": Family.LEATHER, "level": 3, "maximum": 60.0},
@@ -195,6 +197,12 @@ var is_chest_rope := false:
 			slip_max_durability = 0.0
 			slip_durability = 0.0
 			oiled_slips = 0
+static func sleeve_back(sleeve_kind: int) -> int:
+	return Upper.Back.PRAYER if sleeve_kind == Kind.PRAYER_BAG else Upper.Back.STRAIGHT
+
+var bag_strap := false
+# Only a refitted leather bag needs to remember wear on an already exposed sleeve.
+var liner: RefCounted
 var upper_rope: Upper
 var is_sleeve: bool:
 	get: return kind in SLEEVES
@@ -218,6 +226,7 @@ func puncture() -> bool:
 
 var display_name: String:
 	get:
+		if bag_strap: return "背祷拘束袋肩带"
 		if leaking: return "漏气的拘束衣"
 		if kind == Kind.BEADS: return BEAD_SIZES[level].label + TYPES[kind].name
 		if upper_rope:
@@ -298,6 +307,8 @@ func hook_target(slot: StringName, rear := true) -> Dictionary:
 	if kind == Kind.LATEX_SUIT: return SUIT_ZIPS.get(slot, {})
 	if ZIPPERS.has(kind):
 		return ZIPPERS[kind]
+	if kind in PRAYER_BAGS:
+		return {"profile": &"forearm", "back": true, "anchor": Vector2(847,1496), "radius": 20.0}
 	if kind == Kind.REINFORCEMENT_BELT: return SLEEVE_BANDS.get(slot, {})
 	if slot in FACE_HOOKS and FACE_PINS.has(kind):
 		return {"profile": &"head", "back": false, "anchor": FACE_PINS[kind], "radius": 13.0}

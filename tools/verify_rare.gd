@@ -55,7 +55,7 @@ func verify_magic(p, rank: int) -> void:
 		var seen := {}
 		for i in 100:
 			seen[motor._pick_clip() - tier * Binding.Motor.clips_per_tier()] = true
-		check(seen.size() == 5 and seen.keys().min() == 10 and seen.keys().max() == 14, "luck draws only all five melodies in tier " + str(tier))
+		check(seen.size() == 6 and seen.keys().min() == 10 and seen.keys().max() == 15, "luck draws only all six melodies in tier " + str(tier))
 	body._remove_binding(&"nipples")
 
 func verify_reach(p, rank: int) -> void:

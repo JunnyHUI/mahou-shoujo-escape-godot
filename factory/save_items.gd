@@ -71,6 +71,7 @@ func capture(stage) -> Dictionary:
 			data.records.back().append({"needle":true})
 		elif item.supply_id in Loot.Supplies.TOOLS:
 			data.records.back().append({"tool":item.supply_id})
+			if item.last_pick_use: data.records.back()[10].last_pick = true
 		elif item.relic:
 			data.records.back().append({"relic":item.relic})
 		elif item.is_garter:
@@ -158,7 +159,7 @@ func restore(stage, data: Dictionary) -> void:
 		var row: Array = data.records[i]
 		if item is Loot.Remote and row.size() > 10:
 			item.ready_at = row[10].remote
-		item.uses_spent = Loot.restored_wear(item,row[0])
+		Loot.restore_wear(item,row[0],stage.player.build.points.y,row.size()>10 and row[10].get("last_pick",false))
 		if i+1 in knives:
 			# Preserve the remaining uses of old three-use blades up to the new limit.
 			var left: int = data.get("knife_limit", 3) - item.uses_spent

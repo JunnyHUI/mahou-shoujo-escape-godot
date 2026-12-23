@@ -429,13 +429,13 @@ func _sync(opening := false) -> void:
 			var part: String = inspector.names_by_point[slot] if slot in Binding.CHEST_SLOTS else check.get_meta(&"part_label")
 			check.text = "%s　%s" % [part, belt_name]
 		var blocked := ""
-		if inspector.body.covered_by_suit(slot):
-			blocked = "先脱下拘束衣"
+		if inspector.body.fitting_blocked(slot, false):
+			blocked = "先脱下高跟鞋" if slot == &"toes" else "先脱下拘束衣"
 		elif not worn and inspector.body.blocked_by_chastity(slot):
 			blocked = "先取下贞操带"
 		elif slot == Binding.SUIT_FRONT and not worn and not inspector.body.can_wear_suit():
 			blocked = "先解开木枷" if inspector.body.wearing_stocks else "后背只能用直臂缚"
-		elif inspector.body.covered_by_armbinder(slot) and not (worn and kind == Binding.Kind.PRAYER_ARMBINDER):
+		elif inspector.body.covered_by_armbinder(slot):
 			blocked = "先取下" + inspector.body.arm_cover_name()
 		elif inspector.body.covered_by_tape(slot):
 			blocked = "先取下外层胶带"
@@ -443,8 +443,6 @@ func _sync(opening := false) -> void:
 			blocked = "先取下手掌和手指上的装备"
 		elif Binding.is_chest_rope_at(slot, kind) and not worn and kind not in available[slot]:
 			blocked = "先穿戴正面绳缚的大臂上侧和手肘上方两段"
-		elif slot == &"toes" and inspector.body.wearing_heels:
-			blocked = "先脱下高跟鞋"
 		elif slot == Binding.MUZZLE and not inspector.body.has_harness_gag():
 			blocked = "先戴上马具口球"
 		elif not worn and kind not in available[slot]:
@@ -469,7 +467,13 @@ func _home() -> void:
 	confirmation.hide()
 	var hardcore: bool = hud.factory.hardcore
 	var reward := preload("res://player/escape_bonus.gd").new(hud.player,hud.factory.get_node("PatrolEncounter").alert.value,hardcore)
-	estimate.text = "紧缚奖励　预计 +%d 魔法币" % reward.coins if hud.player.build.progress.new_cargo() else "紧缚奖励　已结算"
+	if hud.player.build.progress.new_cargo():
+		estimate.text = "紧缚奖励　预计 +%d 魔法币" % reward.coins
+		var count: int = hud.factory.custody_count
+		if count:
+			estimate.text += "　　收押 %d 次　魔法币 ×%.1f" % [count, preload("res://player/escape_progress.gd").custody_percent(count)/100.0]
+	else:
+		estimate.text = "紧缚奖励　已结算"
 	heading.text = "暂停　硬核模式" if hardcore else "暂停"
 	save_button.disabled = hardcore
 	save_button.tooltip_text = "硬核模式无法存档" if hardcore else ("存档　F5" if not OS.has_feature("mobile") else "")

@@ -77,7 +77,9 @@ func _check_uniform(body: Body, rules: Alert, start: bool) -> void:
 	check((body.upper_rope != null) == needs_set, "upper set by material, alert and custody")
 	if needs_set and body.upper_rope:
 		check(body.upper_rope.grade == rules.tier + 1, "upper set alert grade")
-		if rules.value >= 70: check(body.upper_rope.back == Upper.Back.STRAIGHT, "uniform: straight inside sleeve")
+		if rules.value >= 70:
+			var expected := Upper.Back.PRAYER if sleeve and sleeve.kind == Kind.PRAYER_BAG else Upper.Back.STRAIGHT
+			check(body.upper_rope.back == expected, "uniform: rear matches sleeve")
 		for point in Upper.slots_for(body.upper_rope.back, body.is_worn(&"armbinder")):
 			var item := body.binding_at(point)
 			check(item != null and item.upper_rope == body.upper_rope and is_equal_approx(item.durability, 108.0 * rules.fit), "uniform set piece " + point)
@@ -419,7 +421,36 @@ func _ring_upgrade() -> void:
 	check(body.motor != null and body.binding_at(Outer) == wrap, "rings: inspection can upgrade")
 	body.free()
 
-func _layered_custody() -> void:
+func _bag_fittings() -> void:
+	var rules := Alert.new()
+	var bags := 0
+	for i in 256:
+		var body := _body(Family.ROPE)
+		rules.opening(body,{"sleeve":2},i)
+		if body.wearing_prayer_bag():
+			bags += 1
+			check(body.upper_back_method == Upper.Back.PRAYER and body.is_worn(Upper.WRIST_SLOT), "terms: bag replaces standalone wrist wrap")
+		else:
+			check(body.binding_at(&"armbinder").kind == Kind.REINFORCED_ARMBINDER, "terms: reinforced alternative")
+		body.free()
+	check(bags >= 96 and bags <= 160, "terms: actual bag rate at zero alert " + str(bags))
+	var partial := _body(Family.ROPE)
+	partial.equip_upper_rope(Upper.Front.BOX,Upper.Back.STRAIGHT,3)
+	for point in Upper.BACK_SLOTS: partial._remove_binding(point)
+	var front := partial.binding_at(&"mid_upper_arm")
+	front.durability = 17
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 103
+	rules.value = 95
+	for i in 32:
+		rules.fit_uniform_piece(partial,&"armbinder",rng)
+		if partial.wearing_prayer_bag(): break
+		partial._remove_binding(&"armbinder")
+	check(partial.wearing_prayer_bag() and partial.upper_back_method == Upper.Back.PRAYER and Upper.BACK_SLOTS.all(partial.is_worn), "bag: missing rear refitted")
+	check(partial.binding_at(&"mid_upper_arm") == front and front.durability == 17, "bag: front wear retained")
+	partial.free()
+
+func _layered_custody(bag: bool) -> void:
 	change_scene_to_file(Slots.DEBUG_MAP)
 	await scene_changed
 	await physics_frame
@@ -440,6 +471,9 @@ func _layered_custody() -> void:
 		check(false, "layers: shoulder rope missing")
 		return
 	rope.durability = 33.0
+	if bag:
+		body.equip_binding(&"armbinder", Kind.PRAYER_BAG)
+		check(body.wearing_prayer_bag() and body.upper_rope.back == Upper.Back.PRAYER, "layers: bag replaces sleeve and changes rear")
 	for points in [90,100]:
 		patrol.alert.value = points
 		patrol.apply_custody()
@@ -448,7 +482,8 @@ func _layered_custody() -> void:
 	var had_tape := body.is_worn(Binding.TAPE_OUTER)
 	var data := State.capture(current_scene)
 	var invalid := data.duplicate(true)
-	invalid.actor.upper_rope.y = Upper.Back.PRAYER
+	check(body.wearing_prayer_bag() == bag, "layers: retain the issued reinforced variant")
+	invalid.actor.upper_rope.y = Upper.Back.STRAIGHT if bag else Upper.Back.PRAYER
 	check(not Slots._can_restore(invalid), "layers: reject incompatible rear under sleeve")
 	invalid = data.duplicate(true)
 	invalid.actor.wear.erase(&"armbinder")
@@ -468,9 +503,12 @@ func _layered_custody() -> void:
 	body.unlock(&"shoulder_left")
 	body.take_off(&"shoulder_left")
 	check(not body.is_worn(&"shoulder_right") and body.upper_slip_factor(body.binding_at(&"mid_upper_arm")) == 0.0, "layers: shoulder straps independent of cords")
-	check(body.unlock(&"armbinder") and body.open_zipper(&"armbinder") and body.is_worn(&"armbinder"), "layers: band holds open sleeve")
+	check(body.unlock(&"armbinder") and body.open_zipper(&"armbinder") != bag and body.is_worn(&"armbinder"), "layers: only standard sleeve has a zipper")
 	body.unlock(&"armbinder_upper_band")
 	body.take_off(&"armbinder_upper_band")
+	if bag:
+		check(body.can_unhook_bag() and body.take_off(&"armbinder"), "layers: bag still removable after save")
+		check(body.upper_rope.back == Upper.Back.PRAYER, "layers: prayer retained after bag removal")
 	check(panel.back_slot(body) == &"rope_upper" and body.is_worn(Outer) and not body.is_worn(inner), "layers: sleeve removal exposes set")
 	check(body.binding_at(&"shoulder_left").durability == 33.0 and body.take_off(&"shoulder_left"), "layers: exposed cord remains usable")
 	body.take_off(Outer)
@@ -478,13 +516,16 @@ func _layered_custody() -> void:
 	body.restore_missing(snapshot)
 	check(body.motor and body.is_worn(Outer), "layers: inspection fits ring and chest rope before suit")
 	check(body.is_worn(inner) and body.is_worn(Binding.SUIT_FRONT) and body.binding_at(&"armbinder").reinforcements.size() == 2, "layers: restore inspection snapshot")
+	check(body.wearing_prayer_bag() == bag and body.binding_at(inner).durability == 33.0, "layers: inspection restores matching cover and shoulder wear")
 	check(Slots._can_restore(State.capture(current_scene)), "layers: inspection result can be saved")
 	unload_current_scene()
 	await create_timer(0.3).timeout
 
 func run() -> void:
 	_ring_upgrade()
-	await _layered_custody()
+	_bag_fittings()
+	await _layered_custody(false)
+	await _layered_custody(true)
 	_tools()
 	_chest_queue()
 	await _chest_saves()

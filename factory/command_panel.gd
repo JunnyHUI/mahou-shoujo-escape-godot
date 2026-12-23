@@ -305,6 +305,7 @@ func _ready() -> void:
 	_layout()
 	_actions_location()
 	add_child(bead_view)
+	bead_view.visibility_changed.connect(_queue_layout)
 	actor.body.durability_changed.connect(_sync_beads)
 	actor.body.durability_changed.connect(func():
 		if sheet.selected in [&"mouth", Binding.MUZZLE] and actor.body.is_worn(Binding.MUZZLE):
@@ -644,17 +645,17 @@ func _layout() -> void:
 	var column_w := Playfield.INSPECTOR
 	var column_x := size.x - column_w
 	var flip_h := maxf(40.0, portrait_flip.get_combined_minimum_size().y) if portrait_flip.visible else 0.0
-	var frame := Playfield.portrait_size(size, flip_h)
 	if portrait.get_parent() == self:
-		_place(portrait, width, (stats_height + rail_top - frame.y - flip_h) * 0.5, frame.x, frame.y)
+		var bar_h := bead_view.BAR_HEIGHT if bead_view.visible else 0.0
+		var frame := Playfield.portrait_size(size, flip_h + bar_h)
+		_place(portrait, width, (stats_height + rail_top - frame.y - flip_h - bar_h) * 0.5, frame.x, frame.y)
 		if portrait_flip.visible:
-			_place(portrait_flip, width, portrait.get_rect().end.y, frame.x, flip_h)
+			_place(portrait_flip, width, portrait.get_rect().end.y + bar_h, frame.x, flip_h)
 	else:
 		var preview: Vector2 = sheet.rope_home.custom_minimum_size
 		_place(portrait, 0, 40, preview.x, preview.y - flip_h - 40)
 		_place(portrait_flip, 0, preview.y - flip_h, preview.x, flip_h)
 	portrait.figure.offset_bottom = -12
-	bead_view.arrange()
 	var body_height := gear_top - stats_height
 	_place(anatomy, column_x, stats_height, column_w, body_height)
 	_place(anatomy_list, 10, 10, column_w-20, body_height-20)
@@ -693,6 +694,8 @@ func _layout() -> void:
 	_place(bag.item_row,width-tray_min.x-10,tray_y,tray_min.x,tray_min.y)
 	var hint_w := 290.0
 	_place(spells.context,width-hint_w-8,tray_y-40,hint_w,32)
+	bead_view.bounds = Rect2(6,stats_height+6,width-12,spells.context.position.y-stats_height-14)
+	bead_view.arrange()
 
 func field_corner() -> Vector2:
 	var bottom: float = spells.context.global_position.y if spells.context.visible else bag.item_row.global_position.y - 6

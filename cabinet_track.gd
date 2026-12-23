@@ -26,8 +26,8 @@ func map_pointer_bounds()->Rect2:
 	return Rect2(_handle_at(0.0),Vector2.ZERO).expand(_handle_at(travel())).grow(HANDLE_HIT_RADIUS)
 
 func points_at_handle(point:Vector2)->bool:
-	# Closed floor drawers have a small pull. Keep the open contents selectable.
-	return super(point) or (drawer and height==Actor.Item.Height.LOW and not opened and Rect2(-size*.5,size).has_point(to_local(point)))
+	# Closed low cabinets have a small pull. Keep the open contents selectable.
+	return super(point) or (passcode.is_empty() and height==Actor.Item.Height.LOW and not opened and Rect2(-size*.5,size).has_point(to_local(point)))
 
 func contains_pointer(point:Vector2)->bool:
 	return points_at_handle(point) or (not passcode.is_empty() and get_parent().footprint.has_point(get_parent().to_local(point)))
@@ -51,7 +51,7 @@ func keypad_slot(actor:Actor)->int:
 	return -1
 
 func needs_crouch(actor:Actor)->bool:
-	return drawer and height==Actor.Item.Height.LOW and actor.posture==Actor.Posture.STANDING
+	return passcode.is_empty() and height==Actor.Item.Height.LOW and actor.posture==Actor.Posture.STANDING
 
 func grip_slot(actor:Actor)->int:
 	if not passcode.is_empty():return -1

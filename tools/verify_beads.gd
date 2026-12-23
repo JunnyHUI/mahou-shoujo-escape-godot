@@ -7,6 +7,51 @@ var hits := []
 const Hook := B.Kind.ANAL_HOOK
 const Neck := &"neck"
 
+func check_view(panel) -> void:
+	var view = panel.bead_view
+	var frame: Rect2 = panel.portrait.get_global_rect()
+	var bar: Rect2 = view.get_global_rect()
+	check(bar.position.y >= frame.end.y and bar.end.y <= panel.dock.global_position.y, "closeup controls clear feet and dock")
+	check(not panel.portrait_flip.visible or not panel.portrait_flip.get_global_rect().intersects(bar),"closeup clears flip")
+	if view.opened:
+		var detail: Rect2 = view.detail
+		detail.position += view.global_position
+		check(detail.end.x < frame.position.x and detail.position.y >= panel.map_header.get_global_rect().end.y and detail.end.y <= panel.spells.context.global_position.y,"closeup clears portrait and commands")
+
+func check_window_gestures(panel) -> void:
+	var view = panel.bead_view
+	var before: Rect2 = view.detail
+	var at: Vector2 = view.picture.get_global_rect().get_center()
+	var delta := Vector2(-123,-55)
+	finger(0,at,true)
+	drag(0,at+delta*.5)
+	drag(0,at+delta)
+	check(current_scene.walk_stick.contacts.is_empty(),"moving detail does not steer player")
+	finger(0,at+delta,false)
+	check(view.detail.position.is_equal_approx(before.position+delta),"touch moves detail without drift")
+	var moved: Rect2 = view.detail
+	at = view.grip.global_position + Vector2(12,12)
+	finger(0,at,true)
+	drag(0,at+Vector2(70,64))
+	finger(0,at+Vector2(70,64),false)
+	check(view.detail.size.x < moved.size.x-60 and view.detail.end.is_equal_approx(moved.end),"resize holds opposite corner")
+	var resized: Rect2 = view.detail
+	tap(view.toggle)
+	tap(view.toggle)
+	check(view.opened and view.detail.is_equal_approx(resized),"reopen keeps chosen size and position")
+	var wheel := InputEventMouseButton.new()
+	wheel.position = view.picture.get_global_rect().get_center()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	root.push_input(wheel,true)
+	check(view.detail.size.x > resized.size.x,"wheel zooms picture")
+	at = view.readout.get_global_rect().get_center()
+	finger(0,at,true)
+	drag(0,Vector2(-40,-40))
+	finger(0,Vector2(-40,-40),false)
+	check((view.position+view.detail.position).is_equal_approx(view.bounds.position),"drag stops at field boundary")
+	check_view(panel)
+
 func check_anchors() -> void:
 	var sample := Alert.Body.new()
 	root.add_child(sample)
@@ -84,6 +129,18 @@ func check_hook_scene() -> void:
 	check(p.escape.start(Site,B.Method.STRUGGLE) and b.binding_at(Site).durability==90,"hook struggle")
 	check(p.escape.start(Site,B.Method.UNTIE) and p.escape.bead_steps==1 and not p.escape.bead_risk(),"single pull")
 	view.show_pull(p.escape)
+	check_view(view.get_parent())
+	var before: Rect2 = view.detail
+	var at: Vector2 = view.picture.get_global_rect().get_center()
+	finger(0,at,true)
+	drag(0,at+Vector2(0,30))
+	check(view.pointer==0 and view.detail==before,"active picture drag stays with the action")
+	finger(0,at+Vector2(0,30),false)
+	at = view.readout.get_global_rect().get_center()
+	finger(0,at,true)
+	drag(0,at-Vector2(40,20))
+	finger(0,at-Vector2(40,20),false)
+	check(view.pointer==-2 and view.detail.position.is_equal_approx(before.position-Vector2(40,20)),"footer moves detail during action")
 	check(p.escape.drag_bead(1.,1.) and view.closing and view.free_back.visible and view.picture.texture==null,"static free back")
 	check(view.free_back.transform.x.x<0 and view.free_back.transform.y.y>0 and (view.free_back.transform*Vector2(804,1350)).is_equal_approx(view.picture.size*.5),"mirror free back about center")
 	await create_timer(1.1).timeout
@@ -161,11 +218,16 @@ func run() -> void:
 	var item = b.binding_at(Site)
 	check(item.max_durability == 100 and not item.lockable and not item.has_slip_track and hits[0][0]==10,"fixed durability")
 	check(view.visible and view.opened,"closeup open")
+	check_view(hud.console)
 	view.zoom.pressed.emit()
 	check(view.enlarged,"zoom")
+	check_view(hud.console)
 	view.toggle.pressed.emit()
 	check(not view.opened and not view.picture.visible,"close")
+	check_view(hud.console)
 	view.toggle.pressed.emit()
+	await process_frame
+	check_window_gestures(hud.console)
 	var full = b._pulse_damage(item)
 	b.pull_beads(9)
 	check(view.strand.target==0 and hits.size()==1 and item.bead_count()==10,"partial step")

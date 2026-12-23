@@ -243,7 +243,7 @@ func _draw_slot(row: Button, slot: StringName) -> void:
 		if status:
 			edge = minf(edge,(row.size.x-12)*.72)
 			center.x -= 5
-		SiteMarks.draw(row,slot,item,center,edge,GroupColors[sheet.part_region[slot]])
+		SiteMarks.draw(row,slot,item,center,edge,GroupColors[sheet.part_region[slot]],sheet.body.prayer_pose())
 		if status:
 			var badge: Texture2D = Style.LockIcon if locked else sheet.CommandFace.symbol_texture(&"hands")
 			var pos := Vector2(minf(row.size.x-16,center.x+edge*.5+3),2)

@@ -632,7 +632,7 @@ func run() -> void:
 	hud.get_node("PauseMenu")._return_to_title()
 	await scene_changed
 	await create_timer(0.4).timeout
-	for path in [TouchBuild.storage_path, TouchBuild.Progress.storage_path]:
+	for path in [TouchBuild.storage_path, TouchBuild.Progress.storage_path, preload("res://factory/terms_presets.gd").path()]:
 		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("RESULT ", checks, " checks ", errors, " errors")
 	quit(int(errors>0))

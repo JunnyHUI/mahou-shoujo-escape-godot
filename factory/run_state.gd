@@ -31,7 +31,7 @@ const STEP := ["active","cooldown","phase","_direction","_distance","_travelled"
 const BED_MOVE := ["transferring","elapsed","retreat","travel_direction"]
 const TRANSFER := ["_transfer_source","transfer_destination","transfer_progress"]
 const FIELD_ACTION := ["slot","method","progress","_base_duration","_tool_source","_channel_oiled","_channel_started","_muscle_used"]
-const CAST := ["_paid_mana","_arm_method","_arm_chance","cast_progress","_cast_location","_cast_slot","bolt_charge"]
+const CAST := ["_paid_mana","_arm_method","_arm_chance","cast_progress","_cast_location","_cast_slot","bolt_charge","bolt_front","bolt_aim"]
 const TECHNIQUES := ["rounds","reloading","burst_index","reset_left","ranged","empowered","swing_ranged","swing_strong","wave_left","punch_left","kick_left","kick_duration","swing","swing_left","swing_angle","swing_reach","hand_side"]
 const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration","after_left","_next_after","calm_left","calm_rate"]
 const WEAR := ["worn_fit","navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
@@ -69,9 +69,14 @@ static func capture(stage) -> Dictionary:
 	var p = stage.player
 	var book := Items.new(stage)
 	var data := {"time":Time.get_datetime_string_from_system(false,true),"debug":stage.debug_factory,"id":p.build.progress.run_id,
+		"custody_count":stage.custody_count,
 		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
 		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
-		"build":{"skill_revision":1,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills,"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
+		"build":{"skill_revision":1,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
+	if p.build.progress.preset: data.preset = true
+	# Keep the active rank with the run so a saved finale can resume independently.
+	var miracle_rank: int = p.build.skill(&"miracle")
+	if miracle_rank: data.build.skills[&"miracle"] = miracle_rank
 	for spell in p.build.loadout:
 		data.build.spells.append(spell.resource_path)
 	data.pickup_lines = stage.get_node("Overlay/Location").hero_voice.pickup_lines.duplicate()
@@ -145,8 +150,14 @@ static func prepare(stage) -> void:
 		if not stage.debug_factory: Terms.install(tree.get_meta(Terms.PENDING))
 		tree.remove_meta(Terms.PENDING)
 	if not tree.has_meta(Slots.PENDING):
-		stage.get_node("Player").build.progress.run_id = Crypto.new().generate_random_bytes(16).hex_encode()
-		stage.initial_alert = Alert.initial
+		var actor = stage.get_node("Player")
+		var preset := tree.has_meta(Slots.PRESET)
+		if preset:
+			tree.remove_meta(Slots.PRESET)
+			actor.build = actor.Talents.new(true)
+			Terms.install()
+		actor.build.progress.run_id = Crypto.new().generate_random_bytes(16).hex_encode()
+		stage.initial_alert = 0 if preset else Alert.initial
 		stage.hardcore = Alert.hardcore_requested and not stage.debug_factory and Alert.tier_for(stage.initial_alert) >= 2
 		var opening:=Alert.new()
 		opening.value=stage.initial_alert
@@ -164,6 +175,7 @@ static func prepare(stage) -> void:
 	stage.resume_data = data
 	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
 	stage.run_seconds = data.get("run_seconds", 0.0)
+	stage.custody_count = data.get("custody_count", 0)
 	stage.initial_alert = data.get("initial_alert", 0)
 	# Only normal runs have saves. A replay must not inherit a previous hardcore selection.
 	Alert.hardcore_requested = false
@@ -173,9 +185,16 @@ static func prepare(stage) -> void:
 	stage.layout_revision = data.get("layout_revision",1)
 	stage.prior_duct = data.prior
 	var p = stage.get_node("Player")
+	if data.get("preset",false): p.build = p.Talents.new(true)
 	p.build.progress.run_id = data.id
 	p.build.points = data.build.points
 	p.build.skills = data.build.get("skills",{}).duplicate()
+	# Older saves kept transformation in the equipped list. Preserve its rank only.
+	if p.build.skills.has(&"miracle"):
+		var rank: int = p.build.skills[&"miracle"]
+		p.build.skills.erase(&"miracle")
+		if rank == p.build.progress.skill_level(&"miracle"): p.build.rank_choices.erase(&"miracle")
+		else: p.build.rank_choices[&"miracle"] = rank
 	p.build.exchanged = data.build.get("exchanged", 0)
 	p.build.sensitivity.assign(data.build.sensitivity)
 	p.build.extra_spell_slots = data.build.get("extra_spell_slots",0)
@@ -486,6 +505,7 @@ static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 		section.upper_rope = Vector3i(rope.front,rope.back,rope.grade)
 	if item.leaking: row.leaking = true
 	if item.zipper_open: row.zipper_open = true
+	if item.liner: row.liner = _binding_state(item.liner, section)
 	if item.kind == Binding.Kind.LATEX_SUIT: row.suit_locks = item.suit_locks
 	if item.kind == Binding.Kind.VIBRATION_EGG: row.egg_site = item.egg_site
 	if item.motor: row.motor = item.motor.snapshot()
@@ -536,7 +556,8 @@ static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
 		item.slip_max_durability = 0.0
 		item.slip_durability = 0.0
 		item.oiled_slips = 0
-	item.zipper_open = item.kind != Binding.Kind.PRAYER_ARMBINDER and row.get("zipper_open", false)
+	if row.has("liner"): item.liner = _binding(row.liner)
+	item.zipper_open = Binding.ZIPPERS.has(item.kind) and row.get("zipper_open", false)
 	item.egg_site = row.get("egg_site", &"")
 	if item.motor and row.has("motor"): item.motor.restore(row.motor)
 	return item

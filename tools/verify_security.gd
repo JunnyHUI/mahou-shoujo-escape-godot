@@ -141,6 +141,7 @@ func run() -> void:
 	await scene_changed
 	await physics_frame
 	bind_stage()
+	check(stage.custody_count == 0,"custody: opening is not a capture")
 	stage.player.invisible_left = 90.0
 	for slot in stage.player.body._worn.keys(): stage.player.body._remove_binding(slot)
 	e.change_alert(19)
@@ -220,6 +221,11 @@ func run() -> void:
 	e._passed_last_check = true
 	var snap := State.capture(stage)
 	check(State.Slots._can_restore(snap),"security: valid save")
+	check(snap.custody_count == 1,"custody: save completed returns")
+	var invalid_custody := snap.duplicate()
+	for invalid in [-1,1.5,"2"]:
+		invalid_custody.custody_count = invalid
+		check(not State.Slots._can_restore(invalid_custody),"custody: reject invalid count")
 	var bad_stack := snap.duplicate(true)
 	var record: Array = bad_stack.items.records[bad_stack.items.held[left]-1]
 	record[1] = 4
@@ -240,6 +246,7 @@ func run() -> void:
 	broken.shift.units[0].repair_left = 481.0
 	check(not State.Slots._can_restore(broken),"security: reject excess repair time")
 	var legacy := snap.duplicate(true)
+	legacy.erase("custody_count")
 	for key in ["_quiet_seconds","_noise_cooldown","_passed_last_check","_noise_epoch"]: legacy.shift.timers.erase(key)
 	for row in legacy.shift.units:
 		row.erase("noise_epoch")
@@ -254,6 +261,7 @@ func run() -> void:
 		await scene_changed
 		await physics_frame
 		bind_stage()
+		check(stage.custody_count == 1,"custody: restore without another capture")
 		check(absf(e._quiet_seconds-42.0)<0.2 and absf(e._noise_cooldown-12.0)<0.2 and e._passed_last_check,"quiet: restore timing and streak")
 		drone = e.units[0]
 		bag = stage.player.inventory
@@ -302,18 +310,22 @@ func run() -> void:
 	await physics_frame
 	check(not stage.minimap._tracking_units,"security: tracking expires")
 	var carrier = e.units[1]
+	var prior: int = stage.custody_count
 	e._start_escort(carrier)
+	check(stage.custody_count == prior,"custody: escort start pays nothing")
 	e._stage = e.Transfer.RETURN_PLAYER
 	carrier.global_position = e._return_point.move_toward(e.destination_door.global_position,17.0)
 	stage.player.global_position = e._return_point
 	e._trail = PackedVector2Array([stage.player.global_position,carrier.global_position])
 	e._route.assign([{"at":carrier.global_position}])
 	e._advance_escort(0.0)
+	check(stage.custody_count == prior+1,"custody: count actual arrival beyond the reward cap")
 	check(s.command==-1 and e.alert.value==80 and e._stage==e.Transfer.FITTING and carrier.mode==Patrol.Mode.ESCORT,"security: arrival resets terminal without interrupting transfer")
 	if State.Slots.load_run(self,legacy):
 		await scene_changed
 		await physics_frame
 		bind_stage()
+		check(stage.custody_count == 0,"custody: pre-counter saves start at zero")
 		check(e.units[0].repair_left>0 and e.units[0].bonus_claimed and s.command==-1,"security: legacy downtime initialized")
 	else: check(false,"security: load legacy")
 	unload_current_scene()

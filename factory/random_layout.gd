@@ -149,6 +149,8 @@ func _wings(main: Array, ends: Array) -> void:
 	var dy := rng.randi_range(90,200)*(1 if rng.randi()%2 else -1)
 	var west := _wing(Vector2(980,350),-1,main.slice(0,6),ends.slice(0,2))
 	var east := _wing(Vector2(980+gap,350+dy),1,main.slice(6),ends.slice(2))
+	# Each wing has its own row heights. Keep the middle aisle of a two-row wing intact.
+	plan.support_split = Vector3((west[0].x+east[0].x)*0.5, _wing_split(west), _wing_split(east))
 	for i in [0,-1]:
 		var a: Vector2 = west[i]
 		var b: Vector2 = east[i]
@@ -167,6 +169,10 @@ func _wings(main: Array, ends: Array) -> void:
 			_lane(u,v)
 			_lane(v,b)
 	plan.junction = west[0]
+
+func _wing_split(levels: Array) -> float:
+	if levels.size() == 3: return levels[1].y + HALF
+	return (levels[1].y + levels[2].y) * 0.5
 
 func _wing(origin: Vector2, side: int, names: Array, corners: Array) -> Array:
 	var rows: Array = [[2,2,2],[3,3],[2,3,1],[1,3,2],[3,1,2],[2,1,3]][rng.randi_range(0,5)]

@@ -110,7 +110,7 @@ func begin(player, source) -> bool:
 	elif reference_slot in actor.body.SHOULDERS or actor.body.binding_at(reference_slot).kind == Hook.Binding.Kind.REINFORCEMENT_BELT:
 		back = actor.marker.to_local(source.interaction_point()).y >= 0.0
 		# Keep the rear sleeve animation registered to its zipper, even when locked.
-		if back and actor.body.is_worn(&"armbinder") and not actor.body.wearing_prayer_sleeve(): reference_slot = &"armbinder"
+		if back and actor.body.is_worn(&"armbinder") and not actor.body.prayer_pose(): reference_slot = &"armbinder"
 	else:
 		back = actor.body.binding_at(reference_slot).hook_target(reference_slot).back
 	reference_item = actor.body.binding_at(reference_slot)
@@ -200,7 +200,7 @@ func _refresh_portrait() -> void:
 			points.erase(slot)
 			continue
 		var spec: Dictionary = item.hook_target(slot, back) if item else {}
-		if spec.is_empty() or spec.back != back or actor.body.covered_by_suit(slot) or actor.body.prayer_covers(slot):
+		if spec.is_empty() or spec.back != back or actor.body.covered_by_suit(slot):
 			points.erase(slot)
 			continue
 		if points.has(slot): continue
@@ -269,7 +269,7 @@ func _ready() -> void:
 		portrait.size = Vector2(530, 1050)
 		if reference_slot in Hook.Binding.FACE_HOOKS: portrait.size.y = 1650
 		elif back and (reference_item.upper_rope or reference_slot in Hook.Binding.ARM_HOOKS): portrait.size.y = 650
-		elif back and (reference_item.is_sleeve or actor.body.wearing_prayer_sleeve()): portrait.size.y = 470
+		elif back and (reference_item.is_sleeve or actor.body.prayer_pose()): portrait.size.y = 470
 		_model = portrait
 	field.add_child(_model)
 	_refresh_portrait()
@@ -627,7 +627,7 @@ func _pose(dt: float) -> void:
 	if reference_item.is_sleeve and hook.mount_height == Hook.Height.MEDIUM and reference.enabled and points.has(Hook.Binding.JACKET_UPPER):
 		rest_y += 8.0
 	var center := Feet.center * feet.scale if feet else Vector2(leather.size.x * 0.5 if leather else 265.0, reference.anchor.y)
-	var fit_targets: bool = reference_item.kind in Hook.Binding.JACKET_PARTS or (back and actor.body.wearing_prayer_sleeve())
+	var fit_targets: bool = reference_item.kind in Hook.Binding.JACKET_PARTS or (back and actor.body.prayer_pose())
 	for point: Contact in points.values():
 		if not point.enabled: continue
 		if point.slot in Hook.Binding.FACE_HOOKS or point.slot in Hook.Binding.ARM_HOOKS or point.slot in Hook.Binding.LEG_HOOKS or point.slot == &"armbinder_wrist_band" or (

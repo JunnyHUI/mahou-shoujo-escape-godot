@@ -257,6 +257,9 @@ func _toggle(i: int) -> void:
 
 func _action_caption(i: int) -> void:
 	var button := switches[i]
+	if ids[i] == &"miracle":
+		button.text = "自带" if levels[i] else ""
+		return
 	var detail := choice == i or rows[i].is_hovered() or button.is_hovered()
 	if button.disabled:
 		button.text = "差 %d 栏" % (used + Skills.COST[ids[i]] - build.capacity()) if detail and levels[i] else ""
@@ -290,7 +293,7 @@ func _refresh_loadout() -> void:
 		rows[i].queue_redraw()
 		var missing: int = used + Skills.COST[id] - build.capacity()
 		var button := switches[i]
-		button.disabled = not on and (not level or missing > 0)
+		button.disabled = id == &"miracle" or (not on and (not level or missing > 0))
 		button.mouse_filter = Control.MOUSE_FILTER_IGNORE if button.disabled else Control.MOUSE_FILTER_STOP
 		# The action sits inside the row, so directional focus cannot infer its neighbor.
 		rows[i].focus_neighbor_right = ^"." if button.disabled else rows[i].get_path_to(button)
@@ -300,7 +303,10 @@ func _refresh_loadout() -> void:
 		button.accessibility_name = action + " " + Skills.NAMES[id]
 		var state := "已装备" if on else (tr("%d 级") % level if level else "未解锁")
 		rows[i].accessibility_name = "%s，%s，占 %d 栏" % [Skills.NAMES[id], state, Skills.COST[id]]
-		if level and button.disabled: rows[i].accessibility_name += "，" + action
+		if id == &"miracle":
+			button.accessibility_name = "自带技能"
+			rows[i].accessibility_name = "变身，%s，自带技能" % state
+		elif level and button.disabled: rows[i].accessibility_name += "，" + action
 		var jump := shortcuts[i]
 		jump.visible = on
 		if on:
@@ -338,12 +344,14 @@ func _select(index: int) -> void:
 	var selected := build.chosen_rank(id)
 	var state := "已装备" if build.skills.has(id) else "未装备"
 	status.text = "%d 级　·　%s　·　占 %d 栏" % [selected,state,Skills.COST[id]] if level else "未解锁　·　占 %d 栏" % Skills.COST[id]
+	if id == &"miracle":
+		status.text = "%d 级　·　自带技能" % selected if level else "未解锁　·　自带技能"
 	if id == &"firearms" and level:
 		status.text += "　·　%d 发" % Skills.Firearm.capacity(selected,build.points.z+build.extra_spell_slots)
 	status.add_theme_color_override("font_color", Style.Mint if build.skills.has(id) else Style.Quiet)
 	var count: int = build.progress.tapes.get(id, 0)
 	tape.texture = preload("res://factory_loot.gd").Tapes[category]
-	detail_action.visible = level > 0
+	detail_action.visible = level > 0 and id != &"miracle"
 	var needed := _needed_slots()
 	detail_action.disabled = needed > 0 and not build.can_adjust_slots(needed)
 	if detail_action.disabled:
@@ -354,8 +362,8 @@ func _select(index: int) -> void:
 		detail_action.text = "卸下" if build.skills.has(id) else "装上"
 	detail_action.accessibility_name = detail_action.text + "　" + Skills.NAMES[id]
 	detail_action.add_theme_color_override("font_color", Style.Gold if needed else Art.Jade)
-	goal.position.x = 899 if level else 1125
-	progress.size.x = 122 if level else 318
+	goal.position.x = 899 if detail_action.visible else 1125
+	progress.size.x = 122 if detail_action.visible else 318
 	progress.text = "已满级" if level == 3 else ("" if level else "带出同名录像带　") + Skills.progress(count,id)
 	if id == &"miracle" and level < 3: progress.text = "击败铁男"
 	progress.add_theme_color_override("font_color", Style.Mint if level == 3 else Style.Gold)
@@ -416,7 +424,7 @@ func _paint() -> void:
 	var count: int = build.progress.tapes.get(id, 0)
 	var goals := Skills.thresholds(id)
 	var start: int = goals[level - 1] if level else 0
-	var track := Rect2(755, 680, 274 if level else 500, 8)
+	var track := Rect2(755, 680, 274 if detail_action.visible else 500, 8)
 	if id == &"miracle":
 		_meter(track,level,3,Style.Mint if level==3 else Style.Gold)
 	elif level < 3:

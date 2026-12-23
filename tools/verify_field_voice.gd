@@ -14,6 +14,30 @@ func quiet(v) -> void:
 	heard.clear()
 	generic.clear()
 
+func check_hop_voice(p, v) -> void:
+	quiet(v)
+	v.muted_by_menu=true
+	v.field_action(&"hop",0,0,false)
+	v.muted_by_menu=false
+	check(not v.playing and v.next_hop_ms==0,"muted hop keeps voice ready")
+	var start := Time.get_ticks_msec()
+	p.action_reported.emit("",&"hop")
+	var deadline: int=v.next_hop_ms
+	check(v.playing and v.stream.resource_path.contains("/field/hop") and deadline>=start+2000 and deadline<=Time.get_ticks_msec()+2000,"first hop starts two-second cooldown")
+	quiet(v)
+	v.field_action(&"hop_bound",0,0,false)
+	check(not v.playing and not v.pending_line.is_valid(),"silent repeat is not queued")
+	v.field_action(&"punch",0,0,false)
+	var attack=v.stream
+	p.action_reported.emit("",&"hop")
+	v.field_action(&"hop_ankle",0,0,false)
+	v.field_action(&"hop",0,0,true)
+	check(v.playing and attack.resource_path.contains("/field/punch") and v.stream==attack and v.next_hop_ms==deadline,"hop variants preserve other speech and share the original deadline")
+	v.next_hop_ms=Time.get_ticks_msec()
+	v.field_action(&"hop",0,0,true)
+	check(v.playing and v.stream.resource_path.contains("/field/hop_muffled/") and v.next_hop_ms>Time.get_ticks_msec(),"hop resumes at expiry")
+	quiet(v)
+
 func check_hook(stage, hud) -> void:
 	var p=stage.player
 	var hook=p.hook_sources[0]
@@ -49,6 +73,7 @@ func run() -> void:
 	var hud=s.get_node("Overlay/Location")
 	var v=hud.hero_voice
 	listen(hud)
+	check_hop_voice(p,v)
 	for cue in Barks.MOMENTS:
 		for tier in [1,2]:
 			var clip=load(v.ROOT+"field/%s/%d-01.wav"%[cue,tier])

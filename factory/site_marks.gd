@@ -20,7 +20,7 @@ const Bands := {
 }
 const Sides := {&"shoulder_left":-1, &"shoulder_right":1, &"tape_left":-1, &"tape_right":1}
 
-static func draw(c: Control, slot: StringName, item: Binding, at: Vector2, edge: float, hue: Color) -> void:
+static func draw(c: Control, slot: StringName, item: Binding, at: Vector2, edge: float, hue: Color, prayer: bool) -> void:
 	var mark: Gear.Mark = Gear.ByKind[item.kind]
 	c.draw_set_transform(at - Vector2.ONE*edge*.5, 0, Vector2.ONE * edge/32.0)
 	var small_cuff := mark == Gear.Mark.CUFFS and slot in [&"fingers",&"toes"]
@@ -39,7 +39,7 @@ static func draw(c: Control, slot: StringName, item: Binding, at: Vector2, edge:
 			for i in count:
 				c.draw_circle(Vector2(-3,16+(2*i-count+1)*3.5),2,hue,true,-1,true)
 		elif slot in [&"armbinder_upper_band",&"armbinder_wrist_band"]:
-			var y := 5 if slot == &"armbinder_upper_band" else 27
+			var y := 5 if (slot == Binding.JACKET_UPPER) != prayer else 27
 			c.draw_line(Vector2(8,y+1),Vector2(23,y-2),hue,3,true)
 	c.draw_set_transform(Vector2.ZERO)
 

@@ -1,6 +1,7 @@
 extends Control
 
 const Terms := preload("res://factory/terms.gd")
+const Presets := preload("res://factory/terms_presets.gd")
 
 const Night := preload("res://factory/night_ui.gd")
 const BuildMode := preload("res://factory/build_mode.gd")
@@ -20,6 +21,7 @@ const Device := preload("res://factory/input_device.gd")
 const Finish := preload("res://factory/interface_finish.gd")
 const NightSky := preload("res://factory/art/title_sky.svg")
 var draft := {}
+var presets := Presets.new()
 var opening_seed := randi()
 var initial := SpinBox.new()
 const Strip := preload("res://factory/shift_strip.gd")
@@ -155,7 +157,11 @@ func _ready() -> void:
 		level.text = Alert.NAMES[tier]
 		level.add_theme_color_override("font_color",Strip.Tones[tier])
 	)
-	number.value_changed.emit(0.0)
+	var last: Dictionary = presets.entries.get(Presets.LAST,{})
+	draft = last.get("selected",{}).duplicate()
+	number.set_value_no_signal(last.get("alert",0))
+	number.value_changed.emit(number.value)
+	hardcore.button_pressed = last.get("hardcore",false)
 
 	start_button.get_node("Arrow").add_theme_color_override("font_color",Finish.Ink)
 	_style_button(start_button, true)
@@ -528,6 +534,7 @@ func _open_abilities(scene := "") -> void:
 func _terms(scene: String, build) -> void:
 	var page := preload("res://factory/terms_menu.gd").new()
 	page.build = build
+	page.presets = presets
 	page.selected = draft.duplicate()
 	page.opening_seed = opening_seed
 	page.alert = Alert.initial
@@ -542,7 +549,7 @@ func _terms(scene: String, build) -> void:
 		_open_abilities.call_deferred(scene))
 	page.confirmed.connect(func():
 		remember.call()
-		if draft.has("no_cargo") or not Archive.prepare(self,build,_terms.bind(scene,build),_enter.bind(scene)): _enter([],scene))
+		_enter(page.cargo,scene))
 	add_child(page)
 
 func _enter(keys: Array, scene: String) -> void:
@@ -551,16 +558,14 @@ func _enter(keys: Array, scene: String) -> void:
 
 func _start(keys: Array, scene: String) -> void:
 	var tree := get_tree()
-	if keys: tree.set_meta(Archive.Pool.PENDING,keys)
-	if scene != DebugScene:
-		tree.set_meta(Terms.PENDING,draft.duplicate())
-		tree.set_meta(Terms.DRAFT_SEED,opening_seed)
 	if tree.change_scene_to_file(scene) != OK:
-		if keys: tree.remove_meta(Archive.Pool.PENDING)
-		if tree.has_meta(Terms.PENDING): tree.remove_meta(Terms.PENDING)
-		if tree.has_meta(Terms.DRAFT_SEED): tree.remove_meta(Terms.DRAFT_SEED)
 		$Menu.show()
 		start_button.grab_focus()
+		return
+	if keys: tree.set_meta(Archive.Pool.PENDING,keys)
+	if scene != DebugScene:
+		presets.start(tree,draft,Alert.initial,Alert.hardcore_requested)
+		tree.set_meta(Terms.DRAFT_SEED,opening_seed)
 
 func _guide_link(caption: String, x: int, help: bool) -> void:
 	var button := Button.new()

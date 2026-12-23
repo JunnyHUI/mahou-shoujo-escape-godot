@@ -17,12 +17,43 @@ func capture(label: String) -> void:
 	shot.resize(960,540,Image.INTERPOLATE_LANCZOS)
 	check(shot.save_png(path) == OK, "capture " + label)
 
+func check_overlap(target, at: Vector2, inward: Vector2) -> void:
+	var p = current_scene.player
+	current_scene.camera.reset_smoothing()
+	current_scene.camera.force_update_scroll()
+	var spring = current_scene.mana_springs.front()
+	var original: Vector2 = spring.global_position
+	var mana: float = p.mana
+	p.mana = 0
+	spring.global_position = p.global_position + inward * 18
+	current_scene._item_area = Rect2()
+	check(current_scene._spring_in_reach(spring) and current_scene.interaction_target() == target, "nearer contact wins over spring " + str(at))
+	check(current_scene.interaction_target(spring.global_position, true) == spring, "click nearby spring")
+	spring.global_position = at + inward * 8
+	check(current_scene.interaction_target() == spring, "nearer spring wins")
+	check(current_scene.interaction_target(at, true) == target, "direct contact inside spring " + str(at))
+	var reserve: float = p.mana_stored
+	p.mana = p.mana_limit
+	p.mana_stored = p.mana_storage_capacity
+	check(current_scene.interaction_target() == target, "full mana leaves contact available")
+	p.mana_stored = reserve
+	spring.global_position = original
+	current_scene._item_area = Rect2()
+	p.mana = mana
+
 func run() -> void:
 	var slots = load("res://factory/save_slots.gd")
 	change_scene_to_file(slots.DEBUG_MAP)
 	await scene_changed
 	await physics_frame
 	var p = current_scene.player
+	var gate = current_scene.cell_gate
+	for side in [-1, 1]:
+		var handle: Vector2 = gate.interaction_point(side)
+		var outward: Vector2 = gate.face_normal() * side
+		p.marker.global_rotation = Vector2.DOWN.angle_to(-outward)
+		p.apply_fitted_posture(p.Posture.STANDING, handle + outward * 10)
+		check_overlap(gate, handle, outward)
 	var body = p.body
 	var hud = current_scene.get_node("Overlay/Location")
 	body.primary_family = Binding.Family.LEATHER
@@ -115,6 +146,7 @@ func run() -> void:
 	check(not p.posture_just_changed, "posture settled before measuring recovery")
 	await process_frame
 	check(current_scene.interaction_target()==hook and hud.prompt_target==hook and hud.door_prompt.visible, "normal hook prompt")
+	check_overlap(hook, hook.interaction_point(), hook.inward)
 	await capture("hook-field")
 	var interact := InputEventAction.new()
 	interact.action = &"interact"

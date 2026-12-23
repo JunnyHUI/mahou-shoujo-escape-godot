@@ -185,9 +185,12 @@ func _select(index: int) -> void:
 	_line("魔法币","+%d" % row.coins,Night.Gold)
 	var breakdown := "警戒 +%d    紧缚奖励 +%d" % [row.alert_bonus,row.bound]
 	if row.relic_coins: breakdown += "    道具 +%d" % row.relic_coins
-	var files: int = row.coins-row.alert_bonus-row.bound-row.relic_coins
+	var custody_bonus: int = row.get("custody_bonus",0)
+	var files: int = row.coins-row.alert_bonus-row.bound-row.relic_coins-custody_bonus
 	if files: breakdown += "    资料 +%d" % files
 	info.add_child(Style.label(breakdown,16,Style.Quiet))
+	if row.get("custody_count",0):
+		_line("收押 %d 次" % row.custody_count,"额外 +%d 魔法币" % custody_bonus,Night.Gold)
 	var tiers: Array = row.tiers
 	_section("带回资料   ·   %d 份" % (tiers[0]+tiers[1]+tiers[2]))
 	var names := ["普通","罕见","稀有"]

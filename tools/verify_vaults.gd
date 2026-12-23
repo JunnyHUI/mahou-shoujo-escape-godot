@@ -230,11 +230,18 @@ func check_card_owners():
 	var bag = current_scene.player.inventory
 	var old = e._reserve[1].cargo.pop_back()
 	bag.pockets[0] = old
+	var exit_code = current_scene.exit_gate.access_code
+	var safe = current_scene.mission.vault
+	var index = safe.loot.find_custom(func(item):return item.key_for==exit_code)
+	check(index>=0,"exit card in mission safe")
+	bag._merge_stack(old,safe.loot.pop_at(index))
 	var key = Loot.master_key()
 	bag.pockets[1] = key
+	await reload_run()
+	check(current_scene.player.inventory.pockets[0].has_key(exit_code) and current_scene.player.inventory.pockets[0].is_vault_card(),"mixed card stack survives load")
 	await check_rotation()
 	bag = current_scene.player.inventory
-	check(not bag.pockets[0] and bag.pockets[1].key_for == key.key_for, "pocket card returned, ordinary key preserved across reload")
+	check(bag.pockets[0].key_for==exit_code and bag.pockets[0].quantity==1 and bag.pockets[1].key_for == key.key_for, "only expired PIN returned, access card and key preserved across reload")
 	e = current_scene.get_node("PatrolEncounter")
 	var guard = e.units[0]
 	var normal = Loot.restraint_key()

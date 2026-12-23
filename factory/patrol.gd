@@ -265,6 +265,11 @@ func _build_route() -> void:
 	_route.add_point(Vector2(-r,r), Vector2(0,h), Vector2(0,-h))
 	_route.add_point(Vector2.ZERO, Vector2(-h,0))
 
+static func corner_radius(points: PackedVector2Array, index: int) -> float:
+	var corner := points[index]
+	var shorter := minf(corner.distance_to(points[index-1]), corner.distance_to(points[(index+1)%points.size()]))
+	return minf(11.0, shorter * 0.4)
+
 func assign_circuit(points: PackedVector2Array, start_index: int) -> void:
 	paths.invalidate()
 	_hall_circuit = true
@@ -280,7 +285,7 @@ func assign_circuit(points: PackedVector2Array, start_index: int) -> void:
 			_hall_circuit = false
 		var before := corner - points[index - 1]
 		var after := points[(index + 1) % points.size()] - corner
-		var radius := minf(11.0, minf(before.length(), after.length()) * 0.4)
+		var radius := corner_radius(points, index)
 		var entry := before.normalized() * radius
 		var exit := after.normalized() * radius
 		_route.add_point(corner - _start - entry, Vector2.ZERO, entry * 0.55)
@@ -453,6 +458,7 @@ func begin_chase(announce := true) -> void:
 	if mode == Mode.CHASE:
 		return
 	mode = Mode.CHASE
+	if kind == Kind.DRONE: special.cooldown = maxf(special.cooldown,0.6)
 	attack_wait = 0.0
 	if kind == Kind.DRONE:
 		flight_height = Item.Height.MEDIUM
@@ -541,7 +547,9 @@ func _update_behavior(delta: float) -> void:
 				offset = target - global_position
 			if seen and not pursuing_decoy and plan_attack(offset,delta): return
 			# A drone can descend between spotting a target and its first hit.
-			if (pursuing_decoy or actor.invisible_left <= 0.0) and offset.length_squared() <= attack_radius * attack_radius and has_line_to(target):
+			# Iron can strike from across the doorway. Keep closing between attacks.
+			var stop_range := BOX_REACH if iron and not pursuing_decoy else attack_radius
+			if (pursuing_decoy or actor.invisible_left <= 0.0) and offset.length_squared() <= stop_range * stop_range and has_line_to(target):
 				rotation = offset.angle()
 				if pursuing_decoy:
 					_animate_travel(delta, 0.0)
@@ -574,6 +582,10 @@ func _update_behavior(delta: float) -> void:
 			status_changed.emit()
 	else:
 		_patrol(delta)
+
+func face_last_sighting() -> void:
+	if mode == Mode.CHASE and not global_position.is_equal_approx(last_seen):
+		rotation = global_position.angle_to_point(last_seen)
 
 func plan_attack(offset: Vector2, _delta: float) -> bool:
 	return special.begin(self,offset)

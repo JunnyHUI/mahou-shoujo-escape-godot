@@ -4,7 +4,7 @@ const Terms := preload("res://factory/terms.gd")
 
 enum Posture { STANDING, SITTING, SUPINE, CROUCHING }
 enum PhysicalCue { EXHAUSTED, UNSTEADY, STEADIED, FELL }
-enum NoiseCue { HEELS, CONTAINER, FALL, VENT, ALARM, CLIMAX, BELL_SMALL, BELL_MEDIUM, BELL_LARGE, HOOK_BREAK, MONITOR }
+enum NoiseCue { HEELS, CONTAINER, FALL, VENT, ALARM, CLIMAX, BELL_SMALL, BELL_MEDIUM, BELL_LARGE, HOOK_BREAK, MONITOR, CONTAINER_SMALL }
 signal noise_made(cue: NoiseCue, origin: Vector2)
 signal hop_landed(sprinting: bool)
 signal zipper_opened(forced: bool)
@@ -69,6 +69,8 @@ const BOLT_MAX_DAMAGE := 9
 const BOLT_DEVIATION_PER_LEVEL := 0.15
 signal bolt_fired(direction: Vector2, target: Node2D, charge: float, damage: int)
 var bolt_charge := 0.0
+var bolt_front := Vector2.ZERO
+var bolt_aim := Vector2.ZERO
 var _bolt_source: StringName
 var _pending_bolt := {}
 var bolt_pending: bool:
@@ -303,6 +305,7 @@ const INVENTORY_PROFILES := [&"mouth", &"hand", &"foot"]
 const PICKUP_ORDER := [Inventory.Slot.LEFT_HAND, Inventory.Slot.RIGHT_HAND, Inventory.Slot.MOUTH, Inventory.Slot.FEET]
 signal foot_item_placed(item: Item)
 signal item_to_ground(item: Item, at_side: bool)
+signal discard_choice_requested(slot: int, stack: Item)
 const MovementStep := preload("res://player/movement_step.gd")
 const HOP_WINDUP := 2.0
 const HOP_DISTANCE := 12.0
@@ -435,6 +438,8 @@ var stamina := BASE_STAMINA:
 			stamina_changed.emit()
 var door_resistance: Callable
 var _gripped_move: Callable
+var _grip_trace: Array[Vector3] = []
+var _grip_span := 0.0
 var _grip_reverse_axis := Vector2.ZERO
 var _contact_offset := Vector2.ZERO
 var _holding_round_knob := false
@@ -798,6 +803,8 @@ func cast_spell(spell: Spell, point: StringName = &"", fixture: Node2D = null, h
 		_cast_slot = point
 		_cast_target = null if spell == BOLT and body.blindfold_level > 0 else target
 		if spell == BOLT:
+			bolt_front = Vector2.UP.rotated(marker.global_rotation)
+			bolt_aim = Vector2.ZERO
 			_bolt_source = held_by
 			bolt_charge = 0.0
 			marker.queue_redraw()
@@ -820,7 +827,7 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 	cast_progress = 0.0
 	if spell == BOLT:
 		if result == Spell.Result.SUCCESS:
-			var direction := Vector2.UP.rotated(marker.global_rotation)
+			var direction := Vector2.UP.rotated(marker.global_rotation) if bolt_aim.is_zero_approx() else bolt_aim
 			var level := body.blindfold_level
 			if level > 0:
 				target = null
@@ -829,6 +836,8 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 			var damage := roundi(lerpf(BOLT_MIN_DAMAGE, BOLT_MAX_DAMAGE, bolt_charge))
 			bolt_fired.emit(direction, target if is_instance_valid(target) else null, bolt_charge, damage)
 		_bolt_source = &""
+		bolt_aim = Vector2.ZERO
+		bolt_front = Vector2.ZERO
 		bolt_charge = 0.0
 		marker.queue_redraw()
 	if result == Spell.Result.SUCCESS:
@@ -896,6 +905,19 @@ func preserve_arm_cast() -> void:
 		_arm_method=cast_method(casting)
 		_arm_chance=cast_chance(casting,_arm_method)
 
+func _aim_bolt() -> void:
+	if capture_arm or steering_decoy or restraint_controls: return
+	var input := movement_keys()
+	if input.is_zero_approx(): input = movement_stick(true)
+	if input.is_zero_approx(): return
+	if bolt_front.is_zero_approx(): bolt_front = Vector2.UP.rotated(marker.global_rotation)
+	var angle := bolt_front.angle_to(input)
+	# Straight back has no preferred side. Keep the previous aim on that boundary.
+	if is_equal_approx(absf(angle),PI):
+		if bolt_aim.is_zero_approx(): bolt_aim = bolt_front
+		return
+	bolt_aim = bolt_front.rotated(clampf(angle,-PI/2,PI/2))
+
 func _advance_cast(delta: float) -> void:
 	var method := cast_method(casting) if _arm_method==Spell.Method.NONE else _arm_method
 	if method == Spell.Method.NONE or (casting.effect == Spell.Effect.UNLOCK and not _valid_cast_lock(casting, _cast_slot, _cast_target)):
@@ -909,6 +931,7 @@ func _advance_cast(delta: float) -> void:
 	else:
 		cast_progress = minf(1.0, cast_progress + delta / seconds)
 	if casting == BOLT:
+		_aim_bolt()
 		marker.queue_redraw()
 	if not is_equal_approx(cast_progress, 1.0):
 		return
@@ -1099,10 +1122,14 @@ func _commit_transfer(source: int, destination: int) -> void:
 func discard_selected() -> void:
 	discard_slot(inventory.selected)
 
-func discard_slot(slot: int) -> void:
+func discard_slot(slot: int, member: Item = null, whole_stack := false) -> void:
 	if locked:
 		return
-	var item := inventory.remove_at(slot)
+	var stack := inventory.item_at(slot)
+	if not member and not whole_stack and stack and stack.quantity > 1 and stack.key_group():
+		discard_choice_requested.emit(slot, stack)
+		return
+	var item := inventory.remove_at(slot, member)
 	if item:
 		voluntary_action.emit()
 		item_to_ground.emit(item, false)
@@ -1512,9 +1539,9 @@ func _in_contact_area(profile: StringName, point: Vector2, on_ground: bool) -> b
 
 # Preview only. Height checks for actual transfers still use the current posture.
 func can_crouch_pickup(slot: int, height: int) -> bool:
-	return (posture == Posture.STANDING and height == Item.Height.LOW and body.arm_grade == 0
+	return (posture == Posture.STANDING and height == support_height() and body.arm_grade == 0
 		and Inventory.is_hand(slot) and Inventory.is_hand(inventory.selected) and inventory.handle_slot < 0
-		and not step.active and support_height() == Item.Height.LOW)
+		and not step.active)
 
 func crouch_receiving_slot(item: Item, height: int, point: Vector2) -> int:
 	var selected := inventory.selected
@@ -1588,7 +1615,8 @@ func _can_pickup(slot: Inventory.Slot, item: Item, point: Vector2, on_support_su
 	return reaches_item(slot, item, point, on_support_surface, hand_contact)
 
 func reaches_item(slot: Inventory.Slot, item: Item, point: Vector2, resting: bool, hand_contact := Vector2.INF) -> bool:
-	return reaches_height(slot, item.height, point, resting, hand_contact)
+	# A settled item on a worktop is above the floor under it.
+	return reaches_height(slot, item.height, point, resting and item.height == support_height(), hand_contact)
 
 func reaches_height(slot: Inventory.Slot, height: int, point: Vector2, resting := false, hand_contact := Vector2.INF) -> bool:
 	var same_support := resting and support_height_at(point) == support_height()
@@ -1634,6 +1662,8 @@ func begin_grip(handle: Vector2, pull: Callable, round_knob := false, reverse_ax
 		marker.force_update_transform()
 	_contact_offset = offset.rotated(-marker.global_rotation)
 	_grip_aim_rotation = marker.rotation
+	_grip_trace.clear()
+	_grip_span = 0.0
 	_gripped_move = pull
 	pointer_steering = false
 	queue_redraw()
@@ -1658,6 +1688,21 @@ func grip_owner() -> Object:
 
 func grip_contact() -> Vector2:
 	return global_position + _contact_offset.rotated(marker.global_rotation)
+
+# Slow pointer drags cross the input dead zone in short full-speed bursts.
+func _sample_grip(delta: float) -> void:
+	var point := grip_contact()
+	_grip_trace.append(Vector3(point.x, point.y, delta))
+	_grip_span += delta
+	while _grip_span - _grip_trace[0].z >= 0.15:
+		_grip_span -= _grip_trace.pop_front().z
+
+func slow_pull() -> bool:
+	if uses_scoot(): return true
+	if step.active or _grip_trace.is_empty(): return false
+	var start := _grip_trace[0]
+	var travel := grip_contact().distance_to(Vector2(start.x, start.y))
+	return travel <= base_move_speed() * 0.5 * _grip_span + 0.001
 
 func _pivot_grip(turn: float) -> void:
 	# Sweep the body around the same local contact point on the handle.
@@ -2549,6 +2594,7 @@ func _travel_rotation() -> float:
 	return _grip_aim_rotation if _gripped_move.is_valid() else marker.rotation
 
 func _update_motion(delta: float) -> void:
+	if _gripped_move.is_valid(): _sample_grip(delta)
 	if is_instance_valid(tow_source):
 		velocity = Vector2.ZERO
 		return

@@ -4,6 +4,8 @@ const Binding := preload("res://player/restraint.gd")
 enum Rarity { COMMON = 1, UNCOMMON, RARE }
 const RECORDING_LIMIT := 3
 const SHARD_LIMIT := 3
+const KEY_LIMIT := 6
+const CARD_LIMIT := 4
 var is_shard := false
 enum Category { DOCUMENT, RECORDING, TOOL, KEY }
 const RARITY_NAMES := ["", "普通", "罕见", "稀有"]
@@ -52,8 +54,20 @@ func category_label() -> String:
 func rarity_label() -> String:
 	return RARITY_NAMES[rarity]
 
+func key_group() -> StringName:
+	if use_method != Binding.Method.KEY: return &""
+	if is_vault_card() or String(key_for).begins_with("access_") or key_for == &"exit_access": return &"card"
+	if key_for == &"restraint": return &"restraint"
+	if key_for == &"" and not reusable: return &"master"
+	if String(key_for).begins_with("room_"): return &"room"
+	if String(key_for).begins_with("safe_"): return &"safe"
+	return &""
+
+func key_limit() -> int:
+	return CARD_LIMIT if key_group() == &"card" else KEY_LIMIT
+
 func stackable() -> bool:
-	return is_shard or document_id != &"" or recording_id != &""
+	return is_shard or document_id != &"" or recording_id != &"" or key_group() != &""
 
 func stack_items() -> Array:
 	return [self] + stack_members
@@ -63,20 +77,30 @@ func documents() -> Array:
 
 func mixed_stack() -> bool:
 	for file in stack_members:
-		if file.document_id != document_id or file.recording_id != recording_id:
+		if file.document_id != document_id or file.recording_id != recording_id or file.key_for != key_for:
 			return true
 	return false
 
 func stack_name() -> String:
 	if not mixed_stack(): return display_name
+	if use_method == Binding.Method.KEY:
+		if key_group() == &"card": return "卡片"
+		return "房间钥匙" if key_group() == &"room" else "保险柜钥匙"
 	return "录像带" if recording_id else "资料"
 
 func inventory_label() -> String:
+	if quantity == 1 and use_method == Binding.Method.KEY: return display_name
 	return "%s ×%d" % [stack_name(), quantity] if stackable() else display_name
 
 func stack_summary() -> String:
 	if not mixed_stack():
 		return ""
+	if use_method == Binding.Method.KEY:
+		var names := PackedStringArray()
+		var cards := key_group() == &"card"
+		for key in stack_items():
+			names.append(key.inspection_note if key.is_vault_card() else key.display_name)
+		return ("\n" if cards else "、").join(names)
 	var counts := {}
 	var types := {}
 	for file in stack_items():
@@ -89,6 +113,9 @@ func stack_summary() -> String:
 		lines.append("%s ×%d　%s" % [file.display_name, counts[id], file.rarity_label()])
 	return "\n".join(lines)
 
+var _pick_bonus := 0
+var last_pick_use: bool:
+	get: return _pick_bonus == 1 and remaining_uses == 1
 var uses_spent := 0
 var remaining_uses: int:
 	get: return maximum_uses - uses_spent
@@ -106,11 +133,49 @@ func is_vault_card() -> bool:
 func is_room_key() -> bool:
 	return is_room_code(key_for)
 
+func matching_key(code: StringName) -> Resource:
+	if not code or use_method != Binding.Method.KEY: return null
+	if key_for == code: return self
+	for key in stack_members:
+		if key.key_for == code: return key
+	return null
+
+func has_key(code: StringName) -> bool:
+	return matching_key(code) != null
+
+# Keep every original resource intact, including the one representing the stack.
+func detach_key(member: Resource) -> Resource:
+	if member != self:
+		stack_members.erase(member)
+		quantity -= 1
+		member.height = height
+		return self
+	if stack_members.is_empty(): return null
+	var next: Resource = stack_members.pop_front()
+	next.height = height
+	next.stack_members.append_array(stack_members)
+	next.quantity = quantity - 1
+	stack_members.clear()
+	quantity = 1
+	return next
+
+func recall_pins(cards: Dictionary) -> Resource:
+	if key_group() != &"card": return self
+	var remaining: Resource = self
+	for member in stack_items():
+		if member.is_vault_card():
+			cards[member.key_for] = member
+			remaining = remaining.detach_key(member)
+	return remaining
+
 func opens_lock(lock_kind: StringName) -> bool:
 	if String(lock_kind).begins_with("pin_"): return false
-	if String(lock_kind).begins_with("access_"):
-		return usable() and use_method == Binding.Method.KEY and key_for == lock_kind
-	return usable() and lock_kind != &"" and use_method in [Binding.Method.KEY, Binding.Method.PICK] and (key_for == &"" or key_for == lock_kind)
+	if String(lock_kind).begins_with("access_") or lock_kind == &"exit_access":
+		var card := matching_key(lock_kind)
+		return card != null and card.usable()
+	if not usable() or not lock_kind or use_method not in [Binding.Method.KEY, Binding.Method.PICK]:
+		return false
+	return not key_for or has_key(lock_kind)
 
 func can_use_on(binding: Binding, point: StringName = &"") -> bool:
 	if binding and binding.kind == Binding.Kind.LATEX_SUIT_II:
@@ -121,10 +186,17 @@ func can_use_on(binding: Binding, point: StringName = &"") -> bool:
 		return binding.locked_at(point) and opens_lock(binding.lock_kind)
 	return usable() and binding.allows(use_method)
 
+func apply_pick_limit(dexterity: int, last_use := false) -> void:
+	if use_method != Binding.Method.PICK: return
+	var base := maximum_uses - _pick_bonus
+	# A tool extracted on its bonus use must survive a change of build.
+	_pick_bonus = int(dexterity >= 5 or (last_use and uses_spent == base))
+	maximum_uses = base + _pick_bonus
+
 func use_once() -> float:
 	if not usable():
 		return 0.0
-	if is_shard and quantity > 1:
+	if quantity > 1 and (is_shard or (use_method == Binding.Method.KEY and not reusable)):
 		stack_members.pop_back()
 		quantity -= 1
 	elif not reusable:

@@ -60,7 +60,6 @@ static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback:
 	trial.pleasure = actor.pleasure
 	trial.subject = lock.display_name if lock is Binding else lock.pick_label
 	if saved.is_empty():
-		if actor.build.points.y >= 5: trial.miss_limit += 1
 		var dex: int = actor.dexterity_at(part)
 		if lock is Binding:
 			trial.layout(lock.difficulty, lock.action_dexterity(dex))

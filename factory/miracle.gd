@@ -1,7 +1,7 @@
 extends Node2D
 
+const Face := preload("res://factory/command_face.gd")
 const SkillName: String = preload("res://player/skills.gd").NAMES[&"miracle"]
-const Field := preload("res://factory/playfield.gd")
 const Costume := preload("res://factory/art/miracle.png")
 const Emblem := preload("res://factory/art/miracle_icon.svg")
 const Gold := Color("#ffe098")
@@ -17,6 +17,9 @@ var portrait := TextureRect.new()
 var cut := Control.new()
 var trail := PackedVector2Array()
 var beam_end := Vector2.ZERO
+var charge_display := 0.0
+var charge_flash := 0.0
+var glow_time := 0.0
 var intro := 0.0
 var previous_speed := 1.0
 
@@ -37,12 +40,16 @@ func install(world) -> void:
 	hud.console.portrait.add_child(portrait)
 	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.focus_mode = Control.FOCUS_NONE
-	button.flat = true
+	Face.skin(button,2,4,Color("#292949"))
+	button.get_theme_stylebox("normal").border_color = Gold.darkened(.25)
+	button.add_theme_stylebox_override("disabled",Face.Style.box(Color("#292949"),Color("#50506b"),2,0,6))
 	button.size = Vector2(166,52)
 	button.accessibility_name = SkillName
 	button.pressed.connect(activate)
 	button.draw.connect(_button_art)
-	hud.add_child(button)
+	hud.transformation_button = button
+	hud.console.spell_dock.add_child(button)
+	button.position = Vector2(5, -button.size.y - 10)
 	cut.z_index = 10
 	cut.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(cut)
@@ -63,6 +70,8 @@ func _notice(_point, item, event) -> void:
 func gain(amount: int) -> void:
 	if p.miracle_time > 0 or p.starlight >= 100 or not p.build.skill(&"miracle") or p.being_escorted: return
 	p.starlight = mini(100,p.starlight+amount)
+	charge_flash = 1.0
+	glow_time = 0
 	if p.starlight == 100: say("ready")
 	refresh()
 
@@ -167,12 +176,13 @@ func refresh() -> void:
 	portrait.visible = active
 	button.visible = active or p.build.skill(&"miracle") > 0
 	button.disabled = (p.body.miracle_rank < 3 or p.finale_time > 0) if active else p.starlight < 100
+	if active or charge_flash <= 0 or p.starlight < charge_display:
+		charge_display = p.starlight
+		charge_flash = 0
+	set_process(button.visible and (not button.disabled or charge_flash > 0 or charge_display != p.starlight))
 	button.queue_redraw()
 
 func _physics_process(delta: float) -> void:
-	if button.visible:
-		var rect := Field.rect(get_viewport_rect().size)
-		button.position = Vector2(roundf((rect.size.x-button.size.x)*.5),rect.end.y-button.size.y-46)
 	if p.miracle_time <= 0: return
 	if intro > 0:
 		if intro <= delta / .28: _end_intro()
@@ -190,20 +200,58 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 	refresh()
 
+func _process(delta: float) -> void:
+	if not button.disabled: glow_time += delta
+	charge_flash = maxf(0,charge_flash-delta*2.8)
+	charge_display = move_toward(charge_display,p.starlight,delta*120)
+	button.queue_redraw()
+	if button.disabled and charge_flash == 0 and charge_display == p.starlight:
+		set_process(false)
+
 func _button_art() -> void:
 	var active: bool = p.miracle_time > 0
-	var bar: float = p.miracle_time/Duration if active else p.starlight*.01
-	var label := "星辉  %d" % p.starlight
-	if active: label = "星光终幕" if p.body.miracle_rank == 3 else "变身  %.1f" % p.miracle_time
-	elif p.starlight == 100: label = SkillName
-	var ink := Lilac if button.disabled else Gold
-	button.draw_rect(Rect2(0,0,166,52),Color("#191531ef"))
-	button.draw_rect(Rect2(0,0,166,52),Color(ink,.55),false,1)
-	button.draw_texture_rect(Emblem,Rect2(6,4,42,42),false)
-	button.draw_string(button.get_theme_default_font(),Vector2(51,32),label,HORIZONTAL_ALIGNMENT_LEFT,-1,20,ink)
-	if not button.disabled and not OS.has_feature("mobile"):
-		button.draw_string(button.get_theme_default_font(),Vector2(144,31),"T",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Gold)
-	button.draw_rect(Rect2(2,46,162*bar,4),ink)
+	var firing: bool = p.finale_time > 0
+	var ready := not button.disabled
+	var ratio := charge_display*.01
+	var label := SkillName if ready else "星辉"
+	var value := "" if ready else str(p.starlight)
+	if active:
+		ratio = p.finale_time/(Beam+Charge) if firing else p.miracle_time/Duration
+		label = "星光终幕" if p.body.miracle_rank == 3 else SkillName
+		value = "" if p.body.miracle_rank == 3 else "%.1f s" % p.miracle_time
+	var ink := Gold if ready else (Face.Style.Mint if active else Lilac)
+	var wave := .5-.5*cos(glow_time*TAU*.48) if ready else 0.0
+	var center := Vector2(26,26)
+	var pulse := maxf(wave,charge_flash)
+	if pulse > 0:
+		button.draw_circle(center,23,Color(ink,.11*pulse),true,-1,true)
+		Face.Style.spark(button,Vector2(42,10),5*pulse,Color(ink,pulse))
+	var edge := 38.0 + 3*pulse - (4 if button.button_pressed else 0)
+	button.draw_texture_rect(Emblem,Rect2(center-Vector2.ONE*edge*.5,Vector2.ONE*edge),false)
+	button.draw_string(Face.BodyFont,Vector2(52,26),label,HORIZONTAL_ALIGNMENT_LEFT,-1,19,Gold if ready else Face.Paper)
+	if ready and not hud.input_device.using_touch and not hud.input_device.using_gamepad:
+		Face.keycap(button,Rect2(133,5,23,24),Gold)
+		button.draw_string(Face.BodyFont,Vector2(133,23),"T",HORIZONTAL_ALIGNMENT_CENTER,23,16,Gold)
+	elif not value.is_empty():
+		button.draw_string(Face.BodyFont,Vector2(102,26),value,HORIZONTAL_ALIGNMENT_RIGHT,54,18,ink)
+	var track := Rect2(52,34,104,9)
+	button.draw_rect(track,Color("#101328"))
+	var fill := Rect2(track.position,Vector2(track.size.x*ratio,track.size.y))
+	if fill.size.x > 0:
+		Face.Night.wash(button,fill,ink.darkened(.27),ink.lightened(.25*pulse))
+		button.draw_rect(Rect2(fill.position,Vector2(fill.size.x,2)),Color(Color.WHITE,.24))
+		if ready:
+			var x := fill.position.x + fmod(glow_time,2.1)*174-14
+			for side in [-1,1]:
+				var shine := Rect2(x,track.position.y,side*12,track.size.y).abs().intersection(fill)
+				if shine.has_area():
+					var a := .75*(1-absf(shine.position.x-x)/12)
+					var b := .75*(1-absf(shine.end.x-x)/12)
+					Face.Night.wash(button,shine,Color(Color.WHITE,a),Color(Color.WHITE,b))
+	for i in range(1,4):
+		button.draw_rect(Rect2(51+i*26,34,2,9),Color("#191b34"))
+	if charge_flash > 0:
+		Face.Style.spark(button,Vector2(fill.end.x,track.get_center().y),8*charge_flash,Color(Color.WHITE,charge_flash))
 
 func _intro_art() -> void:
 	var t := 1.28-intro

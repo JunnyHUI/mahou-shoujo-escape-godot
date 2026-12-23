@@ -197,6 +197,17 @@ func run():
 	check(lines.inspect_at(lines.get_global_transform_with_canvas()*wire.strip.get_center()),"inspect other wire")
 	lines.cut()
 	check(wire.spent and magic.uses_spent==1,"magic knife spent")
+	for side in 2:
+		var end_wire=wires[3+side]
+		place(end_wire,-12)
+		var goal:Vector2=end_wire.strip.position if side==0 else end_wire.strip.end
+		p.global_position+=goal-end_wire.strip.get_center()
+		lines.previous=p.global_position
+		stage.perception.show_line(end_wire)
+		card._sync_line()
+		check(card.unfasten.visible,"release at end "+str(side))
+		lines.unfasten()
+		check(end_wire.spent and magic.uses_spent==1,"release preserves blade")
 	var sensor=beams[1]
 	place(sensor,-14)
 	await physics_frame

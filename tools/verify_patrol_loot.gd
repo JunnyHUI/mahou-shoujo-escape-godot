@@ -166,7 +166,10 @@ func check_patrol() -> void:
 	check(ground.item == loot,"landing protection in view")
 	var progress = guard._distance
 	stage._scan_drops(0.25)
-	check(guard.cargo == [loot] and not ground.item,"visible item collected beyond circle")
+	check(ground.item == loot and guard.cargo.is_empty(),"sight alone cannot collect a drop")
+	ground.global_position = point + Vector2(26,0)
+	stage._scan_drops(0.25)
+	check(guard.cargo == [loot] and not ground.item,"visible item collected in reach")
 	check(guard.mode == guard.Mode.PATROL and guard._distance == progress and guard.global_position == point,"pickup preserves route progress")
 	var card = grab(func(it):return it.key_for == stage.exit_gate.access_code)
 	guard.rotation = PI

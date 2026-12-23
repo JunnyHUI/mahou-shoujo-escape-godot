@@ -24,6 +24,8 @@ const CHEST_REVISION := 2
 const DURABILITY_REVISION := 3
 const BINDING_REVISION := DURABILITY_REVISION
 const COUNT := 24
+const PRESET_SLOT := 24
+const PRESET := &"preset_run"
 const MAGIC := "MGSV"
 const PENDING := &"pending_run"
 const DEBUG_MAP := "res://pixel_top/debug_factory.tscn"
@@ -97,17 +99,26 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 		methods = section.upper_rope
 		if methods.x not in Upper.Front.values() or methods.y not in Upper.Back.values() or methods.z < 2 or methods.z > 4:
 			return false
-		if rows.has(&"armbinder") and methods.y != Upper.Back.STRAIGHT: return false
 		slots = Upper.slots_for(methods.y, rows.has(&"armbinder"))
 	var found := false
 	for point in rows:
 		var row = rows[point]
 		if not row is Dictionary or not row.get("kind") is int: return false
 		if row.kind == Binding.Kind.ANKLE_STOCKS and (point != &"ankle" or rows.has(Binding.SUIT_FRONT)): return false
+		if point == &"armbinder" and section.has("upper_rope") and methods.y != Binding.sleeve_back(row.kind): return false
+		if row.has("liner"):
+			var liner: Variant = row.liner
+			if row.kind != Binding.Kind.PRAYER_ARMBINDER or not liner is Dictionary: return false
+			if liner.get("kind") != Binding.Kind.ARMBINDER or liner.has("liner") or liner.get("zipper_open",false): return false
+			if not liner.get("level") is int or not liner.get("advanced") is bool or not liner.get("worn_fit") is Vector2: return false
+			if not liner.get("has_lock") is bool or not liner.get("oiled_slips") is int: return false
+			for field in ["durability","max_durability","slip_durability","slip_max_durability"]:
+				if not liner.get(field) is float or not is_finite(liner[field]) or liner[field] < 0: return false
+		if row.kind in Binding.PRAYER_BAGS and (point != &"armbinder" or row.get("zipper_open",false)): return false
 		if row.kind == Binding.Kind.PRAYER_ARMBINDER:
-			if point != &"armbinder" or section.has("upper_rope"): return false
+			if section.has("upper_rope"): return false
 			var band: Variant = rows.get(Binding.JACKET_UPPER)
-			if not detached and (not band is Dictionary or band.get("kind") != Binding.Kind.REINFORCEMENT_BELT): return false
+			if rows.has(Binding.JACKET_UPPER) and (not band is Dictionary or band.get("kind") != Binding.Kind.REINFORCEMENT_BELT): return false
 			for inner in Alert.Body.ARM_COVERAGE + Upper.INNER_SHOULDERS.values():
 				if rows.has(inner): return false
 		if row.kind == Binding.Kind.BELL_COLLAR and point != &"neck": return false
@@ -172,6 +183,7 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 	return found == section.has("upper_rope")
 
 static func _can_restore(data: Dictionary) -> bool:
+	if not data.get("preset",false) is bool: return false
 	if data.has("vault_seed") and (not data.vault_seed is int or data.vault_seed < 0): return false
 	var revision: Variant = data.get("binding_revision",1)
 	if not revision is int or revision < 1 or revision > BINDING_REVISION: return false
@@ -191,6 +203,8 @@ static func _can_restore(data: Dictionary) -> bool:
 	for key in chosen:
 		if opening.unavailable(key,chosen[key],chosen): return false
 	var seconds: Variant = data.get("run_seconds", 0.0)
+	var custody_count: Variant = data.get("custody_count", 0)
+	if not custody_count is int or custody_count < 0: return false
 	if not seconds is float or not is_finite(seconds) or seconds < 0.0:
 		return false
 	for section in REQUIRED:
@@ -230,9 +244,10 @@ static func _can_restore(data: Dictionary) -> bool:
 	var a: Dictionary = data.actor
 	if not _valid_bindings(a,a.wear) or not _valid_bindings(data.shift,data.shift.loadout):
 		return false
-	if primary != Binding.Family.LEATHER:
-		for rows in [a.wear, data.shift.loadout]:
-			if rows.get(&"armbinder", {}).get("kind") == Binding.Kind.PRAYER_ARMBINDER: return false
+	for rows in [a.wear, data.shift.loadout]:
+		var sleeve = rows.get(&"armbinder", {}).get("kind")
+		if sleeve == Binding.Kind.PRAYER_ARMBINDER and primary != Binding.Family.LEATHER: return false
+		if sleeve == Binding.Kind.PRAYER_BAG and primary != Binding.Family.ROPE: return false
 	if revision >= CHEST_REVISION and (not _valid_chest(a.wear) or not _valid_chest(data.shift.loadout)):
 		return false
 	var w: Dictionary = data.world
@@ -409,7 +424,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		if slot == Binding.BEADS:
 			if not a.wear.has(slot) or not latch.get("bead_start") is float or not (a.wear[slot].durability <= latch.bead_start and latch.bead_start <= 100.0): return false
 		if slot not in [Binding.BEADS, Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] or not _has_target(a.wear, slot): return false
-		if slot == Binding.JACKET_WRIST and a.wear[slot].kind == Binding.Kind.JACKET: return false
+		if slot == Binding.JACKET_WRIST and not Binding.ZIPPERS.has(a.wear[slot].kind): return false
 		if slot in Binding.SUIT_ZIPS:
 			var row: Dictionary = a.wear[Binding.SUIT_FRONT]
 			if row.kind == Binding.Kind.LATEX_SUIT_II: return false
@@ -576,6 +591,12 @@ static func _replace(file: String, temp: String, current: Dictionary) -> bool:
 	if primary and not FileAccess.file_exists(file):
 		DirAccess.rename_absolute(old, file)
 	return false
+
+static func load_preset(tree: SceneTree) -> bool:
+	if tree.change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene")) != OK: return false
+	tree.set_meta(PRESET,true)
+	tree.paused = false
+	return true
 
 static func load_run(tree: SceneTree, data: Dictionary) -> bool:
 	if data.debug and not BuildMode.allows_tools(): return false

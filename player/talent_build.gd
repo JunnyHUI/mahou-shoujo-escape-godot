@@ -2,7 +2,7 @@ extends RefCounted
 
 const Progress := preload("res://player/escape_progress.gd")
 const Skills := Progress.Skills
-var progress := Progress.new()
+var progress: Progress
 var extra_slots := 0
 var extra_spell_slots := 0
 var skill_revision := 0
@@ -26,12 +26,14 @@ func choose_rank(id: StringName, rank: int) -> bool:
 	return true
 
 func skill(id: StringName) -> int:
+	if id == &"miracle": return chosen_rank(id)
 	return skills.get(id,0)
 
 func capacity() -> int:
 	return Skills.BASE_SLOTS + extra_slots
 
 func set_skill(id: StringName, on: bool) -> bool:
+	if id == &"miracle": return false
 	if not on:
 		if skills.erase(id): skill_revision += 1
 		return true
@@ -89,7 +91,7 @@ const TRAITS := ["独力起身", "强力挣脱", "巧手", "稳步", "空间背�
 const DETAILS := [
 	"没穿高跟鞋时，仰躺也能直接起身。腿部拘束等级越高，消耗的体力越多。",
 	"挣扎造成的伤害提高 50%。",
-	"撬锁容错 +1 次。仰躺时手能碰到脚掌和脚趾，日式后缚和后手观音缚除外。",
+	"撬锁工具的耐久上限 +1。仰躺时手能碰到脚掌和脚趾，日式后缚和后手观音缚除外。",
 	"基础移速 +20%。摔倒上限固定为 200，不受快感影响。仰躺时手还能碰到脚踝。",
 	"空间背包 +1 格。每 5 秒回 1 点魔力。魔法弹点按瞬发，长按蓄力。",
 	"施法成功率 +30 个百分点，咏唱时间 −20%。空间背包 +1 格，每 5 秒额外回 2 点魔力。"
@@ -146,7 +148,14 @@ func equip(spell: Resource, on: bool) -> void:
 	elif spell in OPTIONS and spell not in loadout and used_slots() + spell.slot_cost <= spell_capacity():
 		loadout.append(spell)
 
-func _init() -> void:
+func _init(preset := false) -> void:
+	progress = Progress.new(preset)
+	if preset:
+		points = Vector3i(10,9,10)
+		for site in SENSITIVE_SITES: adjust_sensitivity(site, mini(3,sensitivity_remaining()))
+		for id in [&"home",&"swift",&"power"]: set_skill(id,true)
+		for spell in [MUSCLE,INVISIBLE,CALM,REMOTE,BLADE,BLINK]: equip(spell,true)
+		return
 	var cfg := ConfigFile.new()
 	if cfg.load(storage_path) == OK:
 		var p = cfg.get_value("build", "points", Vector3i.ZERO)
@@ -259,6 +268,7 @@ func adjust_sensitivity(site: StringName, delta: int) -> void:
 		sensitivity[site] = value
 
 func save() -> bool:
+	if progress.preset: return false
 	if extra_spell_slots < 0 or extra_spell_slots > Progress.EXTRA_SPELL_CAP or used_slots() > spell_capacity(): return false
 	if sensitivity_remaining() != 0 or remaining() < 0 or not Skills.valid(skills,extra_slots):
 		return false

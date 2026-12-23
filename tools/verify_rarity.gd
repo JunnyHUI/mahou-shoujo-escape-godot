@@ -19,6 +19,55 @@ func check(ok:bool, label:String) -> void:
 	failures += 1
 	if failures<8: push_error("Loot: "+label)
 
+func key_stacks() -> void:
+	var bag := Inventory.new()
+	var left := Inventory.Slot.LEFT_HAND
+	var right := Inventory.Slot.RIGHT_HAND
+	var low := Item.Height.LOW
+	var rooms := Loot.key_for("A",&"room_A")
+	check(bag.receive(rooms,left,low) and bag.receive(Loot.key_for("B",&"room_B"),left,low),"stack distinct room keys")
+	check(rooms.opens_lock(&"room_A") and rooms.opens_lock(&"room_B") and not rooms.opens_lock(&"room_C"),"match individual room codes")
+	bag.use_held(left)
+	check(rooms.quantity==2 and rooms.stack_name()=="房间钥匙" and rooms.stack_summary()=="A钥匙、B钥匙","reusable key list")
+	var safe := Loot.key_for("S",&"safe_S")
+	check(not Inventory.can_stack(rooms,safe) and not Inventory.can_stack(rooms,Loot.restraint_key()),"separate key groups")
+	var cards := Inventory.new()
+	var pin := Loot.Vaults.card("监控室", 34)
+	var access := Loot.access_card("A",&"access_A")
+	var other := Loot.Vaults.card("档案室", 34)
+	var exit := Loot.access_card("B",&"access_B")
+	for card in [pin, access, other, exit]:
+		check(cards.receive(card,left,low),"mixed card pickup")
+	check(pin.quantity==4 and not cards.receive(Loot.access_card("C",&"access_C"),left,low),"card cap")
+	check(not Inventory.can_stack(rooms,access) and not pin.opens_lock(other.key_for),"no card/key merge or PIN bypass")
+	check(pin.stack_summary().contains(other.inspection_note) and pin.stack_summary().contains(pin.inspection_note),"both PINs visible")
+	check(Progress.Cargo.new(cards,exit.key_for).held_card,"exit card behind PIN")
+	var returned := cards.recall_vault_cards()
+	check(returned.get(pin.key_for)==pin and returned.get(other.key_for)==other and pin.quantity==1,"recall original PINs")
+	check(cards.item_at(left)==access and access.quantity==2 and access.opens_lock(exit.key_for),"remaining access cards")
+	check(bag.receive(safe,right,low) and bag.receive(Loot.key_for("T",&"safe_T"),right,low) and safe.opens_lock(&"safe_T"),"safe key stack")
+	for master in [false,true]:
+		bag = Inventory.new()
+		var create := Loot.master_key if master else Loot.restraint_key
+		for i in 6:
+			check(bag.receive(create.call(),left,low),"receive key %d" % i)
+		var stack := bag.item_at(left)
+		var extra: Item = create.call()
+		check(stack.quantity==6 and not bag.receive(extra,left,low) and bag.receive(extra,right,low),"seventh key requires another slot")
+		check(not Inventory.can_stack(extra,Loot.restraint_key() if master else Loot.master_key()),"master key separate")
+		for remaining in range(5,0,-1):
+			bag.use_held(left)
+			check(stack.quantity==remaining and stack.stack_members.size()==remaining-1 and stack.usable(),"consume one key")
+		bag.use_held(left)
+		check(not bag.item_at(left) and bag.item_at(right)==extra,"remove spent key stack only")
+	bag = Inventory.new()
+	var drop := Loot.restraint_key()
+	check(bag.receive(drop,left,low) and bag.receive(Loot.restraint_key(),left,low),"dropped pair")
+	var box := Loot.Fixture.new()
+	Loot.redistribute({box:[]},[drop],[],RandomNumberGenerator.new())
+	check(box.loot.size()==2 and drop.quantity==1,"custody preserves both enemy drops")
+	box.free()
+
 func inventory() -> void:
 	var bag := Inventory.new()
 	var slot := Inventory.Slot.LEFT_HAND
@@ -114,6 +163,17 @@ func presentation() -> void:
 	check(Style.stack_face(stack)==stack,"restore ordinary cover after split")
 
 func themes() -> void:
+	var spring := Loot.supply(&"spring")
+	check(spring.rarity==Item.Rarity.UNCOMMON and spring.use_method==Item.Binding.Method.PICK and spring.maximum_uses==4 and spring.use_time_factor==3.0,"uncommon lockpick spring")
+	check(spring.icon!=Loot.Wire.icon and spring.inspect_model!=Loot.Wire.inspect_model,"spring has unique art")
+	var found := false
+	seed(177)
+	for roll in 100:
+		var old := Loot._reward("零件库",Item.Rarity.UNCOMMON,99,Loot.SPRING_REVISION-1)
+		check(old.supply_id!=&"spring","legacy stock excludes springs")
+		var now := Loot._reward("零件库",Item.Rarity.UNCOMMON,99,Loot.SPRING_REVISION)
+		found = found or now.supply_id==&"spring"
+	check(found,"spring in parts store")
 	for i in Loot.FILES.size():
 		var paper := Loot.document(i)
 		check(paper.inspect_model!=null and "档案室" in paper.stock_rooms,"file catalog "+paper.display_name)
@@ -132,6 +192,20 @@ func themes() -> void:
 	first.quantity=2
 	Loot.redistribute({box:[first,second]},[],[first],RandomNumberGenerator.new())
 	check(box.loot.is_empty() and first.quantity==2 and first.stack_members==[second],"no duplicate archive stack on reset")
+	box.room="旧工具间"
+	box.kind="toolbox"
+	var safe := Loot.Fixture.new()
+	safe.room=box.room
+	safe.kind="safe"
+	var wire := Loot.supply(&"wire")
+	var picks := Loot.supply(&"picks")
+	var rng := RandomNumberGenerator.new()
+	rng.seed=37
+	for i in 12:
+		wire.use_once()
+		Loot.redistribute({box:[wire],safe:[picks]},[],[],rng)
+		check(box.loot.has(wire) and wire.remaining_uses==2,"custody restores starter wire outside safe")
+	safe.free()
 	box.free()
 
 func sweep(stage, revision: int) -> void:
@@ -192,7 +266,7 @@ func sweep(stage, revision: int) -> void:
 		for box in stage.containers:
 			if box.room!="旧工具间" or box.kind=="safe": continue
 			var head: Item = box.loot.front()
-			if head.use_method!=Item.Binding.Method.PICK or head.maximum_uses!=1: continue
+			if head.supply_id!=&"wire": continue
 			var size: int = box.loot.filter(func(it): return not required.has(it.key_for)).size()
 			if size>largest:
 				start = head
@@ -229,6 +303,7 @@ func sweep(stage, revision: int) -> void:
 	print("Layout ",revision,": 500 rolls on ",stage.containers.size()," containers: ",totals," bonus runs: ",no_rare," empty archives: ",empty_archives)
 
 func run() -> void:
+	key_stacks()
 	inventory()
 	presentation()
 	themes()
@@ -236,6 +311,7 @@ func run() -> void:
 	for revision in [7,Loot.RARITY_REVISION,Loot.REMOTE_REVISION,Loot.SKILL_REVISION,Loot.UNCOMMON_REVISION,Loot.RARE_REVISION,Loot.GARTER_REVISION,Loot.ROOM_STOCK_REVISION]:
 		var stage = load(play).instantiate()
 		stage.layout_revision = revision
+		if revision==Loot.ROOM_STOCK_REVISION: stage.get_node("Player").build.points=Vector3i(4,3,5)
 		seed(893)
 		root.add_child(stage)
 		current_scene = stage
@@ -250,6 +326,16 @@ func run() -> void:
 		var row = preload("res://container_contents.gd").item_row(tape.inventory_label(),tape.icon,tape.rarity)
 		check(row.get_child(-1).text=="罕见","recording badge")
 		row.free()
+		var codes := []
+		if revision==Loot.ROOM_STOCK_REVISION:
+			for box in stage.containers:
+				for key in box.loot.duplicate():
+					if not String(key.key_for).begins_with("room_") or codes.size()>=6: continue
+					check(bag.receive(key,Inventory.Slot.LEFT_HAND,Item.Height.LOW),"pick up room key")
+					codes.append(key.key_for)
+					box.loot.erase(key)
+			check(codes.size()>=2,"multiple room keys in layout")
+			bag.move_pocket_item(Inventory.Slot.LEFT_HAND,Inventory.Slot.size()+1,Item.Height.LOW)
 		var fingerprint := []
 		for box in stage.containers: fingerprint.append(box.loot.map(func(item):return item.display_name))
 		var data := State.capture(stage)
@@ -265,6 +351,9 @@ func run() -> void:
 		for i in stage.containers.size():
 			check(fingerprint[i]==stage.containers[i].loot.map(func(item):return item.display_name),"stock replay")
 		stage.reset_after_custody()
+		if not codes.is_empty():
+			var keys: Item = stage.player.inventory.pockets[1]
+			check(keys and keys.quantity==codes.size() and codes.all(keys.opens_lock),"room keys after load and custody")
 		check(copy.quantity==3 and stage.player.inventory.pockets[0]==copy,"custody retains recording stack")
 		for box in stage.containers:
 			if revision>=Loot.ROOM_STOCK_REVISION: check_stock(box)

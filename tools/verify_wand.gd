@@ -191,6 +191,8 @@ func run() -> void:
 		check(b.equip_wand(2) and b.binding_at(T)==anchor and b.binding_at(W).motor.capacity==540.,"wand keep anchor")
 		check(panel.wand_motor == b.binding_at(W).motor,"plain wand uses current motor")
 		if kind == Binding.Kind.BELT:
+			b.equip_binding(&"vagina_outer",Binding.Kind.CROTCH_BELT,false,false,false,true,0.,-1,true)
+			check(panel.belt.texture and not panel.insert_layer.texture and panel.belt.get_index() < panel.wand.get_index(),"navy belt backing stays behind wand without insert")
 			check(not b.take_off(T) and b.unlock(T) and b.is_worn(W),"wand unlock alone")
 		else:
 			check(not anchor.lockable and not b.unlock(T) and b.is_worn(W),"wand rope has no lock")

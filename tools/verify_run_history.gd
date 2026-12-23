@@ -37,6 +37,7 @@ func run():
 	var stale := Progress.new()
 	for i in 7:
 		profile.run_id = str(i)
+		cargo.custody_count = i
 		report.present(profile,cargo,22+i*10,7+i,false,317.0+i*67,10+i*5,i%2==0 and i>=6)
 		check(report.saved,"settlement %d" % i)
 	stale.run_id = "stale"
@@ -45,6 +46,8 @@ func run():
 	var copy := Progress.new()
 	copy.run_id = "6"
 	var row := copy.settlement("6")
+	check(row.custody_count==6 and row.coins==12 and row.custody_bonus==4,"history: first shipment includes capped bonus")
+	cargo.custody_count = 0
 	check(row.get("seconds")==719 and row.get("searched")==13 and row.get("initial")==40 and row.get("hard")==true and row.get("items",[]).size()==3,"reload details")
 	report.present(copy,cargo,82,13,false)
 	check(copy.settled_runs().size()==8 and copy.settlement("6")==row,"no duplicates")

@@ -138,7 +138,7 @@ func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
 	if slot in Binding.LEG_HOOKS:
 		if actor.posture not in [actor.Posture.STANDING, actor.Posture.CROUCHING, actor.Posture.SITTING]: return false
 		if actor.marker.to_local(point).y > 0.0: return false
-	if item.kind == Binding.Kind.REINFORCEMENT_BELT:
+	if item.kind == Binding.Kind.REINFORCEMENT_BELT or item.kind in Binding.PRAYER_BAGS:
 		if actor.posture not in [actor.Posture.STANDING, actor.Posture.CROUCHING]: return false
 		if actor.marker.to_local(point).y < 0.0: return false
 	if slot in actor.body.SHOULDERS:
@@ -157,6 +157,7 @@ func available(actor, slot: StringName) -> bool:
 		return false
 	var item = actor.body.binding_at(slot)
 	if slot == Binding.BEADS: return true
+	if item.kind in Binding.PRAYER_BAGS: return actor.body.can_unhook_bag()
 	if item.ZIPPERS.has(item.kind):
 		return item.can_unzip(slot)
 	if item.hook_assisted: return false
@@ -166,7 +167,11 @@ func available(actor, slot: StringName) -> bool:
 func attach(actor, slot: StringName, restoring := false) -> bool:
 	if remaining <= 0.0 or actor.zipper_hook: return false
 	var item = actor.body.binding_at(slot)
-	if not item or actor.body.covered_by_suit(slot) or actor.body.prayer_covers(slot): return false
+	if not item or actor.body.covered_by_suit(slot): return false
+	if item.kind in Binding.PRAYER_BAGS:
+		if restoring or not available(actor,slot) or spend(actor,2.0): return false
+		_show_feedback(Feedback.Cue.CATCH,actor.global_position)
+		return actor.body.take_off(slot)
 	var zipper: bool = item.ZIPPERS.has(item.kind)
 	if restoring and slot == Binding.BEADS:
 		if not actor.body.beads_accessible() or actor.global_position.distance_to(interaction_point()) > actor.Footprint.CONTACT_REACH + BEAD_LENGTH: return false

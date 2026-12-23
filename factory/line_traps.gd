@@ -215,18 +215,38 @@ func _blade() -> int:
 			return slot
 	return -2 if actor.direct_blade() else -1
 
-func can_cut() -> bool:
+func _can_remove() -> bool:
 	if not focus or focus.kind!=0 or focus.spent or actor.locked or actor.restraint_controls or actor.escape.target or actor.transfer_destination>=0:return false
-	var at:=focus.nearest(actor.global_position)
-	return at.distance_to(actor.global_position)<=REACH and sight.room.clear_between(actor.global_position,at) and _blade()!=-1
+	return true
+
+func _within_reach(at:Vector2) -> bool:
+	return at.distance_to(actor.global_position)<=REACH and sight.room.clear_between(actor.global_position,at)
+
+func can_cut() -> bool:
+	return _can_remove() and _within_reach(focus.nearest(actor.global_position)) and _blade()!=-1
+
+func release_point() -> Vector2:
+	if not _can_remove() or actor.body.palm_finger_count or actor.inventory.handle_slot>=0:return Vector2.INF
+	for hand in [Inventory.Slot.LEFT_HAND,Inventory.Slot.RIGHT_HAND]:
+		if not actor.inventory.slot_enabled(hand) or actor.inventory.item_at(hand):continue
+		for at:Vector2 in [focus.strip.position,focus.strip.end]:
+			if _within_reach(at):return at
+	return Vector2.INF
+
+func unfasten() -> void:
+	var at:=release_point()
+	if at.is_finite():_remove_wire(at)
 
 func cut() -> void:
 	if not can_cut():return
 	var slot:=_blade()
 	if slot==-2:actor.magic_knife.use_once()
 	else:actor.inventory.use_held(slot)
+	_remove_wire(focus.nearest(actor.global_position))
+
+func _remove_wire(at:Vector2) -> void:
 	actor.voluntary_action.emit()
-	destroy(focus,focus.nearest(actor.global_position))
+	destroy(focus,at)
 	actor.action_resolved.emit(true)
 
 func inspect_at(screen: Vector2) -> bool:

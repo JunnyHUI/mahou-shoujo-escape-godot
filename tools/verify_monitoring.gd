@@ -105,6 +105,8 @@ func inspect_room(stage):
 	for tick in 90: gate.advance(1.0/60,p)
 	scan(p,gate)
 	check(is_zero_approx(gate.slide),"return requires room card")
+	var pin = stage.Loot.Vaults.card(Room,stage.vault_seed)
+	check(p.inventory.receive(pin,mouth,p.held_height(mouth),p.held_height(mouth)),"hold PIN first")
 	check(p.inventory.receive(card,mouth,p.held_height(mouth)),"recover room card")
 	scan(p,gate)
 	check(gate.opened,"card still grants re-entry")
@@ -133,7 +135,7 @@ func inspect_room(stage):
 	await process_frame
 	stage._take_listed_item(safe,exit[1])
 	stage._advance_hold(2.0)
-	check(p.inventory.item_at(p.Inventory.Slot.RIGHT_HAND)==exit[1] and not safe.loot.has(exit[1]),"take exit card in free hand")
+	check(p.inventory.item_at(mouth)==pin and pin.quantity==3 and pin.matching_key(stage.exit_gate.access_code)==exit[1] and not p.inventory.item_at(p.Inventory.Slot.RIGHT_HAND) and not safe.loot.has(exit[1]),"exit card joins PIN and room card, leaving hand free")
 	check(stage.mission.cargo.held_card and stage.mission.objective=="到大门刷卡","exit objective")
 	scan(p,stage.exit_gate)
 	check(stage.exit_gate.opened,"exit scan")

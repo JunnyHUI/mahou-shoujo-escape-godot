@@ -56,7 +56,7 @@ func _update_goal() -> void:
 		objective = "从大腿根取出钥匙卡"
 	elif cargo.stored_card:
 		objective = "从背包取出钥匙卡"
-	elif vault and vault.loot.any(func(item): return item.key_for == exit.access_code):
+	elif vault and vault.loot.any(func(item): return item.has_key(exit.access_code)):
 		objective = "打开监控室保险柜"
 	else:
 		objective = "找到基地大门钥匙卡"

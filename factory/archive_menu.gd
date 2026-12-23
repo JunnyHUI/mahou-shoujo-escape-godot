@@ -31,6 +31,7 @@ var stage := Stage.new()
 var page := Control.new()
 var selection := []
 var capacity := Profile.Inventory.pocket_capacity(0)
+var packing_dexterity := 0
 var results := []
 var group := 2
 var voucher := true
@@ -69,14 +70,18 @@ var stock_page := 0
 var flight: Tween
 var token: TextureRect
 
-static func prepare(parent: Control, build, cancel: Callable, launch: Callable) -> bool:
-	if build.progress.archive.stock.is_empty(): return false
+static func prepare(parent: Control, build, cancel: Callable, confirm: Callable, keys = null) -> bool:
+	# Restart launches directly after packing. Setup edits a draft even with empty stock.
+	if keys == null and build.progress.archive.stock.is_empty(): return false
 	var menu := new()
 	menu.capacity = Profile.Inventory.pocket_capacity(build.points.z)
+	menu.packing_dexterity = build.points.y
 	menu.view = View.PACK
 	menu.closed.connect(cancel)
-	menu.packed.connect(launch)
+	if keys != null: menu.selection = keys.duplicate()
+	menu.packed.connect(confirm)
 	parent.add_child(menu)
+	if keys == null: menu.launch.text = "确认出发"
 	return true
 
 func _ready() -> void:
@@ -200,7 +205,7 @@ func _open(next: int) -> void:
 		Night.line(sheet,Vector2(1376,112),Vector2(64,112),Night.Violet)
 	)
 	if view == View.PACK:
-		_label(sheet,Rect2(75,36,560,60),"出发准备",35,Gold,true)
+		_label(sheet,Rect2(75,36,560,60),"背包与仓库",35,Gold,true)
 	else:
 		for i in Tabs.size():
 			var active := (view==i or (view>View.EXCHANGE and i==View.BANNER))
@@ -654,7 +659,7 @@ func _depot() -> void:
 		return id < other
 	)
 	for key in keys:
-		var item := Loot.stocked(key)
+		var item := Loot.stocked(key,packing_dexterity)
 		if not item: continue
 		var category := 3 if Pool.is_card_key(key) else (2 if item.category() == item.Category.KEY else 1)
 		filters[category].disabled = false
@@ -703,7 +708,7 @@ func _depot() -> void:
 			var wear := _label(slot,Rect2(110,48,250,39),"",19,Fog)
 			pockets.append({"button":slot,"icon":icon,"title":title,"wear":wear})
 			slot.draw.connect(_draw_pocket.bind(i))
-		launch = _btn(sheet,Rect2(955,703,377,73),"",_send,true,26)
+		launch = _btn(sheet,Rect2(955,703,377,73),"确认携带",_send,true,26)
 		token = TextureRect.new()
 		token.mouse_filter = MOUSE_FILTER_IGNORE
 		token.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -805,7 +810,6 @@ func _refresh_pack(prior: Array) -> void:
 	undo.disabled = undo_stack.is_empty() and proposed.is_empty()
 	clear.disabled = selection.is_empty()
 	launch.disabled = not proposed.is_empty()
-	launch.text = "空手出发" if selection.is_empty() else "确认出发"
 	hint.text = ""
 	if proposed:
 		hint.text = "用「%s」替换哪一件？" % cards[proposed].item.display_name

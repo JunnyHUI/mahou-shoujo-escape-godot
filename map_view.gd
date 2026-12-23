@@ -25,6 +25,11 @@ const MaxZoom := 3
 const ZoomStep := 1.5
 const LabelSize := 19
 const BarHeight := 68.0
+const DistrictLine := Color("#ff8979")
+const DistrictNames := ["西北区","西南区","东北区","东南区"]
+var _floor_map: MapFloor
+var _district_edges: Array[Rect2] = []
+var _district := 0
 
 signal dismissed
 signal expand_requested
@@ -83,12 +88,13 @@ var _centered := Vector2.ZERO
 const Device := preload("res://factory/input_device.gd")
 var device: Device
 
-func configure(plan: Dictionary, explored: Memory, debug: bool, mini: bool, input_device: Device, places: Landmarks) -> void:
+func configure(floor_map: MapFloor, explored: Memory, debug: bool, mini: bool, input_device: Device, places: Landmarks) -> void:
 	landmarks = places
 	landmarks.changed.connect(_refresh_tracking)
 	device = input_device
 	device.changed.connect(_marks.queue_redraw)
-	layout = plan
+	_floor_map = floor_map
+	layout = floor_map.active_plan
 	memory = explored
 	reveal_all = debug
 	compact = mini
@@ -522,6 +528,8 @@ func follow(world: Vector2, angle: float, pose := 0, body: ActorMarker.Actor.Bod
 	player_point = point
 	heading = angle
 	if not compact:
+		_district = _floor_map.support_zone(world)
+		if _district_edges.is_empty(): _index_districts()
 		_clear_gesture()
 		_hover(null)
 		_spots.clear()
@@ -716,13 +724,83 @@ func _draw_legend() -> void:
 		_marks.draw_string(FontFace, Vector2(203,y+41), "朝向", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
 		_marks.draw_rect(Rect2(258,y+31,24,6),Gold)
 		_marks.draw_string(FontFace, Vector2(293,y+41), "门", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
+		if not landmarks.tracked or size.x >= 1280:
+			_marks.draw_dashed_line(Vector2(333,y+34),Vector2(367,y+34),DistrictLine,2.5,7)
+			var label: String = "支援区界" if reveal_all and _zoom == 0 else DistrictNames[_district]
+			_marks.draw_string(FontFace, Vector2(377,y+41), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Style.Print)
 	if _kind<0 and not landmarks.tracked and not _spots.is_empty():
-		_marks.draw_string(FontFace, Vector2(355,y+41), "点图标标记地点", HORIZONTAL_ALIGNMENT_CENTER, size.x-710, 18, Style.Quiet)
+		if size.x >= 1060:
+			_marks.draw_string(FontFace, Vector2(460,y+41), "点图标标记地点", HORIZONTAL_ALIGNMENT_CENTER, size.x-820, 18, Style.Quiet)
 	for i in MaxZoom+1:
 		_marks.draw_rect(Rect2(size.x-224+i*50,y+4,46,3),Mint if i <= _zoom else Style.Rim)
 	var hint := "拖动查看" if _zoom else ("双指缩放" if device.using_touch else "滚轮缩放")
 	if _kind>=0 or (landmarks.tracked and size.x < 1140): return
 	_marks.draw_string(FontFace, Vector2(size.x-410,y+41), hint, HORIZONTAL_ALIGNMENT_RIGHT, 166, 18, Style.Quiet)
+
+# A district can change only at an aisle split or a room edge. Sample the
+# exact cells once per layout and merge consecutive edges for continuous dashes.
+func _index_districts() -> void:
+	var cuts := _floor_map.support_split
+	var bounds := Rect2(MapFloor.OFFSET + _extent.position * MapFloor.PLAN_SCALE, _extent.size * MapFloor.PLAN_SCALE)
+	var xs := {bounds.position.x:true, bounds.end.x:true, cuts.x:true}
+	var ys := {bounds.position.y:true, bounds.end.y:true, cuts.y:true, cuts.z:true}
+	for patch in _floor_map.patches:
+		if patch.name == "环廊": continue
+		var room: Rect2 = patch.area
+		xs[room.position.x] = true
+		xs[room.end.x] = true
+		ys[room.position.y] = true
+		ys[room.end.y] = true
+	var x := xs.keys()
+	var y := ys.keys()
+	x.sort()
+	y.sort()
+	var grid: Array[PackedInt32Array] = []
+	for j in y.size()-1:
+		var row := PackedInt32Array()
+		for i in x.size()-1:
+			var point := Vector2(x[i]+x[i+1],y[j]+y[j+1])*0.5
+			row.append(_floor_map.support_zone(point))
+		grid.append(row)
+	for vertical in [false,true]:
+		var across := x if vertical else y
+		var along := y if vertical else x
+		for i in range(1,across.size()-1):
+			var start := -1
+			for j in along.size():
+				var border := j < along.size()-1 and (grid[j][i] != grid[j][i-1] if vertical else grid[i][j] != grid[i-1][j])
+				if border and start < 0: start = j
+				if not border and start >= 0:
+					var a := Vector2(across[i], along[start]) if vertical else Vector2(along[start], across[i])
+					var b := Vector2(across[i], along[j]) if vertical else Vector2(along[j], across[i])
+					_district_edges.append(_to_plan(Rect2(a,b-a)))
+					start = -1
+
+func _paint_districts(scale_factor: float) -> void:
+	for edge in _district_edges:
+		var a := edge.position
+		var b := edge.end
+		if reveal_all and not _zoom and edge.size.y == 0:
+			var inset := (size.x * 0.5 - 28.0) / scale_factor
+			if is_equal_approx(a.x,_extent.position.x): a.x = _extent.get_center().x - inset
+			if is_equal_approx(b.x,_extent.end.x): b.x = _extent.get_center().x + inset
+		_geometry.draw_line(a,b,Color(Ink,.90),5.0/scale_factor,true)
+		_geometry.draw_dashed_line(a,b,DistrictLine,2.3/scale_factor,8.0/scale_factor)
+
+func _district_names(t: Transform2D) -> void:
+	if not reveal_all or _zoom > 0: return
+	var cuts := _floor_map.support_split
+	for zone in 4:
+		var west := zone < 2
+		var y := ((cuts.y if west else cuts.z) - MapFloor.OFFSET.y) / MapFloor.PLAN_SCALE
+		var p := Vector2(68 if west else size.x-68, (t * Vector2(0,y)).y)
+		var side := -1 if zone%2 == 0 else 1
+		p.y += 24*side
+		while p.y > BarHeight+16 and p.y < size.y-BarHeight-16 and not _available(p,36):
+			p.y += 12*side
+		if p.y <= BarHeight+16 or p.y >= size.y-BarHeight-16: continue
+		var tint := DistrictLine if zone == _district else Color("#dfacaf")
+		_marks.draw_string(FontFace,(p+Vector2(-48,8)).round(),DistrictNames[zone],HORIZONTAL_ALIGNMENT_CENTER,96,21,tint)
 
 # Zoom changes stroke widths. Panning only moves the cached plan.
 func _paint_plan() -> void:
@@ -734,6 +812,7 @@ func _paint_plan() -> void:
 		_geometry.draw_rect(Rect2(f[0], f[1], f[2], f[3]), fill)
 	for wall in layout.walls:
 		_geometry.draw_line(Vector2(wall[0], wall[1]), Vector2(wall[2], wall[3]), Color("#a2b9c5"), wall_width)
+	if not compact: _paint_districts(scale_factor)
 	for door in layout.doors:
 		var p := Vector2(door[0], door[1])
 		var axis := Vector2.DOWN if door[2] else Vector2.RIGHT
@@ -980,6 +1059,7 @@ func _paint_marks() -> void:
 			labeled[room] = true
 			var label: String = {"东侧出口":"东侧大门","出口":"基地大门"}.get(room,room)
 			_room_label(label, center, Vector2(f[2],f[3]) * _geometry.scale, p)
+		_district_names(t)
 	else:
 		var hover := get_viewport().gui_get_hovered_control() == self
 		_marks.draw_rect(Rect2(Vector2.ONE, size - Vector2.ONE * 2), Mint if hover else Color("#687893"), false, 2)

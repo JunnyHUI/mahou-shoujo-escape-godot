@@ -29,6 +29,7 @@ const ModelPaths := {
 	Binding.Kind.ARMBINDER:"res://items/models/armbinder.glb",
 	Binding.Kind.REINFORCED_ARMBINDER:"res://items/models/gear/reinforced_armbinder.glb",
 	Binding.Kind.PRAYER_ARMBINDER:"res://items/models/gear/prayer_armbinder.glb",
+	Binding.Kind.PRAYER_BAG:"res://items/models/gear/prayer_bag.glb",
 	Binding.Kind.SHOULDER_STRAP:"res://items/models/gear/shoulder_strap.glb",
 	Binding.Kind.REINFORCEMENT_BELT:"res://items/models/gear/reinforcement_belt.glb",
 	Binding.Kind.JACKET:"res://items/models/gear/jacket.glb",
@@ -680,7 +681,7 @@ func _refresh_equipment() -> void:
 	points[Binding.JACKET_UPPER].get_parent().get_parent().visible = body.jacket_upper() or (reinforced != null and (reinforced.kind in Binding.REINFORCED_SLEEVES or not reinforced.reinforcements.is_empty()))
 	points[&"armbinder_wrist_band"].visible = not jacket
 	points[Binding.JACKET_UPPER].text = "加固皮带" if jacket else "大臂加固带"
-	points[Binding.JACKET_WRIST].text = "手腕皮带" if jacket else "单手套"
+	points[Binding.JACKET_WRIST].text = "手腕皮带" if jacket else body.arm_cover_name()
 	names_by_point[Binding.JACKET_WRIST] = "手腕皮带" if jacket else "双臂"
 	names_by_point[Binding.JACKET_UPPER] = points[Binding.JACKET_UPPER].text
 	_refresh_heights()
@@ -1010,10 +1011,14 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 				notes.text = "滑脱需先卸下肩带"
 			elif item and item.slip_floor_ratio() > 0.0 and item.slip_room() <= 0.000001:
 				notes.text = "滑脱需先松开加固带"
+			if kind in Binding.PRAYER_BAGS and near_hook:
+				if body.is_worn(Binding.JACKET_UPPER): notes.text += "\n先解开大臂加固带"
+				elif item and item.has_lock: notes.text += "\n先给袋身开锁"
+				else: notes.text += "\n背对挂钩可脱袋"
 			if kind == Binding.Kind.PRAYER_ARMBINDER and not item:
-				notes.text = "解除下方大臂带后恢复普通单手套。\n" + Body.Upper.prayer_effect_text()
+				notes.text = "脱袋后还穿着普通单手套。\n" + Body.Upper.prayer_effect_text()
 		elif kind == Binding.Kind.REINFORCEMENT_BELT:
-			if body.wearing_prayer_sleeve():
+			if body.prayer_pose():
 				notes.text += "\n下方 · 大臂加固带" if selected == Binding.JACKET_UPPER else "\n上方 · 手腕加固带"
 			notes.text += "\n挣扎伤害减半 · 无法滑脱" if selected == &"armbinder_upper_band" else "\n挣扎伤害减半 · 滑脱灵巧 0"
 			if item and item.hook_assisted: notes.text += "\n借力中 · 挣扎 ×2" if item.upper_band else HOOK_ACTIVE
@@ -1103,11 +1108,9 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		if not item and not body.can_wear_suit(): notes.text = "后背只能用直臂缚。"
 	elif body.covered_by_tape(selected):
 		notes.text = "先挣脱外层胶带。"
-	elif body.prayer_covers(selected):
-		notes.text = "肩带可先解。解除下方大臂带后才能脱下套体。\n" + Body.Upper.prayer_effect_text()
 	elif body.covered_by_armbinder(selected):
 		if selected in Binding.TAPE_SLOTS:
-			notes.text += "\n单手套覆盖 · 无法借力"
+			notes.text += "\n" + body.arm_cover_name() + "覆盖 · 无法借力"
 		else:
 			notes.text += "\n被覆盖 · 禁用道具和借力"
 	selected_name.tooltip_text = selected_name.text
@@ -1152,7 +1155,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		add_lock.visible = trying and not body.covered_for_tools(selected) and item != null and item.lockable and not item.locked_at(selected)
 		var adding_egg := selected in Binding.EGG_SITES and not item
 		equip.visible = trying and selected not in [Binding.WAND, Binding.PLUG_CORE, Binding.SUIT_BACK] and (sample_type.item_count > 0 or item != null or adding_egg)
-		equip.disabled = (not item and body.blocked_by_chastity(selected)) or body.covered_for_tools(selected) or (selected == Binding.SUIT_FRONT and not item and not body.can_wear_suit()) or (selected == &"toes" and body.wearing_heels)
+		equip.disabled = (not item and body.blocked_by_chastity(selected)) or body.fitting_blocked(selected) or (selected == Binding.SUIT_FRONT and not item and not body.can_wear_suit())
 		equip.text = "取下" if item else "戴上"
 		if not item and selected in Binding.TAPE_HANDS: equip.text = "双手分别包裹"
 		if adding_egg:

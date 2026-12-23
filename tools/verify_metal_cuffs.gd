@@ -319,30 +319,37 @@ func _unlock_spells(p, kind: Binding.Kind, point: StringName) -> void:
 func _picks(p, kind: Binding.Kind, point: StringName) -> void:
 	var body: Body = p.body
 	body.equip_binding(point, kind)
-	var wire := Loot.tool(2)
+	var original: int = p.build.points.y
+	p.build.points.y = 5
+	var wire := Loot.stocked("wire/0",p.build.points.y)
 	_hold(p, wire)
-	for cancel in [true, false]:
+	for spent in 4:
+		var cancel := spent == 0
 		check(p.escape.start(point, Method.PICK, Hand), "begin wire trial")
 		p.escape.advance(0.1)
 		var trial = get_first_node_in_group(&"active_lockpick")
 		if not trial:
 			check(false, "wire trial missing")
 			return
+		check(trial.miss_limit==3, "three misses even with dexterity trait")
 		if cancel:
 			trial.end(trial.Result.CANCEL)
 		else:
 			trial._process(2.0)
 			for i in trial.miss_limit: trial.strike()
 			trial._process(1.0)
-		check(_fixed(body.binding_at(point), kind) and wire.uses_spent == int(not cancel), "cancel or break wire")
-	for remote in [false, true]:
+		check(_fixed(body.binding_at(point), kind) and wire.uses_spent == spent, "cancel or spend one wire use")
+		check(p.inventory.item_at(Hand) == (wire if spent < 3 else null), "wire lasts three failed attempts with trait")
+	p.build.points.y = original
+	for id in [&"wire", &"spring", &"picks"]:
+		var remote: bool = id == &"picks"
 		body.equip_binding(point, kind)
-		var tool := Loot.tool(7 if remote else 2)
+		var tool := Loot.supply(id)
 		_hold(p, tool)
 		var mana: float = p.mana
 		p._advance_cooldowns(maxf(p.control_left(),p.cooldown_left(p.UNLOCK)))
 		var started: bool = p.escape.telekinesis.use(Hand, tool, point) if remote else p.escape.start(point, Method.PICK, Hand)
-		check(started, "start held wire or remote picks")
+		check(started, "start held or remote pick "+str(id))
 		p.escape.advance(0.1)
 		var trial = get_first_node_in_group(&"active_lockpick")
 		if not trial:
@@ -357,7 +364,7 @@ func _picks(p, kind: Binding.Kind, point: StringName) -> void:
 			if i == 0 and kind == Cuff and not remote:
 				var saved := State.capture(current_scene)
 				if not Slots._can_restore(saved) or not Slots.load_run(self, bytes_to_var(var_to_bytes(saved))):
-					check(false, "load wire trial")
+					check(false, "load pick trial")
 					trial.end(trial.Result.CANCEL)
 					return
 				await scene_changed
@@ -365,11 +372,11 @@ func _picks(p, kind: Binding.Kind, point: StringName) -> void:
 				body = p.body
 				tool = p.inventory.item_at(Hand)
 				trial = get_first_node_in_group(&"active_lockpick")
-				check(trial and trial.hits == 1 and trial.cleared == 1 and tool.uses_spent == 0 and _fixed(body.binding_at(point), kind), "pending wire trial restored")
+				check(trial and trial.hits == 1 and trial.cleared == 1 and tool.uses_spent == 0 and _fixed(body.binding_at(point), kind), "pending pick trial restored")
 				if not trial: return
 		trial._process(1.0)
 		check(not body.is_worn(point) and tool.uses_spent == 1 and p.mana == mana - int(remote), "pick success removes cuff and spends once")
-		if remote: p.inventory.remove_at(Hand)
+		check(tool.remaining_uses == {&"wire":1,&"spring":3,&"picks":5}[id] and p.inventory.remove_at(Hand) == tool, "remaining pick durability after unlock")
 		# The inspector releases the restored trial's input lock on its next tick.
 		await physics_frame
 		await process_frame
@@ -418,11 +425,13 @@ func _effects(p, kind: Binding.Kind) -> void:
 		body.take_off(&"mid_calf")
 		body.take_off(&"mid_thigh")
 
-func _no_hands(kind: Binding.Kind) -> void:
+func _no_hands(kind: Binding.Kind, family: Binding.Family) -> void:
 	var stage = current_scene
 	var p = stage.player
 	var body: Body = p.body
 	var encounter = stage.get_node("PatrolEncounter")
+	# The same seed rolls a jacket in leather runs and a sleeve in rope runs.
+	body.primary_family = family
 	body.equip_binding(Fingers, Cuff)
 	body.equip_binding(Ankle, kind)
 	body.equip_binding(&"palm")
@@ -472,7 +481,10 @@ func _no_hands(kind: Binding.Kind) -> void:
 	encounter.rng.seed = 5
 	encounter.alert.value = 70
 	encounter.apply_custody()
-	check(_fixed(body.binding_at(Fingers), Cuff) and _fixed(body.binding_at(Ankle), kind), "high alert custody preserves both shackles")
+	if family == Family.LEATHER:
+		check(body.wearing_jacket() and not body.is_worn(Fingers) and _fixed(body.binding_at(Ankle), kind), "custody jacket replaces only the inner hand cuff")
+	else:
+		check(_fixed(body.binding_at(Fingers), Cuff) and _fixed(body.binding_at(Ankle), kind), "high alert custody preserves both shackles")
 
 func _check_strength(p) -> void:
 	var body: Body = p.body
@@ -566,10 +578,11 @@ func run() -> void:
 	check(is_equal_approx(p.cooldown_left(p.UNLOCK), p.skill_cooldown(30.0)), "unlock starts a 30 second base cooldown")
 	await _legacy_actions()
 	for kind in [Short, Joined]:
-		change_scene_to_file(Slots.DEBUG_MAP)
-		await scene_changed
-		await physics_frame
-		await _no_hands(kind)
+		for family in [Family.ROPE, Family.LEATHER]:
+			change_scene_to_file(Slots.DEBUG_MAP)
+			await scene_changed
+			await physics_frame
+			await _no_hands(kind,family)
 	await create_timer(0.5).timeout
 	unload_current_scene()
 	await create_timer(0.5).timeout

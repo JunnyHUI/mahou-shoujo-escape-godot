@@ -3,6 +3,74 @@ extends "res://tools/verify_skills.gd"
 const Terms := preload("res://factory/terms.gd")
 
 const AlertRules := preload("res://factory/alert_rules.gd")
+const Presets := preload("res://factory/terms_presets.gd")
+
+func check_preset_storage() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("opening","last",{"selected":{"weak":99},"alert":10,"hardcore":false})
+	cfg.set_value("opening","slot1",{"selected":{},"alert":35,"hardcore":false})
+	cfg.set_value("opening","slot2",{"selected":{},"alert":30,"hardcore":true})
+	cfg.set_value("opening","slot3",{"selected":{"weak":1},"alert":40,"hardcore":true})
+	check(cfg.save(Presets.path())==OK,"write mixed preset fixture")
+	var presets := Presets.new()
+	check(presets.entries.keys()==["slot3"],"invalid rules, alert and mode do not affect valid slots")
+	var original := Build.storage_path
+	Build.storage_path = original+"/missing.cfg"
+	check(not presets.save("slot3",{},0,false) and presets.entries.slot3.selected=={"weak":1},"failed write keeps previous preset")
+	check(not presets.rename_slot("slot3","test") and not presets.delete_slot("slot3") and presets.entries.has("slot3") and not presets.entries.slot3.has("name"),"failed edits keep stored preset")
+	Build.storage_path = original
+	check(presets.delete_slot("slot3") and Presets.new().entries.is_empty(),"delete only remaining preset")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Presets.path()))
+
+func check_presets(terms) -> void:
+	click(terms.preset_button)
+	await process_frame
+	check(terms.preset_rows.size()==3 and terms.preset_rows.all(func(row): return row.apply.disabled),"three empty rule slots")
+	click(terms.preset_rows[0].save)
+	click(terms.hard)
+	click(terms.preset_rows[1].save)
+	click(terms.tabs[0])
+	terms.toggle("weak",2)
+	terms.toggle("no_cargo",1)
+	click(terms.preset_button)
+	await process_frame
+	click(terms.preset_rows[2].save)
+	check(terms.preset_rows[2].save.disabled and terms.pack.disabled,"profile includes no-cargo restriction")
+	click(terms.preset_rows[0].save)
+	click(terms.preset_rows[0].apply)
+	check(terms.edit_slot==-1 and terms.hardcore and terms.selected.size()==2,"cancel overwrite keeps draft")
+	var row: Dictionary = terms.preset_rows[1]
+	tap(row.rename)
+	check(row.field.has_focus(),"rename focuses text field")
+	row.field.text="  快速通关  "
+	click(row.save)
+	check(row.title.text=="快速通关" and Presets.new().entries.slot2.name=="快速通关","trim and persist custom preset title")
+	click(row.remove)
+	menu_key(KEY_ESCAPE)
+	check(terms.group==terms.PRESET_PAGE and row.title.text=="快速通关" and row.remove.visible,"cancel deletion preserves preset")
+	click(terms.preset_rows[0].apply)
+	check(not terms.hardcore and terms.selected.is_empty() and not terms.pack.disabled,"empty selection is a valid preset")
+	terms.set_alert(10)
+	click(terms.preset_button)
+	await process_frame
+	click(terms.preset_rows[2].apply)
+	check(terms.hardcore and terms.alert==80 and terms.selected=={"weak":2,"no_cargo":1} and terms.group==-1 and terms.pack.disabled,"apply restores alert, hardcore, clauses and preview")
+	terms.toggle("weak",3)
+	click(terms.preset_button)
+	await process_frame
+	click(terms.preset_rows[1].save)
+	click(terms.preset_rows[1].save)
+	var saved := Presets.new().entries
+	check(saved.size()==3 and saved.slot1.selected.is_empty() and saved.slot2.selected.weak==3 and saved.slot3.selected.weak==2,"manual slots independent on disk, last run untouched")
+	check(saved.slot2.name=="快速通关","overwriting rules keeps custom name")
+	row=terms.preset_rows[1]
+	tap(row.remove)
+	check(row.save.text=="确认删除" and Presets.new().entries.has("slot2"),"delete requires confirmation")
+	tap(row.save)
+	check(not Presets.new().entries.has("slot2") and row.apply.disabled and terms.selected.weak==3 and not row.remove.visible,"delete clears only saved slot")
+	tap(row.save)
+	check(not Presets.new().entries.slot2.has("name") and row.title.text=="预设 2","reuse deleted slot with default name")
+	click(terms.preset_rows[0].apply)
 
 func talents() -> Menu:
 	for node in current_scene.get_children():
@@ -26,12 +94,14 @@ func run() -> void:
 	var prefix := "user://alert_start_%d_" % OS.get_process_id()
 	Progress.storage_path = prefix+"progress.cfg"
 	Build.storage_path = prefix+"talents.cfg"
+	check_preset_storage()
 	change_scene_to_file("res://factory/title_screen.tscn")
 	await scene_changed
 	await create_timer(0.5).timeout
 	var title = current_scene
 	var slider: SpinBox = title.initial
 	var number: SpinBox = title.initial
+	check(number.value==0 and title.hardcore.disabled and title.draft.is_empty(),"first run defaults")
 	check(title.find_children("*","HSlider",true,false).is_empty(),"no initial alert slider")
 	for value in range(0,101,10):
 		slider.value = value
@@ -69,6 +139,14 @@ func run() -> void:
 	await process_frame
 	var terms = title.get_node("TermsMenu")
 	check(terms.alert==slider.value,"terms inherit alert")
+	click(terms.pack)
+	await process_frame
+	var empty_pack = terms.get_child(-1)
+	check(empty_pack.cards.is_empty() and empty_pack.selection.is_empty(),"empty warehouse is accessible")
+	click(empty_pack.launch)
+	await process_frame
+	check(terms.panel.visible and terms.pack.has_focus() and terms.cargo.is_empty(),"confirm empty pack returns to setup")
+	await check_presets(terms)
 	terms.set_alert(10)
 	terms.page(7)
 	click(terms.options.mask.more)
@@ -158,7 +236,7 @@ func run() -> void:
 	await test_abandon_and_hardcore()
 	unload_current_scene()
 	await create_timer(0.5).timeout
-	for path in [Build.storage_path,Progress.storage_path]:
+	for path in [Build.storage_path,Progress.storage_path,Presets.path()]:
 		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("ALERT START ",checks," checks ",errors," errors")
 	quit(int(errors>0))
@@ -170,7 +248,7 @@ func test_abandon_and_hardcore() -> void:
 	click(menu.term_button)
 	await process_frame
 	var view=menu.get_node("TermsMenu")
-	check(view.viewing and view.selected==current_scene.Terms.active,"pause shows clauses")
+	check(view.viewing and view.selected==current_scene.Terms.active and view.preset_button==null,"pause shows clauses without presets")
 	view.toggle("capacity",2)
 	check(view.selected.capacity==1,"pause clauses are read only")
 	click(view.start)
@@ -194,7 +272,8 @@ func test_abandon_and_hardcore() -> void:
 	click(title.alert_button)
 	check(title.hardcore.visible and slider.is_visible_in_tree(),"title: open alert controls")
 	var toggle: CheckButton = title.hardcore
-	check(toggle.disabled and not toggle.button_pressed, "hardcore off at start")
+	check(slider.value==80 and not toggle.disabled and not toggle.button_pressed and title.draft.size()==49,"previous departure restored after loading and abandoning")
+	check(title.presets.entries.slot3.selected.weak==2,"auto save keeps manual presets")
 	slider.value = 40
 	click(toggle)
 	check(toggle.button_pressed, "hardcore at medium threshold")
@@ -215,7 +294,9 @@ func test_abandon_and_hardcore() -> void:
 	await process_frame
 	var terms = title.get_node("TermsMenu")
 	check(terms.alert==slider.value,"terms inherit alert")
-	check(terms.hardcore and terms.selected.is_empty(),"fresh hardcore run starts without terms")
+	check(terms.hardcore and terms.selected.has("capacity") and terms.selected.get("sleeve")==2,"restored rules follow edited title alert")
+	click(terms.clear)
+	check(terms.selected.is_empty() and Presets.new().entries.last.selected.size()==49,"clearing draft does not overwrite previous launch")
 	terms.toggle("elite",1)
 	terms.set_alert(30)
 	check(not terms.hardcore and terms.selected.is_empty(),"lower alert removes elite repair and hardcore")
@@ -245,3 +326,4 @@ func test_abandon_and_hardcore() -> void:
 	click(menu.confirm_abandon)
 	await scene_changed
 	check(not paused and not AlertRules.hardcore_requested and not FileAccess.file_exists(Progress.storage_path), "abandon clears mode without settlement")
+	check(current_scene.hardcore.button_pressed and current_scene.initial.value==40 and current_scene.draft=={"chase":3},"hardcore remembered for next departure only")

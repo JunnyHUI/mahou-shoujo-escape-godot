@@ -522,8 +522,8 @@ func _count_item(stacks: Dictionary, item: Item, count: int) -> void:
 func _summarize(loot: Array, by_grade := false) -> Dictionary:
 	var stacks := {}
 	for item: Item in loot:
-		if item.recording_id and item.mixed_stack():
-			for tape in item.stack_items(): _count_item(stacks, tape, 1)
+		if (item.recording_id or item.use_method == Item.Binding.Method.KEY) and item.mixed_stack():
+			for member in item.stack_items(): _count_item(stacks, member, 1)
 		else:
 			_count_item(stacks, item, item.quantity)
 	var items := stacks.values()

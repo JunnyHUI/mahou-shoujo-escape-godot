@@ -70,7 +70,7 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 	cargo = carried
 	alert = alert_value
 	searched = boxes
-	preview = debug
+	preview = debug or profile.preset
 	before = progress.credit
 	target = mini(Progress.LIMIT, before + progress.unclaimed(cargo.earned(alert)))
 	for entry in tapes.get_children(): entry.free()
@@ -80,7 +80,7 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 	alert_bonus = reward.alert
 	coins = reward.total
 	for key in cargo.supplies:
-		var item := Loot.stocked(key)
+		var item: Loot.Item = cargo.supply_samples[key]
 		var suffix := " ×%d" % cargo.supplies[key] if preview or progress.new_cargo() else " 已结算"
 		var wear := "耐久　%d / %d" % [item.remaining_uses,item.maximum_uses] if item.maximum_uses > 1 else ""
 		_entry(item.icon,item.display_name,suffix,wear,Style.Mint)
@@ -115,6 +115,7 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 	summary = {"date":Time.get_datetime_string_from_system(false,true),"seconds":int(seconds),
 		"terms":Terms.active.duplicate(),"alert_danger":Terms.alert_points(initial),"initial":initial,"alert":alert,"hard":hard,"searched":searched,"before":before,"target":target,
 		"tiers":cargo.tiers.duplicate(),"coins":coins,"alert_bonus":alert_bonus,"bound":paid_bonus,
+		"custody_count":cargo.custody_count,"custody_bonus":reward.custody_bonus,
 		"spare":spare.duplicate(),"relic_coins":cargo.relics.size()*Progress.Pool.RATES[2],
 		"items":entries.slice(0,item_rows),"bonus":entries.slice(item_rows)}
 	_save()
@@ -345,7 +346,7 @@ func _leave(again: bool) -> void:
 		page.queue_redraw()
 		return
 	pending_exit = -1
-	if again and not preview:
+	if again and not preview and not summary.terms.has("no_cargo"):
 		var cancel := func(): page.show(); restart.grab_focus()
 		if preload("res://factory/archive_menu.gd").prepare(self,preload("res://player/talent_build.gd").new(),cancel,_depart.bind(true)):
 			page.hide()
@@ -357,6 +358,8 @@ func _depart(keys: Array, again: bool) -> void:
 	if keys: tree.set_meta(Progress.Pool.PENDING,keys)
 	var status := tree.reload_current_scene() if again else tree.change_scene_to_file("res://factory/title_screen.tscn")
 	if status == OK:
+		if again and not preview:
+			preload("res://factory/terms_presets.gd").new().start(tree,summary.terms,summary.initial,summary.hard)
 		tree.paused = false
 	else:
 		if keys: tree.remove_meta(Progress.Pool.PENDING)
@@ -466,7 +469,7 @@ func _draw_page() -> void:
 	page.draw_line(Vector2(477,148),Vector2(477,429),Style.Edge)
 	_draw_reward()
 	_stage(Rect2(515,121,432,279),1.61,Style.Highlight,tally)
-	_stage(Rect2(515,400,432,43),0,Style.Gold,settled*.34)
+	_stage(Rect2(515,400,432,68),0,Style.Gold,settled*.34)
 	if not error.is_empty(): _text(44,461,error,16,Color("#ffac94"))
 
 func _draw_reward() -> void:
@@ -474,7 +477,7 @@ func _draw_reward() -> void:
 	var level := Progress.level_at(shown_xp)
 	var full := level == Progress.MAX_LEVEL
 	_text(525,166,"角色等级",26,Style.Paper,-1,true)
-	if preview: _text(693,164,"调试预览 · 不保存",17,Style.Quiet,243)
+	if preview: _text(693,164,tr("预设局 · 独立进度") if progress.preset else "调试预览 · 不保存",17,Style.Quiet,243)
 	elif level > old and saved: _text(734,164,"天赋点 +%d" % (level-old),22,Style.Mint,202)
 	if level > old:
 		_text(527,252,str(old),52,Style.Quiet)
@@ -507,7 +510,11 @@ func _draw_reward() -> void:
 	var points := str(Progress.capacity(shown_xp))
 	if level > old: points = "%d  →  %s" % [Progress.capacity(before),points]
 	_text(716,386,points,22,Style.Mint,220)
-	if shown_xp != target or preview or not saved: return
+	if shown_xp != target: return
+	if cargo.custody_count and (preview or (saved and coins > 0)):
+		_text(525,457,"收押 %d 次" % cargo.custody_count,17,Style.Quiet)
+		_text(660,457,"魔法币  %d × %.1f → %d" % [coins-summary.custody_bonus,Progress.custody_percent(cargo.custody_count)/100.0,coins],17,Style.Gold,276)
+	if preview or not saved: return
 	if full or coins:
 		_text(525,426,"魔法币",19,Style.Paper)
 		_text(715,426,"%d  ( +%d )" % [progress.archive.coins,coins],22,Style.Gold,221)

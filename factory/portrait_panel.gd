@@ -177,7 +177,7 @@ func _ready() -> void:
 	collar.hide()
 	gag.hide()
 	blindfold.hide()
-	for layer in [mark, ankle_stocks, garter, arms, chest, rings, egg_lead, egg_layers[2], egg_layers[1], egg_layers[0], insert_layer, wand, belt, chastity_belt, armbinder_front, eye_expression, mouth_expression, gag, blindfold, collar]:
+	for layer in [mark, ankle_stocks, garter, arms, chest, rings, egg_lead, egg_layers[2], egg_layers[1], egg_layers[0], belt, insert_layer, wand, chastity_belt, armbinder_front, eye_expression, mouth_expression, gag, blindfold, collar]:
 		layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		layer.stretch_mode = figure.stretch_mode
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -264,9 +264,12 @@ func show_facing(body: Body, point: StringName, facing := Facing.AUTO, back_targ
 				StandingLayer.Options.fabric("res://factory/art/qte/unbound_atlas.png"), Rect2(386, 58, 836, 2310))
 	if unbound_back:
 		unbound_back.visible = back == &"unbound"
-	var prayer := back == &"armbinder" and body.wearing_prayer_sleeve()
+	var prayer := back == &"armbinder" and body.prayer_pose()
 	if prayer and not prayer_back:
 		prayer_back = TextureRect.new()
+		var bands := ShaderMaterial.new()
+		bands.shader = preload("res://factory/prayer_bands.gdshader")
+		prayer_back.material = bands
 		prayer_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		prayer_back.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		prayer_back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -282,8 +285,8 @@ func show_facing(body: Body, point: StringName, facing := Facing.AUTO, back_targ
 		armbinder_motion.shader_material.set_shader_parameter(&"leather", StandingLayer.Options.fabric("res://factory/art/qte/armbinder_leather.png"))
 	if armbinder_motion:
 		armbinder_motion.visible = enabled
-	if enabled:
-		var mat := armbinder_motion.shader_material
+	if prayer or enabled:
+		var mat: ShaderMaterial = prayer_back.material if prayer else armbinder_motion.shader_material
 		mat.set_shader_parameter(&"hide_upper_band", not body.is_worn(&"armbinder_upper_band"))
 		mat.set_shader_parameter(&"hide_wrist_band", not body.is_worn(&"armbinder_wrist_band"))
 	_sync_rear_cloth()
@@ -518,8 +521,9 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 			figure.move_child(belt, rings.get_index())
 		belt.texture = UpperRope.crotch_frame(gear.level if worn_rope else upper_rope.grade)
 	else:
-		if not chastity and belt.get_index() < wand.get_index() and not device:
-			figure.move_child(belt, wand.get_index())
+		# The belt atlas includes the inner thighs. Both motors must cover that backing.
+		if belt.get_index() < egg_layers[0].get_index():
+			figure.move_child(belt, egg_layers[0].get_index())
 		belt.texture = _belt_frame(Layers, &"belt", int(full), gear) if gear and gear.kind == Body.Binding.Kind.CROTCH_BELT else null
 
 	var patch := "solo"
@@ -527,7 +531,7 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 		patch = "rope_%d" % (gear.level if worn_rope else upper_rope.grade)
 	elif belt.texture:
 		patch = "belt_%d" % gear.level
-	_sync_insert(device if not suited and not chastity else null,patch)
+	_sync_insert(device if not suited and not chastity else null,patch,bool(worn & 1))
 	var front_hands := figure.texture == UnboundArt
 	garter.texture = _garter_frame(front_hands) if body.wears_garter() and not suited and not body.is_worn(Body.Binding.WAND) else null
 	garter_material.set_shader_parameter(&"garter_pose", 2 if front_hands else 1)
@@ -574,13 +578,13 @@ func _sync_eggs(body: Body, suited: bool, worn: int, rope_slots: int) -> void:
 	egg_material.set_shader_parameter(&"upper_mask",mask if worn & 1 else Vector2.ZERO)
 	_sync_lights()
 
-func _sync_insert(device: Body.Binding, patch: String) -> void:
-	insert_motor = device.motor if device and patch == "solo" else null
+func _sync_insert(device: Body.Binding, patch: String, thigh_band: bool) -> void:
+	# Fabric and rope are baked into the patch. A second motor covers the LED.
+	insert_motor = device.motor if device and not wand_motor else null
+	insert_material.set_shader_parameter(&"upper_band", thigh_band)
 	if not device:
 		insert_layer.texture = null
 	else:
-		if belt.get_index() > insert_layer.get_index():
-			figure.move_child(belt,insert_layer.get_index())
 		if not insert_frames.has(patch):
 			var tex := AtlasTexture.new()
 			tex.atlas = load("res://factory/art/insert_%s.png" % patch)

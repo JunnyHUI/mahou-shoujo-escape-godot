@@ -156,6 +156,16 @@ func _arrange(delta: float) -> void:
 		corner = Vector2(sheet.position.x, sheet.end.y)
 	elif commands:
 		var anchor: Vector2 = commands.field_corner()
+		var closeup = commands.bead_view
+		if closeup.visible and closeup.opened:
+			var window: Rect2 = closeup.detail
+			window.position += closeup.global_position
+			var stack := Vector2(lines[0].size.x,(lines[0].size.y+6)*lines.size())
+			if window.intersects(Rect2(anchor-stack,stack)):
+				if window.position.x >= stack.x + 24:
+					anchor.x = window.position.x - 8
+				elif window.position.y >= stack.y + 8:
+					anchor.y = window.position.y - 8
 		if commands.preview.visible:
 			var popup: Rect2 = commands.preview.get_global_rect()
 			if popup.end.x > anchor.x - lines[0].size.x and popup.position.x < anchor.x:

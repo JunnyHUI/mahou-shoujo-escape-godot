@@ -27,6 +27,7 @@ const GARTER_QUOTA_REVISION := 16
 const SUPPLY_REVISION := 17
 const RANDOM_SUPPLY_REVISION := 18
 const RELIC_REVISION := 19
+const SPRING_REVISION := 21
 const BINS_PER_EXTRA_SUPPLY := 2
 const Vaults := preload("res://factory/vaults.gd")
 const Skills := preload("res://player/skills.gd")
@@ -53,19 +54,21 @@ const PLACEMENT_WEIGHTS := [[80,19,1], [57,40,3], [35,55,10]]
 const ODDS := [[69,30,1], [57,40,3], [35,55,10]]
 const TOOL_ICONS := {
 	1:preload("res://items/shears.svg"), 3:preload("res://items/oil_pack.svg"),
-	6:preload("res://items/tailor_shears.svg"), 7:preload("res://items/pick_set.svg")}
+	6:preload("res://items/tailor_shears.svg"), 7:preload("res://items/pick_set.svg"),
+	8:preload("res://items/straight_spring.svg")}
 
 # Template, name, uses, effect, time, eligible rooms.
 const Supplies := preload("res://player/star_pool.gd")
 const TOOLS = [
 	[Saw,"生锈的锯条",3,.05,1.,["旧工具间","旧件间","退件库"]],
 	[Knife,"剪刀",5,.05,1.,["包装杂物间","发货间","员工休息室"]],
-	[Wire,"细长的铁丝",1,0.,4.,["旧工具间","旧件间","退件库"]],
+	[Wire,"细长的铁丝",2,0.,4.,["旧工具间","旧件间","退件库"]],
 	[Oil,"小袋润滑油",1,.1,1.,["零件库","暂存间","清洁杂物间"]],
 	[Knife,"锋利的小刀",6,.1,1.,["旧工具间","零件库","机体装配间"]],
 	[Oil,"挤压型润滑油",3,.1,1.,["机体装配间","机体测试间","束具加工间"]],
 	[Knife,"裁皮剪",6,.15,1.,["束具加工间","试制间"]],
-	[Wire,"开锁工具组",3,0.,2.,["试制间","整机测试间"]]]
+	[Wire,"开锁工具组",6,0.,2.,["试制间","整机测试间"]],
+	[Wire,"掰直的弹簧",4,0.,3.,["旧工具间","零件库","旧件间","机体装配间","退件库","束具加工间"]]]
 # Extra matches for tiers without a local tool in the original table.
 const EXTRA_TOOL_ROOMS := [
 	["机体装配间"], ["束具加工间","监控室","档案室","试制间","暂存间"],
@@ -73,7 +76,8 @@ const EXTRA_TOOL_ROOMS := [
 	["退件库","旧件间","包装杂物间","发货间","员工休息室","暂存间","监控室","档案室"],
 	["试制间","整机测试间","清洁杂物间"],
 	["包装杂物间","发货间","暂存间","员工休息室"],
-	["旧工具间","零件库","退件库","旧件间","机体测试间","机体装配间","监控室","档案室","清洁杂物间"]]
+	["旧工具间","零件库","退件库","旧件间","机体测试间","机体装配间","监控室","档案室","清洁杂物间"],
+	["试制间","清洁杂物间"]]
 
 static func tool_rooms(index:int)->Array:
 	return TOOLS[index][5]+EXTRA_TOOL_ROOMS[index]
@@ -82,7 +86,8 @@ const VARIANT_MODELS = {
 	1: preload("res://items/models/gear/scissors.glb"),
 	3: preload("res://items/models/gear/oil_pouch.glb"),
 	6: preload("res://items/models/gear/leather_shears.glb"),
-	7: preload("res://items/models/gear/pick_kit.glb")
+	7: preload("res://items/models/gear/pick_kit.glb"),
+	8: preload("res://items/models/gear/straight_spring.glb")
 }
 const FILES = [
 	[&"packing","装箱单",["包装杂物间","暂存间","发货间"]],
@@ -152,7 +157,7 @@ static func tool(index:int)->Item:
 	item.supply_id=Supplies.TOOLS[index]
 	item.stock_rooms=tool_rooms(index)
 	item.display_name=spec[1]
-	item.tier=1 if index<4 else (2 if index<6 else 3)
+	item.tier=1 if item.supply_id in Supplies.COMMON else (2 if item.supply_id in Supplies.UNCOMMON else 3)
 	item.rarity=item.tier as Item.Rarity
 	item.maximum_uses=spec[2]
 	item.effect_fraction=spec[3]
@@ -234,17 +239,23 @@ static func supply(id:StringName)->Item:
 	var index:=Supplies.TOOLS.find(id)
 	return tool(index) if index>=0 else null
 
-# Keep one last cut on previously usable tools above the new wear limit.
-static func restored_wear(item:Item, spent:int)->int:
-	if item.supply_id in [&"knife",&"shears"] and spent>=item.maximum_uses:
-		var old_limit:=10 if item.supply_id==&"knife" else 8
-		return item.maximum_uses-1 if spent<old_limit else item.maximum_uses
-	return spent
+# Preserve a usable final charge on tools whose base limit was reduced.
+const OLD_LIMITS := {&"knife":10,&"shears":8,&"wire":3,&"picks":8}
 
-static func stocked(key:String)->Item:
+static func restore_wear(item:Item, spent:int, dexterity:int, last_pick:bool)->void:
+	var old_limit:int=OLD_LIMITS.get(item.supply_id,0)
+	var index:=Supplies.TOOLS.find(item.supply_id)
+	if last_pick and old_limit and spent==old_limit and index>=0:
+		spent=TOOLS[index][2]
+	item.uses_spent=spent
+	item.apply_pick_limit(dexterity,last_pick)
+	if spent>=item.maximum_uses and spent<old_limit:
+		item.uses_spent=item.maximum_uses-1
+
+static func stocked(key:String, dexterity:=0)->Item:
 	var item:=supply(key.get_slice("/",0))
 	if not item:return null
-	item.uses_spent=restored_wear(item,key.get_slice("/",1).to_int())
+	restore_wear(item,key.get_slice("/",1).to_int(),dexterity,key.get_slice("/",2)=="last")
 	return item if item.uses_spent>=0 and item.remaining_uses>0 else null
 
 static func shard(rarity:Item.Rarity)->Item:
@@ -297,12 +308,12 @@ static func rates(box_tier:int,lucky:bool,media_alert:int,hardcore:bool,danger:i
 	return Vector2i(uncommon,rare)
 
 # Prefer local stock within the chosen rarity. Never reroll the rarity for an empty local pool.
-static func _local_index(room:String, specs:Array, first:int, end:int, themed_tools:=false)->int:
+static func _local_index(room:String, specs:Array, choices:Array, themed_tools:=false)->int:
 	var local:=[]
-	for i in range(first,end):
+	for i in choices:
 		var rooms:Array=tool_rooms(i) if themed_tools else specs[i].back()
 		if room in rooms: local.append(i)
-	return randi_range(first,end-1) if local.is_empty() else local.pick_random()
+	return choices[randi_range(0,choices.size()-1)] if local.is_empty() else local.pick_random()
 
 static func _paperwork(room:String, rarity:Item.Rarity, revision:int)->Item:
 	if revision>=ROOM_STOCK_REVISION:
@@ -310,7 +321,7 @@ static func _paperwork(room:String, rarity:Item.Rarity, revision:int)->Item:
 		for i in FILES.size():
 			if 1+floori(_form(i)/2.)==rarity and room in file_rooms(i): forms.append(i)
 		if not forms.is_empty(): return document(forms.pick_random())
-	return document(_local_index(room,FILES,2*rarity-2,2*rarity))
+	return document(_local_index(room,FILES,range(2*rarity-2,2*rarity)))
 
 # Map room weights into the existing reward bands before applying the alert bonus.
 static func _room_roll(box:Fixture, slot:int, roll:int)->int:
@@ -335,9 +346,10 @@ static func _reward(room:String, rarity:Item.Rarity, roll:int, revision:int)->It
 		if roll<57: return Capsule.duplicate()
 		if roll<74: return restraint_key()
 		if GARTER_REVISION<=revision and revision<GARTER_QUOTA_REVISION and roll<TOOL_START: return garter()
-	var start:int=[0,4,6][rarity-1]
-	var end:int=[4,6,8][rarity-1]
-	return tool(_local_index(room,TOOLS,start,end,revision>=ROOM_STOCK_REVISION))
+	# Existing saves rebuild their original item IDs from the old draw order.
+	var choices:Array=[[0,1,2,3],[4,5],[6,7]][rarity-1]
+	if rarity==Item.Rarity.UNCOMMON and revision>=SPRING_REVISION: choices.append(8)
+	return tool(_local_index(room,TOOLS,choices,revision>=ROOM_STOCK_REVISION))
 
 # Roll the ordinary tool first so the original seeded stock stays reproducible.
 static func _box_reward(room:String, rarity:Item.Rarity, roll:int, revision:int, found:Dictionary)->Item:
@@ -349,7 +361,7 @@ static func _box_reward(room:String, rarity:Item.Rarity, roll:int, revision:int,
 	found[kind]=true
 	return relic(kind)
 
-static func populate(bins:Array, gates:Dictionary, revision:=RELIC_REVISION, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->Fixture:
+static func populate(bins:Array, gates:Dictionary, revision:=SPRING_REVISION, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->Fixture:
 	if revision<RARITY_REVISION:
 		return _legacy_stock(bins,gates,revision<4,debug_card)
 	var ordinary:=bins.filter(func(box):return box.passcode.is_empty())
@@ -530,6 +542,10 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 		box.loot=box.loot.filter(func(item):return item.is_room_key())
 	for item:Item in loose:
 		if not item.is_room_key():pool[item]=true
+	# Enemy drops inside a key stack may have no original stock entry.
+	for item:Item in pool.keys():
+		if item.use_method==Item.Binding.Method.KEY:
+			for key in item.stack_members:pool[key]=true
 	var items:=pool.keys()
 	# Reserve the vault stock before rolling ordinary bins. Protected copies stay with their owner.
 	var reserved:={}
@@ -559,7 +575,7 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 			reserved[item].loot.append(item)
 			continue
 		# Keep an escape tool accessible after the cell is locked again.
-		var wire:=not starter and item.use_method==Item.Binding.Method.PICK and item.maximum_uses==1
+		var wire:=not starter and item.supply_id==&"wire"
 		var safe_key:=String(item.key_for).begins_with("safe_")
 		var chosen:Fixture
 		var total:=0.0

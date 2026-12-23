@@ -77,6 +77,35 @@ func check_gaits(p: Actor, bar) -> void:
 	p.stamina = p.stamina_limit
 	p.balance.clear()
 
+func check_bed_pickup() -> void:
+	seed(31415)
+	change_scene_to_file(Save.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var s = current_scene
+	var p: Actor = s.player
+	var hand := Slots.LEFT_HAND
+	p.bed.on_surface = true
+	p.global_position = p.bed.global_position
+	s.camera.reset_smoothing()
+	s.camera.force_update_scroll()
+	p.marker.global_rotation = 0
+	p.body.equip_binding(&"toes")
+	p.inventory.select(hand)
+	var drop = place(s,s.Loot.restraint_key())
+	drop.global_position += Vector2.DOWN * 5
+	var key = drop.item
+	await physics_frame
+	await refresh()
+	s.camera.reset_smoothing()
+	s.camera.force_update_scroll()
+	check(key.height == Height.MEDIUM and not p.can_crouch_pickup(hand,Height.LOW), "bed: use bed height, not floor")
+	check(drop.pickup_slot(p) == hand and s.try_interact(drop,&"interact"), "bed: take with selected hand despite bound toes")
+	check(p.posture_target == Pose.CROUCHING and not p.inventory.item_at(hand), "bed: wait for crouch")
+	if p.posture_target >= 0: p._advance_posture(10)
+	check(p.inventory.item_at(hand) == key and p.posture_target == Pose.STANDING, "bed: receive key and rise")
+	if p.posture_target >= 0: p._advance_posture(10)
+
 func check_low_drawer() -> void:
 	seed(31416)
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
@@ -389,6 +418,23 @@ func run() -> void:
 	if p.posture_target>=0:p._advance_posture(10)
 	p.balance.clear()
 	await refresh()
+	var low = s.Fixture.new()
+	low.prepare("locker-low",true)
+	low.scale = Vector2.ONE*s.FIXTURE_SCALE
+	s.add_child(low)
+	low.install_door()
+	p.inventory.select(hand)
+	low.global_position += p.global_position+Vector2.UP*12-low.door.interaction_point()
+	p.marker.rotation = 0
+	await physics_frame
+	check(low.door.points_at_handle(low.global_position) and low.door.needs_crouch(p),"closed low locker has a crouch shortcut")
+	check(s.try_interact(low.door,&"interact") and p.posture_target==Pose.CROUCHING,"low locker crouch starts")
+	if p.posture_target>=0:p._advance_posture(10)
+	check(low.door.is_gripped(),"low locker grip after crouch")
+	low.door.release_grip()
+	low.queue_free()
+	p.apply_fitted_posture(Pose.STANDING,p.position)
+	await refresh()
 	var box = s.Fixture.new()
 	box.prepare("toolbox",true)
 	box.scale = Vector2.ONE*s.FIXTURE_SCALE
@@ -423,6 +469,7 @@ func run() -> void:
 	p.balance.clear()
 	s.get_node("Overlay/Location/PauseMenu")._return_to_title()
 	await scene_changed
+	await check_bed_pickup()
 	await check_low_drawer()
 	await create_timer(0.4).timeout
 	print("CROUCH ",checks," checks ",errors," errors")

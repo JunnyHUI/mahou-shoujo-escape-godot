@@ -86,11 +86,18 @@ void vertex() {
 #ifdef INSERT_LAYER
 #include "res://factory/motor_light.gdshaderinc"
 uniform float insert_light = 0.0;
+uniform bool upper_band = false;
 #endif
 
 void fragment() {
 #ifdef INSERT_LAYER
-	COLOR.rgb = motor_light(COLOR.rgb, UV / TEXTURE_PIXEL_SIZE - vec2(104.5,97.0), insert_light);
+	vec2 pixel = UV / TEXTURE_PIXEL_SIZE;
+	COLOR.rgb = motor_light(COLOR.rgb, pixel - vec2(104.5,97.0), insert_light);
+	// Fade the backing cloth before the upper thigh plate, including its knot.
+	if (upper_band) {
+		float hem = 145.0 - min(30.0, abs(pixel.x - 104.5) * 0.46);
+		COLOR.a *= 1.0 - smoothstep(hem, hem + 7.0, pixel.y);
+	}
 #endif
 #ifdef WAND_LAYER
 	// Both versions share the switch in texture space, even when their margins differ.

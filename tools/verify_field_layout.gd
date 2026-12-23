@@ -184,7 +184,8 @@ func check_unlock_row(stage, panel) -> void:
 	check_caption(sheet.unlock_spell, sheet.unlock_title, actor.unlock_spell())
 	for hand in hands:
 		var height = actor.held_height(hand)
-		check(actor.inventory.receive(stage.Loot.restraint_key(), hand, height, height), "key fixture")
+		var key = stage.Loot.restraint_key() if hand==hands.front() else stage.Loot.master_key()
+		check(actor.inventory.receive(key, hand, height, height), "distinct key fixture")
 		await settle()
 		check(sheet.tool_buttons[hand].is_visible_in_tree() and sheet.unlock_spell.size.x < 160, "physical key shares row")
 		var title := check_caption(sheet.unlock_spell, sheet.unlock_title, actor.unlock_spell())
@@ -236,7 +237,7 @@ func check_loaded_inventory(stage, panel) -> void:
 	check(panel.poses.get_global_rect().end.x <= panel.spell_dock.global_position.x and panel.spell_dock.get_global_rect().end.x <= panel.moves.global_position.x, "loaded spell panel clears pose and attack buttons")
 	var tray: Rect2 = bar.item_row.get_global_rect()
 	check(panel.worn_slots.size() == 13 and tray.has_area() and root.get_visible_rect().encloses(tray), "loaded equipment and tray")
-	for control: Control in [panel.portrait, panel.spell_dock, panel.moves, panel.poses, panel.gear_surface]:
+	for control: Control in [panel.portrait, panel.spell_dock, panel.moves, panel.poses, panel.gear_surface, stage.miracle.button]:
 		check(not control.get_global_rect().intersects(tray) and not control.get_global_rect().intersects(bar.get_global_rect()), "loaded tray and bag clear " + control.name)
 	check_bar_titles(panel.spells)
 	await check_hover(panel,panel.spells.unlock)
@@ -250,6 +251,7 @@ func check_full_bar() -> void:
 	actor.build.loadout.assign(actor.Talents.OPTIONS)
 	actor.build.points = Vector3i(2,1,9)
 	actor.build.skills[&"wave"] = 3
+	actor.build.progress.tapes[&"miracle"] = actor.build.Skills.RARE_THRESHOLDS.back()
 	root.add_child(stage)
 	current_scene = stage
 	await physics_frame
@@ -257,6 +259,8 @@ func check_full_bar() -> void:
 	var magic = panel.spells
 	clear_equipment(actor.body)
 	await settle()
+	var transform_button: Button = stage.miracle.button
+	check(transform_button.is_visible_in_tree() and transform_button.get_global_rect().end.y <= panel.spell_dock.global_position.y - 8, "innate transformation above double spell row")
 	check(actor.unlock_spell() == actor.Talents.REMOTE and magic.buttons.size() == actor.Talents.OPTIONS.size() + 2, "every optional spell on the bar")
 	check_bar_icons(magic)
 	for attack: Button in [panel.moves.punch, panel.moves.kick]:

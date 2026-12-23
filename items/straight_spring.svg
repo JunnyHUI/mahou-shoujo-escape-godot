@@ -1,0 +1,18 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+<defs>
+ <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#e7faff"/><stop offset=".48" stop-color="#a5c6d7"/><stop offset="1" stop-color="#607e9b"/>
+ </linearGradient>
+ <path id="pick" d="M-10 0 Q5 1 19 0 Q24 0 26 -4 L29 -5"/>
+ <path id="coil" d="M-28 -6 C-35 -5 -32 7 -27 7 C-21 7 -22 -7 -26 -7 C-31 -7 -27 7 -21 7 C-15 7 -16 -7 -20 -7 C-25 -7 -21 7 -15 7 C-9 7 -10 -7 -14 -7 C-18 -7 -15 3 -10 1 L-7 0"/>
+</defs>
+<g transform="translate(34 33) rotate(-38)" fill="none" stroke-linejoin="round" stroke-linecap="round">
+ <g stroke="#131e30" stroke-width="7"><use xlink:href="#pick"/><use xlink:href="#coil"/></g>
+ <use xlink:href="#pick" stroke="#9bb1c5" stroke-width="4"/>
+ <use xlink:href="#pick" y="-1" stroke="#f5ffff" stroke-width="1.7"/>
+ <use xlink:href="#coil" stroke="url(#steel)" stroke-width="4"/>
+ <path d="M-29 -4l2 7m4 -7 2 7m4 -7 2 7m4 -7 1 4" stroke="#f6feff" stroke-width="1.6"/>
+ <rect x="-9" y="-4.5" width="7" height="9" rx="1.6" fill="#e1a152" stroke="#342840" stroke-width="1.6"/>
+ <path d="M-7 -2h3" stroke="#fff1a1" stroke-width="2"/>
+</g>
+</svg>

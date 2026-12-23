@@ -41,7 +41,7 @@ func begin(unit, offset: Vector2) -> bool:
 	if tier == 0 or cooldown > 0 or e.special_wait > 0 or unit.attack_wait > 0: return false
 	var drone: bool = unit.kind == unit.Kind.DRONE
 	var distance := offset.length()
-	if distance <= unit.attack_radius or distance > (DASH_RANGE if drone else HOOK_RANGE): return false
+	if distance <= (48.0 if drone else unit.attack_radius) or distance > (DASH_RANGE if drone else HOOK_RANGE): return false
 	if not drone and is_instance_valid(unit.actor.tow_source): return false
 	axis = offset.normalized()
 	unit.rotation = axis.angle()
@@ -68,9 +68,12 @@ func advance(unit, delta: float) -> void:
 		Phase.HOOK: _hook(unit,p,delta)
 		Phase.PULL: _pull(unit,p,delta)
 
+func _dash_remaining(unit) -> float:
+	return clampf((unit.last_seen-unit.global_position).dot(axis)+8.0,0.0,DASH_RANGE-travel)
+
 func _dash(unit,p,delta: float) -> void:
 	var start: Vector2 = unit.global_position
-	var hit: KinematicCollision2D = unit.move_and_collide(axis * minf(270.0*delta,DASH_RANGE-travel))
+	var hit: KinematicCollision2D = unit.move_and_collide(axis * minf(270.0*delta,_dash_remaining(unit)))
 	var end: Vector2 = unit.global_position
 	travel += start.distance_to(end)
 	unit._animate_travel(delta,start.distance_to(end))
@@ -87,8 +90,9 @@ func _dash(unit,p,delta: float) -> void:
 		cancel(unit)
 		if hit.get_collider() is StaticBody2D or hit.get_collider() is AnimatableBody2D:
 			unit.take_hit(0,true,0.75)
-	elif travel >= DASH_RANGE-0.001:
+	elif _dash_remaining(unit) <= 0.001:
 		cancel(unit)
+	if phase == Phase.IDLE: unit.face_last_sighting()
 
 func _hook(unit,p,delta: float) -> void:
 	var start: Vector2 = unit.global_position + axis*travel
@@ -148,7 +152,7 @@ func draw(unit) -> void:
 			unit.draw_circle(arm[1],1.6,tint)
 			unit.draw_circle(arm[2],1.4,Color("#ffe1ad"))
 	if phase == Phase.AIM:
-		var tip := Vector2.RIGHT*(DASH_RANGE if drone else HOOK_RANGE)
+		var tip := Vector2.RIGHT*(_dash_remaining(unit) if drone else HOOK_RANGE)
 		var progress := 1.0-left/duration
 		var w := 8.0 if drone else 4.0
 		unit.draw_line(at,tip,Color(tint,0.12+0.14*progress),2*w)

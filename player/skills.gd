@@ -27,7 +27,7 @@ const NAMES := {
 }
 const COST := {&"home":1,&"swift":1,&"eye":2,&"sense":2,&"reserve":1,&"breath":2,&"blade":1,&"power":1,&"plumber":1,
 	&"affinity":2,&"current":3,&"focus":2,&"stride":1,&"patience":2,&"wave":1,&"balance":2,&"projection":2,
-	&"toes":2,&"endurance":2,&"lucid":2,&"pyramid":1,&"contortion":3,&"luck":1,&"speaker":1,&"ecstasy":4,&"firearms":3,&"miracle":4}
+	&"toes":2,&"endurance":2,&"lucid":2,&"pyramid":1,&"contortion":3,&"luck":1,&"speaker":1,&"ecstasy":4,&"firearms":3,&"miracle":0}
 const RANKS := {
 	&"miracle":["星辉满时变身 15 秒，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。","变身期间免疫新增拘束，瞬发法术，\n魔力消耗减半。","变身期间可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。"],
 	&"ecstasy":["快感不足一半时，越低越难施法。","高潮时损失的魔力减半。","高潮后获得「大贤者」，上限 1 层。\n下次施法不限部位，必定成功。"],
@@ -66,7 +66,7 @@ static func progress(count: int, id := &"") -> String:
 
 # The skill page shows these conditions once above all three ranks.
 const CONTEXT := {
-	&"miracle":"击败铁男解锁或升级。首次获得时立即变身。",
+	&"miracle":"击败铁男解锁或升级。解锁后自带，首次获得时立即变身。",
 	&"firearms":"魔法枪械替代近身打。法术最多占 3 栏。\n其余栏位转为弹量，至少 1 发。",
 	&"focus":"战斗中，体力恢复不会被打断。",
 	&"home":"仅在旧工具间和员工休息室生效。",

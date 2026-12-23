@@ -1,10 +1,10 @@
 extends RefCounted
 
 const Skills := preload("res://player/skills.gd")
-# Stable catalog keys. The first eight correspond to the factory tool table.
-const TOOLS := [&"saw", &"scissors", &"wire", &"oil_pack", &"knife", &"oil", &"shears", &"picks"]
+# Stable catalog keys. Keep the order aligned with the factory tool table.
+const TOOLS := [&"saw", &"scissors", &"wire", &"oil_pack", &"knife", &"oil", &"shears", &"picks", &"spring"]
 const COMMON := [&"saw", &"scissors", &"wire", &"oil_pack"]
-const UNCOMMON := [&"knife", &"oil", &"capsule", &"binding_key"]
+const UNCOMMON := [&"knife", &"oil", &"spring", &"capsule", &"binding_key"]
 const CARDS := [&"access_档案室", &"access_监控室"]
 const CHOICE := &"choice"
 const COMMON_CHOICE := &"common_choice"
@@ -24,8 +24,8 @@ static func initial() -> Dictionary:
 static func supply(id: StringName) -> bool:
 	return id in TOOLS or id in CARDS or id in [&"capsule", &"binding_key", &"master_key"]
 
-static func stock_key(id: StringName, spent := 0) -> String:
-	return "%s/%d" % [id,spent]
+static func stock_key(id: StringName, spent := 0, last_pick := false) -> String:
+	return "%s/%d" % [id,spent] + ("/last" if last_pick else "")
 
 static func is_card_key(key: String) -> bool:
 	return key.get_slice("/",0) in CARDS

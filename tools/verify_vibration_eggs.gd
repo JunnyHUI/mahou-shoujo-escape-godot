@@ -35,6 +35,20 @@ func _uniform() -> void:
 	check(counts.size() == 2 and sites.has(A) and sites.has(B),"egg random coverage")
 	var body := Alert.Body.new()
 	root.add_child(body)
+	var alternatives := {}
+	alert.value=70
+	for i in 80:
+		var sample := Alert.Body.new()
+		sample.primary_family=Binding.Family.ROPE
+		alert.apply_uniform(sample,rng,true)
+		var pull := sample.binding_at(Binding.BEADS)
+		check(pull!=null and sample.is_worn(Binding.INSERT)!=sample.is_worn(Binding.WAND),"one front and one rear device")
+		if pull: alternatives[Vector2i(pull.kind,int(sample.is_worn(Binding.WAND)))]=true
+		var repeat := alert.uniform_slots(sample,rng,true)
+		check(not repeat.has(Alert.PULL_FITTING) and not repeat.has(Alert.INSERT_FITTING) and not repeat.has(Binding.WAND),"retain equipped devices")
+		check(sample.egg_slots().size()==2,"recapture always fills egg quota independently")
+		sample.free()
+	check(alternatives.size()==4,"all front and rear combinations occur")
 	var first := body.equip_egg(A)
 	var initial := body.binding_at(first)
 	initial.motor.charge = 15.0

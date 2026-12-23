@@ -3,6 +3,8 @@ zh	en	ja
 图鉴	Guide	図鑑
 帮助	Help	ヘルプ
 仓库	Storage	倉庫
+背包与仓库	Bag & Storage	バッグと倉庫
+确认携带	Confirm	持ち物を確定
 星轨抽取	Star Draw	星軌ガチャ
 开始白给	Start	ゲーム開始
 调试模式	Debug	デバッグ
@@ -128,3 +130,22 @@ zh	en	ja
 撤离收益	Escape rewards	脱出報酬
 闪现	Blink	瞬間移動
 耀光	Flare	閃光
+18 级预设局	Lv. 18 preset	Lv.18 プリセット
+独立进度	Separate progress	独立した進行状況
+预设局	Preset	プリセット
+预设局 · 独立进度	Preset · Separate progress	プリセット・独立進行
+拖动窗口，双击复位	Drag to move, double-click to reset	ドラッグで移動、ダブルクリックでリセット
+拖动缩放	Drag to resize	ドラッグでサイズ変更
+条例预设	Rule presets	規則プリセット
+预设 %d	Preset %d	プリセット %d
+载入	Load	読込
+保存	Save	保存
+改名	Rename	名前変更
+删除	Delete	削除
+确认覆盖	Overwrite?	上書き？
+确认删除	Delete?	削除する？
+已保存	Saved	保存済み
+空栏	Empty	空き
+保存失败	Save failed	保存失敗
+警戒 %d%s　　危险值 %d　　%d 条	Alert %d%s    Danger %d    Rules %d	警戒 %d%s　危険度 %d　規則 %d
+ · 硬核	 · Hardcore	・ハードコア

@@ -7,6 +7,7 @@ var hook_trial: HookTrial
 const Keys := preload("res://factory/key_bindings.gd")
 var action_strip := preload("res://factory/action_strip.gd").new()
 var interrupt_button := action_strip.stop
+var transformation_button: Button
 const Factory := preload("res://factory/factory.gd")
 const SearchFixture := preload("res://search_fixture.gd")
 const FixtureArt := preload("res://factory/art/fixture_details.webp")
@@ -229,9 +230,9 @@ func gate_accepted() -> void:
 
 func mission_pickup(item: Actor.Item, _slot: int, monitor_code: StringName) -> void:
 	var cue := &""
-	if item.key_for == factory.exit_gate.access_code:
+	if item.has_key(factory.exit_gate.access_code):
 		cue = &"exit_pass"
-	elif monitor_code != &"" and item.key_for == monitor_code:
+	elif item.has_key(monitor_code):
 		cue = &"monitor_pass"
 	elif item.recording_id != &"" and item.rarity == Actor.Item.Rarity.RARE:
 		cue = &"rare_tape"
@@ -610,6 +611,10 @@ func _sync_interrupt() -> void:
 	var key := "" if input_device.using_touch or input_device.using_gamepad else Keys.label(&"interrupt")
 	var dock := console.dock.get_rect()
 	action_strip.position = Vector2(dock.get_center().x - action_strip.size.x * 0.5, minf(dock.position.y,console.spell_dock.position.y) - action_strip.size.y - 10).round()
+	if transformation_button and transformation_button.is_visible_in_tree():
+		var star := transformation_button.get_global_rect()
+		if action_strip.get_global_rect().grow(8).intersects(star):
+			action_strip.global_position.y = star.position.y - action_strip.size.y - 8
 	if not action_strip.visible:
 		console.preview.dismiss()
 	action_strip.present(self,key)

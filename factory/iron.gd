@@ -5,7 +5,9 @@ const Amber := Color("#ffae4b")
 const Ink := Color("#111725")
 const Steel := Color("#526176")
 const GraspUI := preload("res://factory/capture_arm_controls.gd")
-const FIELDS := ["act","left","aim","cycle","upgrade","capture","hp","turn","fault","introduced","distant"]
+const REQUIRED_FIELDS := ["act","left","aim","cycle","upgrade","capture","hp","turn","fault","introduced","distant"]
+const FIELDS := REQUIRED_FIELDS + ["recovery"]
+const RECOVERY_PER_SECOND := 3.0
 const HP := [24.0,24.0]
 const INTERVAL := [4.0,3.0]
 var tier: int:
@@ -21,15 +23,18 @@ var turn := 0
 var fault := 0.0
 var introduced := false
 var distant := 0.0
+var recovery := 0.0
 var panel
 var controls
 var world
 
 static func valid_state(state: Variant, door_count: int) -> bool:
-	if not state is Dictionary or not state.has_all(FIELDS) or state.act not in Act.values(): return false
+	if not state is Dictionary or not state.has_all(REQUIRED_FIELDS) or state.act not in Act.values(): return false
 	if not state.aim is Vector2 or not state.aim.is_finite() or not state.introduced is bool: return false
 	for key in ["left","hp","fault","distant"]:
 		if not state[key] is float or not is_finite(state[key]) or state[key] < 0: return false
+	var fraction = state.get("recovery",0.0)
+	if not fraction is float or not is_finite(fraction) or fraction < 0 or fraction >= 1: return false
 	for key in ["cycle","turn","upgrade","capture"]:
 		if not state[key] is int or state[key]<0: return false
 	if state.cycle>4 or state.turn>3 or state.upgrade>4 or state.capture>100: return false
@@ -112,6 +117,8 @@ func _cycle() -> void:
 		2:
 			if actor.body.can_wear_armbinder():
 				var kind := Actor.Body.Binding.Kind.REINFORCED_ARMBINDER if upgrade>=2 else Actor.Body.Binding.Kind.ARMBINDER
+				if actor.body.primary_family == Actor.Body.Binding.Family.ROPE:
+					kind = encounter.alert.choose_sleeve(actor.body,kind,encounter.rng,3)
 				actor.body.equip_binding(&"armbinder",kind,false,upgrade>=3,true)
 			else: _fit()
 		3:
@@ -131,9 +138,21 @@ func breach(door) -> void:
 func _physics_process(delta: float) -> void:
 	fault = maxf(0,fault-delta)
 	super(delta)
+	_recover(delta)
 	if not introduced and health>0 and visible:
 		introduced = true
 		world.miracle.say("sight")
+
+func _recover(delta: float) -> void:
+	if health <= 0 or health >= max_health or down_left > 0 or act != Act.FREE or mode not in [Mode.PATROL,Mode.RETURN,Mode.INVESTIGATE]:
+		recovery = 0.0
+		return
+	recovery += delta * RECOVERY_PER_SECOND
+	var gain := floori(recovery + 0.000001)
+	if gain == 0: return
+	health = mini(max_health,health + gain)
+	recovery = 0.0 if health == max_health else maxf(0.0,recovery - gain)
+	status_changed.emit()
 
 func _update_behavior(delta: float) -> void:
 	if act == Act.FREE:
@@ -142,6 +161,7 @@ func _update_behavior(delta: float) -> void:
 	if not encounter.can_engage() or actor.being_escorted:
 		release()
 		return
+	var active_delta := minf(left,delta)
 	left = maxf(0,left-delta)
 	var offset := actor.global_position-global_position
 	if act == Act.BREACH:
@@ -164,7 +184,7 @@ func _update_behavior(delta: float) -> void:
 			else: _cycle()
 		return
 	if act == Act.CHARGE:
-		var hit := move_and_collide(aim*delta*210)
+		var hit := move_and_collide(aim*active_delta*210)
 		if hit or left<=0:
 			if hit and hit.get_collider()==actor:
 				encounter.damage_player(22)
@@ -173,6 +193,7 @@ func _update_behavior(delta: float) -> void:
 				down_duration = 2.4
 				down_left = down_duration
 			release()
+			face_last_sighting()
 		return
 	if actor.invisible_left>0 or not has_line_to(actor.global_position):
 		release()
@@ -192,17 +213,22 @@ func _update_behavior(delta: float) -> void:
 				actor._land_fall(Actor.Posture.SUPINE,true)
 		Act.WINDUP:
 			act = Act.CHARGE
-			left = .84
+			left = minf(.84,(global_position.distance_to(last_seen)+8.0)/210.0)
 			return
 	release()
 
 func plan_attack(offset: Vector2, delta: float) -> bool:
-	distant = distant+delta if offset.length()>90 else 0.0
+	# Door steering may already have committed this tick to a breach.
+	if act == Act.BREACH: return true
+	distant = distant+delta if offset.length()>attack_radius else 0.0
 	if attack_wait>0: return false
 	if distant>=1.5:
+		# Check the full hull only before committing. A late dodge can still bait a crash.
+		var obstacle := move_and_collide(offset,true)
+		if obstacle and obstacle.get_collider() != actor: return false
 		act = Act.WINDUP
 		distant = 0
-	elif offset.length()<=90:
+	elif offset.length()<=attack_radius:
 		act = [Act.CLAW,Act.SWEEP,Act.CLAW,Act.PULSE][turn]
 		if act == Act.SWEEP and offset.length()>44: act=Act.CLAW
 		turn = (turn+1)%4

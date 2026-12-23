@@ -18,7 +18,9 @@ func click(button: Control) -> void:
 		root.push_input(ev,true)
 
 func starter_profile() -> void:
-	var p := Progress.new()
+	var fresh := Progress.new()
+	check(fresh.level == 1 and fresh.budget == 12 and fresh.tapes.is_empty() and fresh.archive.coins == 0, "normal profile starts at level one")
+	var p := Progress.new(true)
 	check(p.readable and p.level == 18 and p.credit == 17 * Progress.PER_LEVEL and p.budget == 29, "starter: level and budget")
 	for id in Skills.NAMES:
 		var rank := 2 if id in Skills.COMMON else (1 if id in Skills.UNCOMMON else 0)
@@ -27,7 +29,8 @@ func starter_profile() -> void:
 	check(p.choose(&"luck",true) and p.draw_prizes(1).size() == 1, "starter: spend voucher and coin")
 	check(p.bank(p.credit + 100), "starter: bank")
 	var saved := Progress.new()
-	check(saved.credit == 17100 and saved.skill_level(&"luck") >= 1 and saved.archive.coins == p.archive.coins and saved.archive.vouchers == p.archive.vouchers and saved.archive.draws == 1, "starter: reload spent balance and xp")
+	check(p.credit == 17100 and p.skill_level(&"luck") >= 1 and p.archive.draws == 1, "preset transactions stay playable")
+	check(saved.credit == 0 and saved.archive == fresh.archive and saved.tapes.is_empty() and not FileAccess.file_exists(Progress.storage_path), "preset leaves personal progress untouched")
 
 func profile() -> void:
 	var p := Progress.new()
@@ -299,6 +302,8 @@ func packed_page() -> void:
 		await process_frame
 		var id: StringName = page.ids[i]
 		check(page.title.text == Skills.NAMES[id] and page.rows[i].has_focus(), "review skill " + str(id))
+		if id == &"miracle":
+			check(build.skill(id)==3 and not build.skills.has(id) and not page.detail_action.visible and page.switches[i].disabled and page.status.text.contains("自带"),"innate transformation at full capacity")
 		if id == &"plumber":
 			check(page.rows[i].get_rect().end.y < 740 and page.switches[i].get_rect().end.y < 740, "plumber row clears loadout")
 			check(page.icons[i].region.end.x <= page.icons[i].atlas.get_width(), "plumber icon inside atlas")

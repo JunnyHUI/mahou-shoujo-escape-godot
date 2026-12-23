@@ -92,11 +92,11 @@ func _cargo(rule: int, bag: Inventory, code: StringName) -> bool:
 				if item.category() == Item.Category.KEY: return false
 			Rule.NO_METAL:
 				if item.is_needle or item.exposed_blade_length > 0 or item.use_method == Binding.Method.PICK: return false
-				if item.category() == Item.Category.KEY and not String(item.key_for).begins_with("access_") and not item.is_vault_card(): return false
+				if item.category() == Item.Category.KEY and item.key_group() != &"card": return false
 			Rule.NO_TAPE:
 				if item.recording_id: return false
 			Rule.CARD:
-				if item.key_for == code: return true
+				if item.has_key(code): return true
 			Rule.TWO:
 				if count > 2: return false
 	return rule != Rule.CARD

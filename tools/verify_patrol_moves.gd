@@ -32,6 +32,8 @@ func run():
 		u.sight_cooldown=20
 		u.reported_sighting=true
 		check(not u.special.begin(u,Vector2.LEFT*64),"no skill at zero")
+	e.alert.value=20
+	check(not drone.special.begin(drone,Vector2.LEFT*64),"no immediate dive on sight")
 	for tier in [20,40,70]:
 		e.alert.value=tier
 		var scale: float = {20:1.0,40:.85,70:.75}[tier]
@@ -64,6 +66,19 @@ func run():
 	e.special_wait=0
 	drone._physics_process(.01)
 	p.global_position=home+Vector2.UP*26
+	await physics_frame
+	drone._physics_process(.8)
+	for i in 24: drone._physics_process(1.0/60)
+	check(drone.global_position.distance_to(home)<11 and drone.mode==drone.Mode.CHASE,"missed dive brakes near last sighting")
+	drone.global_position=home+Vector2.RIGHT*64
+	drone.rotation=PI
+	drone.special.cooldown=0
+	drone.attack_wait=0
+	e.special_wait=0
+	p.global_position=home+Vector2.LEFT*32
+	await physics_frame
+	drone._physics_process(.01)
+	p.global_position+=Vector2.UP*26
 	await physics_frame
 	drone._physics_process(.8)
 	for i in 24: drone._physics_process(1.0/60)

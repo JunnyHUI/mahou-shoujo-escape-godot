@@ -162,7 +162,7 @@ function calculate(p){
  row('regen','静止体力恢复',regen,'点/秒',p.rest+' + 力量 × '+p.restAdd,'rest restAdd','施法、刚换姿势或本帧消耗体技时暂停。','player/player.gd · recover_stamina')
  row('full','体力回满用时',regen?cap/regen:'不恢复','秒','体力上限 ÷ 静止回复','rest restAdd hpBase hpAdd','从空体力开始，期间不做其他动作。')
  row('unS','力量特质',strong?'强力挣脱':S>=5?'独力起身':'未解锁','','5 点独力起身，10 点额外解锁强力挣脱','power','达到 5 点且没穿高跟鞋时可从仰躺直接站起。10 点时个人挣扎伤害 × '+p.power+'，保留前一特质。','player/talent_build.gd · TRAITS')
- row('unD','灵巧特质',steady?'稳步':D>=5?'巧手':'未解锁','','5 点巧手，10 点额外解锁稳步','steady fallMax','巧手允许多失误一次。稳步使移速 × '+p.steady+'，平衡上限固定为 '+p.fallMax+'，不受快感影响。','player/talent_build.gd · TRAITS')
+ row('unD','灵巧特质',steady?'稳步':D>=5?'巧手':'未解锁','','5 点巧手，10 点额外解锁稳步','steady fallMax','巧手使撬锁工具的耐久上限 +1。稳步使移速 × '+p.steady+'，平衡上限固定为 '+p.fallMax+'，不受快感影响。','player/talent_build.gd · TRAITS')
  row('unM','法力特质',expert?'精通咏唱':M>=5?'空间背包与瞬发':'初始背包','','5 点空间背包与瞬发，10 点额外解锁精通咏唱','expert expertAdd','初始 1 格背包，5 点、10 点各加 1 格。5 点起点按魔法弹瞬发。10 点时咏唱时间 × '+p.expert+'，成功率额外增加 '+fmt(100*p.expertAdd)+' 个百分点。','player/talent_build.gd · TRAITS')
  row('s','当前力量',s,'点','最大值(0, '+S+' + '+buff+' − '+penalty+')','boost','活动肌肉生效时加成，再减去快感惩罚。环境力量仅用于接触部位。')
  row('d','当前灵巧',d,'点','最大值(0, '+D+' + '+buff+' − '+penalty+')','boost','当前值用于换姿、滑脱等判定。天赋解锁看基础点数。')
@@ -308,7 +308,8 @@ function calculate(p){
  row('width','单段命中宽度',len*100,'%','min('+p['zone'+(z-2)]+' + '+p.zoneAdd+' × '+zd+', '+fmt(available)+' ÷ '+z+')','zone'+(z-2)+' zoneAdd','两端各留 3.6%，相邻区间间隔 3.8%。位置随机，不改变长度。')
  row('sweep','光标速度',sweep,'轨/秒',p.low+' + ('+p.high+' − '+p.low+') × 快感 ÷ 100','low high','一轨指单程走完整条滑轨。')
  row('window','单段命中时间',1000*len/sweep,'毫秒','单段宽度 ÷ 光标速度 × 1000','zone'+(z-2)+' zoneAdd low high','按一次匀速通过计算。')
- row('miss','失败所需失误',D>=5?4:3,'次','3 + 巧手加成','','基础灵巧 ≥ 5，多容许一次失误。')
+ row('miss','失败所需失误',3,'次','固定 3 次','','撬锁成功或失败消耗 1 点耐久，取消不消耗。')
+ row('pickWear','撬锁工具耐久加成',D>=5?1:0,'点','基础灵巧 ≥ 5 时 +1','','铁丝耐久 '+(D>=5?3:2)+'，掰直的弹簧耐久 '+(D>=5?5:4)+'，开锁工具组耐久 '+(D>=5?7:6)+'。')
  section=5
  const al=p.alert,t=al>=70?3:al>=40?2:al>=20?1:0,fit=t===3?p.highFit+(al-70)*p.fitAdd:t===2?1:.75
  const score=p.file1+2*p.file2+3*p.file3,xp=(p.escapeXP+score)*(100+al)/100

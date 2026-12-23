@@ -31,6 +31,8 @@ static var OFFSET:Vector2=JOINT-Vector2(53.8,372)*PLAN_SCALE
 const PATCH_CELL_SIZE := CELL * 2
 var _patch_cells: Dictionary[Vector2i, Array] = {}
 var _map_bounds := Rect2i()
+var support_split: Vector3
+var _room_zones: Dictionary[String, int] = {}
 
 static func world(x:float,y:float)->Vector2:
 	return OFFSET+Vector2(x,y)*PLAN_SCALE
@@ -63,6 +65,13 @@ func _ready()->void:
 			sheet=preload("res://prop-art/deck-cell.png")
 			period=Vector2(192,144)
 		_register_patch({"area":area,"name":r[4],"sheet":sheet,"period":period*PLAN_SCALE/2.5})
+	var middle := Vector2(_map_bounds.get_center())
+	support_split = Vector3(middle.x, middle.y, middle.y)
+	if active_plan.has("support_split"):
+		support_split = active_plan.support_split * PLAN_SCALE + Vector3(OFFSET.x, OFFSET.y, OFFSET.y)
+	# A room belongs to its entrance even when the dividing line crosses its floor.
+	for door in active_plan.doors:
+		_room_zones[door[3]] = _aisle_zone(world(door[0], door[1]))
 	for edge in active_plan.walls:
 		_wall_between(world(edge[0],edge[1]),world(edge[2],edge[3]))
 	queue_redraw()
@@ -90,6 +99,13 @@ func _register_patch(patch: Dictionary) -> void:
 
 func view_bounds()->Rect2i:
 	return _map_bounds
+
+func _aisle_zone(point: Vector2) -> int:
+	if point.x < support_split.x: return 0 if point.y < support_split.y else 1
+	return 2 if point.y < support_split.z else 3
+
+func support_zone(point: Vector2) -> int:
+	return _room_zones.get(location_at(point), _aisle_zone(point))
 
 func location_at(point:Vector2)->String:
 	for patch: Dictionary in _patch_cells.get(cell_at(point), []):

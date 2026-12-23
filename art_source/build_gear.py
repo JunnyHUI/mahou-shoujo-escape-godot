@@ -454,7 +454,9 @@ ring("steel",0,-.35,.35,.104,.104)
 save("shoulder_strap")
 strap("wine",0,.76,.38,.21)
 save("reinforcement_belt")
-for prayer in [False,True]:
+for variant in ["reinforced_armbinder","prayer_armbinder","prayer_bag"]:
+    prayer = variant != "reinforced_armbinder"
+    bag = variant == "prayer_bag"
     group="Shoulders"
     shoulders(.82)
     for s in (-1,1):
@@ -466,8 +468,8 @@ for prayer in [False,True]:
     group="Sleeve"
     for side in [-1,1]:
         ribbon("ink",[(side*.27,.56,.31),(side*.17,.38,.31),(side*.13,.23,.21)],.09)
-    shell="onyx" if prayer else "wine"
-    trim="plum" if prayer else "red"
+    shell="ink" if bag else ("onyx" if prayer else "wine")
+    trim="wine" if bag else ("plum" if prayer else "red")
     profile=([(-1.15,0),(-1.09,.32),(-.92,.49),(-.5,.61),(0,.71),(.19,.59),(.3,.25),(.86,.24),(1.12,.112),(1.16,0)]
              if prayer else [(-1.19,0),(-1.12,.187),(-.83,.26),(-.22,.376),(.3,.48),(.73,.68),(.78,.65),(.76,.59),(.37,.42)])
     grid(shell,[[(w*sin(a),y,min(.36,w*.85)*cos(a)) for a in angles] for y,w in smooth(profile)])
@@ -476,8 +478,18 @@ for prayer in [False,True]:
         for j in range(7):
             y=-.82+j*.149
             z=min(.342,.183+.218*(y+.84)) if not prayer else .37
-            ring("steel",s*.11,y,z,.025,.026,.011)
-            if j<6: tube("fabric",[(s*.11,y,z),(-s*.11,y+.149,z+.015)],.015)
+            ring("brass" if bag else "steel",s*.11,y,z,.025,.026,.011)
+            if j<6: tube("cord" if bag else "fabric",[(s*.11,y,z),(-s*.11,y+.149,z+.015)],.015)
+    if bag:
+        # Sewn side panels and a pull ring on the rear face, between the two belts.
+        for s in (-1,1):
+            for a in (.65,pi-.65):
+                line=[(s*(w+.006)*sin(a),y,(min(.36,w*.85)+.006)*cos(a)) for y,w in smooth(profile) if -1.09<y<1.08]
+                tube("grape",line,.017)
+                stitches([(x+s*.024,y,z) for x,y,z in line],"cord",.052)
+        ribbon("wine",[(0,.145,-.34),(0,.075,-.396),(0,-.026,-.416)],.112)
+        ball("brass",(0,.068,-.43),.026)
+        ring("gold",0,-.115,-.426,.096,.107,.019)
     if prayer:
         ball("fabric",(0,.14,.412),(.062,.047,.049))
         for s in [-1,1]:
@@ -489,7 +501,7 @@ for prayer in [False,True]:
         group="UpperBand" if upper else "WristBand"
         y,w,d=((-0.42,.649,.38) if upper else (.36,.273,.22)) if prayer else ((.498,.608,.39) if upper else (-.64,.326,.273))
         strap(trim,y,w,d,.157)
-    save("prayer_armbinder" if prayer else "reinforced_armbinder")
+    save(variant)
 
 for open_sleeve in [False,True]:
     strap("ink",.65,.357,.32,.156)
@@ -698,6 +710,22 @@ bar("ink",0,-.37,.118,1.6,.284,.062)
 for y in [-.47,-.27]: stitches([(-.77,y,.15),(.77,y,.15)])
 disc("brass",0,-.37,.168,.079,.036)
 save("pick_kit")
+
+# A sprung steel pick with a few intact turns at the grip and a hooked tip.
+def straightened_spring():
+    def point(x, y, z):
+        return (.8*x-.6*y, .6*x+.8*y, z)
+    helix = [point(-1.05+.139*t, .148*cos(tau*t), .148*sin(tau*t))
+             for t in np.linspace(0,3.75,121)]
+    stem = smooth([[-.529,0,-.148],[-.48,.047,-.105],[-.375,.045,-.032],
+                   [-.23,.016,0],[.26,-.018,0],[.72,.015,0],
+                   [.91,.048,0],[1.015,.17,0],[1.104,.184,0]])
+    wire = helix + [point(*p) for p in stem[1:]]
+    tube("steel",wire,.047,16)
+    for p in [wire[0],wire[-1]]: ball("steel",p,.047)
+    tube("brass",[point(-.346,.04,-.02),point(-.2,.012,0)],.062,16)
+    save("straight_spring")
+straightened_spring()
 
 for s in [-1,1]:
     grid("amber", [[(x,y,s*(.018+.163*(1-x*x/.49)*(1-y*y)+.006*cos(29*x))) for x in np.linspace(-.7,.7,32)] for y in np.linspace(-1,1,29)],False)

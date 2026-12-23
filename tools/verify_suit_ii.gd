@@ -14,6 +14,17 @@ func run() -> void:
 	var stage = current_scene
 	var p = stage.player
 	var b = p.body
+	var original_position: Vector2 = p.global_position
+	var original_heading: float = p.marker.global_rotation
+	var pickup = needles(stage)[0]
+	p.global_position = pickup.global_position + Vector2.RIGHT * 10
+	p.marker.global_rotation = PI/2
+	await physics_frame
+	var slot: int = pickup.pickup_slot(p)
+	check(slot >= 0 and pickup.take(p) and p.inventory.remove_at(slot).is_needle,"needle: take from right edge while standing outside bench")
+	p.global_position = original_position
+	p.marker.global_rotation = original_heading
+	if slot >= 0 and not pickup.item: stage._place_needle()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 421
 	var alert := Alert.new()
@@ -46,6 +57,22 @@ func run() -> void:
 	var grid=hud.console.worn_grid
 	check(grid.slots.has(&"wrist") and grid.slots.has(&"palm") and grid.slots.has(&"fingers"),"expose covered hands")
 	check(not b.is_worn(&"palm") and grid.worn_count==2,"no phantom gear")
+	check(not b.is_worn(&"footwear") and &"toes" in alert.uniform_slots(b,rng,true),"type II: heel effect leaves toes available for inner gear")
+	alert.fit_trap_gear(b,&"toes",rng)
+	check(not b.is_worn(&"toes"),"type II: external traps cannot fit inner toe gear")
+	alert.fit_uniform_piece(b,&"toes",rng)
+	check(b.is_worn(&"toes") and b.covered_for_tools(&"toes"),"type II: recapture fits covered toe gear")
+	b.set_sample_worn(&"toes",false)
+	check(not b.is_worn(&"toes"),"type II: debug can remove inner toe gear")
+	b.set_sample_worn(&"toes",true,Kind.TOE_CUFFS)
+	var toe_snapshot = b.inspection_snapshot()
+	b.set_sample_worn(&"toes",false)
+	b.restore_missing(toe_snapshot)
+	var toes = b.binding_at(&"toes")
+	check(toes and toes.kind == Kind.TOE_CUFFS and toes.has_lock and not b.unlock(&"toes"),"type II: inspection restores locked inner toe cuffs")
+	check(not p.escape.can_start(&"toes",Method.STRUGGLE) and &"footwear" not in b.occupied_neighbors(&"toes"),"type II: no direct escape or phantom shoe")
+	b.equip_binding(&"sole")
+	check(not b.is_worn(&"sole") and b.forefoot_binding_count == 2,"type II: keep sole covered and avoid double counting")
 	hud.console._quick_select(&"palm")
 	check(sheet.selected==&"palm" and sheet.displayed_binding(&"palm")==b.binding_at(&"suit"),"quick hand target")
 	check(needles(stage).size()==1 and stage.needle_home!=Vector2.ZERO,"one sewing bench needle")
@@ -83,11 +110,20 @@ func run() -> void:
 	check(p.escape.start(&"suit",Method.STRUGGLE),"loose struggle")
 	p.escape.advance(1.)
 	check(not b.sealed_suit and b.binding_at(&"ankle")==inner,"struggle release")
+	check(not b.wearing_heels and b.binding_at(&"toes")==toes and b.unlock(&"toes") and not b.is_worn(&"toes"),"type II: release leaves toe cuffs independently unlockable")
+	b.equip_binding(&"footwear",Kind.HIGH_HEELS)
+	b.restore_missing(toe_snapshot)
+	b.set_sample_worn(&"toes",true,Kind.TOE_CUFFS)
+	check(b.is_worn(&"footwear") and not b.is_worn(&"toes") and &"toes" not in alert.uniform_slots(b,rng,true),"real shoes exclude toe gear during inspection, debug and recapture")
+	b.set_sample_worn(&"suit",false)
+	b.set_sample_worn(&"footwear",false)
 	g.global_position += Vector2(80,0)
 	stage.reset_after_custody()
 	check(needles(stage).size()==1 and needles(stage)[0].global_position == stage.needle_home,"return confiscated needle")
 	await physics_frame
+	b.equip_binding(&"toes")
 	b.equip_binding(&"suit",Kind.LATEX_SUIT_II)
+	check(b.is_worn(&"toes") and b.covered_by_suit(&"toes"),"type II: preserve pre-fitted toe gear")
 	var data := State.capture(stage)
 	check(Slots._can_restore(data),"valid saved needle")
 	if Slots.load_run(self,data):
@@ -97,6 +133,7 @@ func run() -> void:
 		stage = current_scene
 		b = stage.player.body
 		check(b.sealed_suit and b.wearing_heels,"reload sealed suit")
+		check(b.is_worn(&"toes") and b.covered_for_tools(&"toes") and not b.is_worn(&"footwear"),"type II: reload inner toe gear without shoes")
 		g = needles(stage)[0]
 		var needle = g.item
 		g.finish_remote_pickup()

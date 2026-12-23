@@ -134,9 +134,11 @@ func _check_loaded_grip(stage) -> void:
 	var start: Vector2 = actor.global_position
 	var heading: float = actor.marker.global_rotation
 	var key = stage.Loot.restraint_key()
-	var card = stage.Loot.access_card("基地大门",stage.exit_gate.access_code)
+	# A second access card would stack with the debug card in the mouth.
+	var knife = stage.Loot.Knife.duplicate()
 	check(bag.receive(key,left,actor.held_height(left),actor.held_height(left)), "fill left hand")
-	check(bag.receive(card,right,actor.held_height(right),actor.held_height(right)), "fill right hand")
+	check(bag.receive(knife,right,actor.held_height(right),actor.held_height(right)), "fill right hand")
+	check(bag.item_at(left) == key and bag.item_at(right) == knife, "both hands loaded before gripping")
 	bag.select(right)
 	actor.global_position = door.interaction_point() + door.face_normal()*12
 	actor.marker.global_rotation = door.global_rotation
@@ -156,11 +158,11 @@ func _check_loaded_grip(stage) -> void:
 	var before: float = door.slide
 	actor.perform_motion(-along)
 	check(door.slide < before and door.slide > 0 and not door.is_gripped() and bag.handle_slot < 0, "slip on partial close")
-	check(bag.item_at(left) == key and bag.item_at(right) == card, "slip preserves both items")
+	check(bag.item_at(left) == key and bag.item_at(right) == knife, "slip preserves both items")
 	check(stage.try_interact(door,&"interact") and bag.handle_slot == right, "regrip after slip")
 	check(stage.try_interact(door,&"interact") and bag.handle_slot < 0, "release loaded hand")
 	check(is_equal_approx(actor.door_motion_factor(along),1.0), "release restores walking speed")
-	check(bag.remove_at(left) == key and bag.remove_at(right) == card, "grip preserves both items")
+	check(bag.remove_at(left) == key and bag.remove_at(right) == knife, "grip preserves both items")
 	check(stage.try_interact(door,&"interact") and is_inf(door._travel_until_slip), "empty hand cannot slip")
 	door.release_grip()
 	actor.global_position = start

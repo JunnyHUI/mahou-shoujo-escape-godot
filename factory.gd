@@ -32,10 +32,11 @@ const RunState := preload("res://factory/run_state.gd")
 var run_seed: int
 var vault_seed: int
 var initial_alert := 0
+var custody_count := 0
 var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
-var layout_revision := MapFloor.DUCT_REVISION
+var layout_revision := Loot.SPRING_REVISION
 var needle_home:Vector2
 var _pickup_scan := 0.0
 var prior_duct: Array
@@ -100,7 +101,9 @@ func _enter_tree()->void:
 		floor_plan.generate(run_seed)
 	for furnishing in floor_plan.active_plan.furnishings:
 		if furnishing[0]=="sewing-bench" and furnishing[3]=="束具加工间":
-			needle_home=MapFloor.world(furnishing[1],furnishing[2])+Vector2(8,4)*MapFloor.PLAN_SCALE
+			# Keep the pickup ray outside the bench collider and away from the stool below.
+			var half_width:float=floor_plan.active_plan.furniture_sizes["sewing-bench"][0]*MapFloor.PLAN_SCALE*0.5
+			needle_home=MapFloor.world(furnishing[1],furnishing[2])+Vector2.RIGHT*(half_width+1.0)
 		if furnishing[0]=="cot":
 			var cot:Actor.Bed=$Equipment/CellOneBed
 			cot.position=MapFloor.world(furnishing[1],furnishing[2])
@@ -232,6 +235,7 @@ func _ready()->void:
 			prop.door.lock_changed.connect(perception.survey_changed.emit)
 	var exit_safe:=Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore)
 	for box in containers:
+		for item in box.loot:item.apply_pick_limit(player.build.points.y)
 		_initial_stock[box]=box.loot.duplicate()
 		Fixture.order_by_grade(box.loot)
 	# Preserve the fixture order and seeded spring positions of older saves.
@@ -274,7 +278,7 @@ func _ready()->void:
 	camera.reset_smoothing()
 	camera.force_update_scroll()
 	_camera_follow_started=true
-	make_ui(plan)
+	make_ui()
 	traps = FloorTraps.new()
 	traps.rng.seed = run_seed ^ 0x54524150
 	$Floor.add_child(traps)
@@ -306,7 +310,7 @@ func _ready()->void:
 	hud.event_log.attach(hud.console.map_header,contents_panel)
 	hud.add_child(minimap)
 	hud.move_child(minimap,0)
-	minimap.configure(plan,$RoomSight.memory,debug_factory,true,$InputDevice,landmarks)
+	minimap.configure($Floor,$RoomSight.memory,debug_factory,true,$InputDevice,landmarks)
 	hud.add_child(mission)
 	hud.move_child(mission,0)
 	mission.bind(player.inventory,exit_gate,minimap,exit_safe)
@@ -329,7 +333,7 @@ func _ready()->void:
 func _load_supplies(keys:Array)->bool:
 	var bag:=player.inventory
 	if keys.size()>bag.pockets.size():return false
-	var items:=keys.map(Loot.stocked)
+	var items:=keys.map(Loot.stocked.bind(player.build.points.y))
 	if items.has(null) or bag.pockets.any(func(item):return item!=null):return false
 	# Move the seeded cards only after payment. Their original save IDs stay intact.
 	var sources:={}
@@ -465,9 +469,14 @@ func _drop_iron(unit:Patrol)->void:
 	var rank:=player.build.progress.defeat_iron()
 	if rank<0:
 		player.action_reported.emit("铁男奖励保存失败",&"enemy")
-	elif rank>0:
+	elif rank==0:
+		# A replay restores the local effect without granting the account reward again.
+		if player.miracle_time<=0 and player.build.skill(&"miracle")>0:
+			miracle.transform_now(false)
+	else:
 		player.action_reported.emit(("%s  %d 级" % [Progress.Skills.NAMES[&"miracle"],rank] if rank<=3 else "稀有碎片 +1")+"  ·  魔法币 +15",&"info")
 		if rank==1:miracle.transform_now(true)
+		else:miracle.refresh()
 
 func _drop_enemy_loot(unit:Patrol)->void:
 	if unit.iron:
@@ -545,8 +554,12 @@ func _renew_vaults()->void:
 	vault_seed = Vaults.next_seed(vault_seed)
 	var cards := player.inventory.recall_vault_cards()
 	for pickup in pickups:
-		if not pickup.item or not pickup.item.is_vault_card():continue
-		cards[pickup.item.key_for] = pickup.item
+		if not pickup.item or pickup.item.key_group()!=&"card":continue
+		var kept=pickup.item.recall_pins(cards)
+		if kept:
+			pickup.item=kept
+			pickup.queue_redraw()
+			continue
 		pickup.set_physics_process(false)
 		pickup.finish_remote_pickup()
 	for box in containers:
@@ -555,12 +568,13 @@ func _renew_vaults()->void:
 			box.door.passcode = box.passcode
 		for i in range(box.loot.size()-1,-1,-1):
 			var item = box.loot[i]
-			if item.is_vault_card():
-				cards[item.key_for] = item
-				box.loot.remove_at(i)
+			var kept=item.recall_pins(cards)
+			if kept:box.loot[i]=kept
+			else:box.loot.remove_at(i)
 	$PatrolEncounter.renew_vault_cards(cards)
 
 func reset_after_custody()->void:
+	custody_count += 1
 	miracle.finish(true)
 	var boss=$PatrolEncounter.iron_unit
 	if boss and boss.health>0:
@@ -819,7 +833,7 @@ func _mount_hook(at: Vector2, normal: Vector2, height: int) -> ThinHook:
 	player.hook_sources.append(hook)
 	return hook
 
-func make_ui(plan:Dictionary)->void:
+func make_ui()->void:
 	ui.layer=4
 	add_child(ui)
 	$Overlay/Location.console.shift_home.add_child(counter)
@@ -838,7 +852,7 @@ func make_ui(plan:Dictionary)->void:
 	overview.security=$PatrolEncounter.security
 	ui.add_child(overview)
 	overview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overview.configure(plan,$RoomSight.memory,debug_factory,false,$InputDevice,landmarks)
+	overview.configure($Floor,$RoomSight.memory,debug_factory,false,$InputDevice,landmarks)
 	overview.hide()
 	overview.process_mode=Node.PROCESS_MODE_ALWAYS
 	ui.add_child(report)
@@ -1109,23 +1123,32 @@ func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 	if player.restraint_controls:return native
 	# A spring covers a wider area than a handle or a search contact.
 	var spring:=native as ManaSpring
+	var origin:=player.global_position
+	var spring_distance:=INF
 	if spring:
+		if pointer_world==Vector2.INF and player.mana_room>0.000001:
+			spring_distance=origin.distance_squared_to(spring.global_position)
 		native=_nearest_openable(pointer_world,precise)
-		if native and not native.get_parent() is Fixture:native=null
+		if native and not native.get_parent() is Fixture:
+			if pointer_world!=Vector2.INF:
+				if native.points_at_handle(pointer_world):return native
+			elif origin.distance_squared_to(native.handle_toward(origin))<=spring_distance:
+				return native
+			native=null
 	var preferred:=native.get_parent() if native else null
 	if native and not preferred is Fixture:
 		# Only a deliberate list selection can take priority over a nearby drop.
 		if pointer_world!=Vector2.INF or not _chosen_loot or native not in pickup_choices:return native
 		preferred=contents_panel.source
 		if not preferred or _chosen_loot not in preferred.loot:return native
-	if not native and not spring:
+	if not native:
 		for prop in _nearby().scenery:
 			if not prop is ThinHook and not prop is Stool and not (prop is SceneFurnishing and prop.kind=="monitor-console"):continue
 			if pointer_world!=Vector2.INF and not prop.survey_bounds().grow(2).has_point(pointer_world):continue
+			if spring and origin.distance_squared_to(prop.interaction_point())>spring_distance:continue
 			if interaction_slot(prop)>=0:return prop
 	var best:Fixture
 	var best_item:Actor.Item
-	var origin:=player.global_position
 	# A deliberate handle click still closes an open box. The action key searches it first.
 	if native and pointer_world!=Vector2.INF and native.points_at_handle(pointer_world):return native
 	var distance:=INF
@@ -1565,6 +1588,7 @@ func _finish_escape()->void:
 	_cancel_hold()
 	get_tree().paused=true
 	var carried:=Progress.Cargo.new(player.inventory,exit_gate.access_code)
+	carried.custody_count = custody_count
 	if $Overlay/Location.hero_voice.moment(&"escaped"):
 		report.exit_line = preload("res://factory/action_barks.gd").MOMENTS[&"escaped"]
 		if player.body.is_worn(&"mouth"): report.exit_line = "唔……（出来了。）"

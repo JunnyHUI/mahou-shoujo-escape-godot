@@ -50,6 +50,10 @@ func run() -> void:
 	p._advance_vibration(.1)
 	panel._process(0.)
 	check(panel.covered_waves.visible and panel.insert_layer.texture!=null,"insert wave")
+	for kind in [Binding.Kind.CROTCH_ROPE, Binding.Kind.CROTCH_BELT]:
+		b.equip_binding(&"vagina_outer",kind,false,false,false,false,0.,-1,true)
+		check(panel.insert_material.get_shader_parameter("insert_light") == device.motor.light and device.motor.light > 0., "insert pulse through strap or rope")
+		b._remove_binding(&"vagina_outer")
 	p._advance_vibration(.23)
 	panel._process(0.)
 	check(not panel.covered_waves.visible,"insert rest")
@@ -58,6 +62,7 @@ func run() -> void:
 	check(b.equip_wand(3) and panel.wand.get_index()>panel.insert_layer.get_index(),"wand overlay")
 	b.equip_binding(&"vagina_outer",Binding.Kind.CROTCH_BELT,false,false,false,false,0.,-1,true)
 	check(not b.take_off(I) and panel.insert_layer.texture.atlas.resource_path.ends_with("insert_belt_2.png"),"covered")
+	check(panel.insert_motor == null and panel.insert_material.get_shader_parameter("insert_light") == 0., "external wand blocks insert light")
 	var data=State.capture(current_scene)
 	check(Slots._can_restore(data),"insert save")
 	var invalid=data.duplicate(true)

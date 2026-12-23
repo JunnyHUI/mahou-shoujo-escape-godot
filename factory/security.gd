@@ -62,19 +62,22 @@ func disabled(unit: Patrol) -> void:
 
 func alarm(at: Vector2) -> String:
 	var drone: Patrol
-	var fresh := live_count() < limit()
-	if fresh:
-		drone = encounter._spawn(Patrol.Kind.DRONE)
-		drone.reinforcement = true
-	else:
-		for unit: Patrol in encounter.units:
-			if unit.kind != Patrol.Kind.DRONE or unit.health <= 0 or unit.down_left > 0.0 or unit.is_queued_for_deletion(): continue
-			if unit.mode not in [Patrol.Mode.PATROL, Patrol.Mode.RETURN]: continue
-			if not drone or unit.global_position.distance_squared_to(at) < drone.global_position.distance_squared_to(at):
-				drone = unit
+	var zone: int = encounter.support_zone(at)
+	if live_count() < limit():
+		drone = encounter._spawn(Patrol.Kind.DRONE, -1, zone)
+		if drone:
+			drone.reinforcement = true
+			drone.investigate(at)
+			return "无人机增援"
+	for unit: Patrol in encounter.units:
+		if unit.kind != Patrol.Kind.DRONE or unit.health <= 0 or unit.down_left > 0.0 or unit.is_queued_for_deletion(): continue
+		if unit.mode not in [Patrol.Mode.PATROL, Patrol.Mode.RETURN]: continue
+		if not encounter.can_support(unit, zone): continue
+		if not drone or unit.global_position.distance_squared_to(at) < drone.global_position.distance_squared_to(at):
+			drone = unit
 	if not drone: return "警报响起"
 	drone.investigate(at)
-	return "无人机增援" if fresh else "附近无人机前往调查"
+	return "附近无人机前往调查"
 
 func retire(unit: Patrol) -> void:
 	# Preserve confiscated items even if their temporary carrier leaves the map.

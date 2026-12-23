@@ -35,8 +35,11 @@ func _awaken() -> void:
 func _check_iron() -> void:
 	if iron_unit: return
 	var cargo = get_parent().mission.cargo
-	if alert.value>=100 or destroyed>=5 or (cargo and (cargo.held_card or cargo.stored_card or cargo.thigh_card)):
+	if destroyed>=5 or (cargo and (cargo.held_card or cargo.stored_card or cargo.thigh_card)):
 		_awaken()
+	elif alert.value>=100 and not actor.being_escorted and _room_door(actor.global_position)!=cell:
+		_awaken()
+
 var hunt_routes := Routes.new()
 var _grids: Dictionary[Vector2, Patrol.Paths.Grid] = {}
 var _path_exclusions: Array[RID] = []
@@ -183,13 +186,18 @@ func _on_collar_ping(origin: Vector2) -> void:
 func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	# Sample the player's side of the wall even when a handle lies on its edge.
 	var room := _floor_plan.location_at(actor.global_position)
+	var view: Rect2 = $"../Sight".view()
+	# A distant decoy can trip a sensor outside the player's viewport.
+	if cue == Actor.NoiseCue.ALARM and not view.has_point(origin):
+		view.position = origin - view.size * 0.5
+		room = _floor_plan.location_at(origin)
 	var loud := cue in [Actor.NoiseCue.FALL, Actor.NoiseCue.VENT, Actor.NoiseCue.ALARM, Actor.NoiseCue.BELL_LARGE]
 	if cue == Actor.NoiseCue.CLIMAX:
 		var gag := actor.body.effective_gag()
 		loud = gag == null or not gag.deep_gag or (actor.body.loudest_bell() != null and actor.bells.hand < 0)
-	var areas := _sound_zones.reach(room, loud, $"../Sight".view())
+	var areas := _sound_zones.reach(room, loud, view)
 	var radius := INF
-	if cue == Actor.NoiseCue.BELL_SMALL: radius = Actor.Bells.SMALL_RADIUS
+	if cue in [Actor.NoiseCue.BELL_SMALL, Actor.NoiseCue.CONTAINER_SMALL]: radius = Actor.Bells.SMALL_RADIUS
 	if cue == Actor.NoiseCue.MONITOR: radius = Actor.Bells.MONITOR_RADIUS
 	if Terms.rank("echo"):
 		var scale_factor := 1.0+Terms.factor("echo")
@@ -208,9 +216,10 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	_investigate_at(origin, areas, radius, cue != Actor.NoiseCue.ALARM)
 	var wave := SoundWave.new()
 	add_child(wave)
-	wave.play(cue, origin, areas, loud)
+	wave.play(cue, origin, areas, loud, radius)
 
 func _investigate_at(origin: Vector2, areas: Array[Rect2], radius: float, ordinary := true) -> void:
+	# Audible evidence crosses district lines. Only radio calls are local.
 	for unit: Patrol in units:
 		if unit == _dispatch or (unit == _visitor and _visit != Visit.SEARCHING):
 			continue
@@ -395,7 +404,7 @@ func _custody_rules() -> Alert:
 	return rules
 
 func apply_custody() -> void:
-	_custody_rules().apply_uniform(actor.body,rng)
+	_custody_rules().apply_uniform(actor.body,rng,true)
 	_record_custody()
 
 func _record_custody(reapply := true) -> void:
@@ -404,10 +413,17 @@ func _record_custody(reapply := true) -> void:
 	_remember_loadout()
 	_inspection_left = Alert.INSPECTION_SECONDS[alert.tier]
 
+func support_zone(at: Vector2) -> int:
+	return $"../Floor".support_zone(at) if _factory_shift else -1
+
+func can_support(unit: Patrol, zone: int) -> bool:
+	return zone < 0 or unit.iron or unit.elite or support_zone(unit.global_position) == zone
+
 func dispatch_nearby(at: Vector2, radius: float) -> void:
+	var zone := support_zone(at)
 	for unit: Patrol in units:
 		if on_assignment(unit) or unit.mode not in [Patrol.Mode.PATROL,Patrol.Mode.RETURN]: continue
-		if unit.global_position.distance_squared_to(at) <= radius * radius:
+		if unit.global_position.distance_squared_to(at) <= radius * radius and can_support(unit, zone):
 			unit.investigate(at)
 
 func trigger_alarm(at: Vector2, points := 10, cause := "", patrol_radius := 0.0) -> void:
@@ -478,7 +494,10 @@ func change_alert(delta: int, forged := false) -> String:
 	if previous_stage != alert.security_stage:
 		_update_roster()
 	if delta > 0 and previous_stage != alert.security_stage:
-		actor.action_reported.emit("警戒 %d · 敌人可追加%s" % [alert.value,alert.loadout.notice], &"enemy")
+		var notice: String = alert.loadout.notice
+		if alert.security_stage == 4 and actor.body.primary_family == Actor.Body.Binding.Family.ROPE:
+			notice = "加固单手套或背祷拘束袋"
+		actor.action_reported.emit("警戒 %d · 敌人可追加%s" % [alert.value,notice], &"enemy")
 	alert_changed.emit()
 	var applied := alert.value - before
 	if applied > 0: return "警戒 +%d" % applied
@@ -511,9 +530,9 @@ func renew_vault_cards(cards: Dictionary) -> void:
 	for unit: Patrol in units:
 		for i in range(unit.cargo.size()-1,-1,-1):
 			var item := unit.cargo[i]
-			if not item.is_vault_card(): continue
-			cards[item.key_for] = item
-			unit.remove_cargo_at(i)
+			var kept := item.recall_pins(cards)
+			if kept: unit.cargo[i] = kept
+			else: unit.remove_cargo_at(i)
 	_returned_cards.merge(cards, true)
 	_cards_issued = false
 	if _reserve.size() >= 2 and _reserve[0].elite and _reserve[1].elite:
@@ -528,11 +547,12 @@ func _withdraw_reserves() -> void:
 		_reserve.pop_back()
 		security.retire(unit)
 
-func _spawn(kind: Patrol.Kind, post := -1) -> Patrol:
-	var unit := _create_unit(kind)
-	if not _factory_shift: return unit
+func _spawn(kind: Patrol.Kind, post := -1, zone := -1) -> Patrol:
+	if not _factory_shift: return _create_unit(kind)
 	var view: Rect2 = $"../Sight".view().grow(21)
-	var entry := _entry_point(kind, post, view)
+	var entry := _entry_point(kind, post, view, zone)
+	if entry.x == -1 and zone >= 0: return null
+	var unit := _create_unit(kind)
 	if entry.x == -1:
 		# A short new circuit may fit entirely on screen. Arrive from the next aisle.
 		var approach := _entry_point(kind, -1, view)
@@ -566,7 +586,7 @@ func _create_unit(kind: Patrol.Kind, boss := false) -> Patrol:
 	return unit
 
 # A summoned box takes a box circuit after completing its assignment.
-func _entry_point(kind: Patrol.Kind, post: int, view: Rect2) -> Vector2i:
+func _entry_point(kind: Patrol.Kind, post: int, view: Rect2, zone := -1) -> Vector2i:
 	var best := Vector2i(-1, -1)
 	var distance := INF
 	for i in _posts.size():
@@ -574,6 +594,10 @@ func _entry_point(kind: Patrol.Kind, post: int, view: Rect2) -> Vector2i:
 		var points: PackedVector2Array = _posts[i].points
 		for j in points.size():
 			var at := points[j]
+			if zone >= 0:
+				# The patrol starts on the incoming tangent, short of the waypoint.
+				at = at.move_toward(points[j-1], Patrol.corner_radius(points,j))
+				if support_zone(at) != zone: continue
 			if view.has_point(at) or _room_door(at): continue
 			var score := actor.global_position.distance_squared_to(at)
 			# Try another post before using the only off-screen approach.
@@ -605,19 +629,19 @@ func collect_in_passage(ground: GroundPickup) -> void:
 			continue
 		var d := unit.global_position.distance_squared_to(at)
 		if d >= distance: continue
-		var nearby := d <= unit.attack_radius * unit.attack_radius
-		var reachable := unit.has_line_to(at) if nearby else unit._sees(at)
-		if reachable:
+		var reach := minf(32.0,unit.attack_radius)
+		if d <= reach * reach and unit.has_line_to(at):
 			distance = d
 			nearest = unit
 	if nearest:
 		nearest.collect_drop(ground)
 
-func _nearest_box(point: Vector2, for_inspection := false) -> Patrol:
+func _nearest_box(point: Vector2, for_inspection := false, zone := -1) -> Patrol:
 	var nearest: Patrol
 	for unit: Patrol in units:
 		if unit.iron or unit.kind != Patrol.Kind.BOX or unit.health <= 0 or unit.down_left > 0 or unit.is_queued_for_deletion(): continue
 		if for_inspection and unit.mode == Patrol.Mode.CHASE: continue
+		if not can_support(unit, zone): continue
 		if not nearest or unit.global_position.distance_squared_to(point) < nearest.global_position.distance_squared_to(point):
 			nearest = unit
 	return nearest
@@ -632,10 +656,15 @@ func call_box() -> void:
 	_dispatch_origin = actor.global_position if actor.invisible_left <= 0.0 else null
 	if not _assign_box():
 		_summon_left = 5.0
-	actor.action_reported.emit("拘束盒正在赶来", &"enemy")
+	actor.action_reported.emit("拘束盒正在赶来" if _dispatch else "呼叫拘束盒", &"enemy")
+
+func _dispatch_zone() -> int:
+	# A mandatory escort must still work when every local box is disabled.
+	if _recovering and actor.exhausted: return -1
+	return support_zone(_dispatch_origin if _dispatch_origin != null else cell.global_position)
 
 func _assign_box() -> bool:
-	_dispatch = _nearest_box(_dispatch_origin if _dispatch_origin != null else cell.global_position)
+	_dispatch = _nearest_box(_dispatch_origin if _dispatch_origin != null else cell.global_position, false, _dispatch_zone())
 	if not _dispatch: return false
 	if _visitor == _dispatch:
 		_cancel_visit()
@@ -647,7 +676,7 @@ func _release_dispatch() -> void:
 	var unit := _dispatch
 	_dispatch = null
 	# A radio report only reveals the position at the time of the call.
-	if _dispatch_origin != null:
+	if _dispatch_origin != null and can_support(unit, support_zone(_dispatch_origin)):
 		unit.investigate(_dispatch_origin)
 	else:
 		unit.status_changed.emit()
@@ -657,10 +686,14 @@ func _advance_dispatch(delta: float) -> void:
 		_summon_left = maxf(0.0,_summon_left-delta)
 		if _summon_left > 0.0: return
 		if not _assign_box():
-			if not security.make_space_for_box():
+			var zone := _dispatch_zone()
+			if zone >= 0:
+				if security.live_count() >= security.limit(): return
+			elif not security.make_space_for_box():
 				_summon_left = 1.0
 				return
-			_dispatch = _spawn(Patrol.Kind.BOX)
+			_dispatch = _spawn(Patrol.Kind.BOX, -1, zone)
+			if not _dispatch: return
 			_dispatch.reinforcement = true
 			_dispatch.mode = Patrol.Mode.RETURN
 		return
@@ -1100,12 +1133,25 @@ func _physics_process(delta: float) -> void:
 
 func _close_passages() -> void:
 	for door in _passages.keys():
+		if door.breached:
+			_passages.erase(door)
+			continue
 		if door in _escort_passages:
 			continue
 		if _passages[door]:
 			_passages[door] = false
-		elif not _occupied_doorway(door) and door.close_for_enemy(actor):
+		elif not _occupied_doorway(door) and not _player_crossing(door) and door.close_for_enemy(actor):
 			_passages.erase(door)
+
+# A locked leaf cannot be pushed back once it starts swinging across the player.
+func _player_crossing(door: Node2D) -> bool:
+	if not door.opened: return false
+	var pos := door.to_local(actor.global_position)
+	var proportions: Vector2 = Actor.BODY_PROPORTIONS[actor.posture]
+	var radius := Actor.RIM_RADIUS * maxf(proportions.x,proportions.y)
+	if absf(pos.x)<=SlideDoor.HALF and absf(pos.y)<=FloorPlan.WALL*0.5+radius:
+		return true
+	return door is HingedDoor and door.blocks_seat(actor.global_position,radius+actor.safe_margin)
 
 func set_branch(area: Rect2, main: Node2D, side: Node2D, closet: Node2D, doors: Dictionary) -> void:
 	_branch_area = area
@@ -1266,9 +1312,12 @@ func _crossings_between(from: Node2D, to: Node2D) -> Array:
 	incoming.reverse()
 	return outgoing + incoming
 
+func _aligned_for_entry(x: float, approach_x: float, lane: float) -> bool:
+	return minf(absf(x - approach_x), absf(x - lane)) <= 12.0
+
 # A doorway fits one hull. Keep the hall approach clear for a unit leaving
 # the room, including the short stretch after it crosses the centre line.
-func _yield_entry(door: Node2D, unit: Patrol, approach: Vector2, local: Vector2) -> Vector2:
+func _yield_entry(door: Node2D, unit: Patrol, approach: Vector2, local: Vector2, lane: float) -> Vector2:
 	var side := signf(approach.y)
 	for other: Patrol in units:
 		if other == unit or other.health <= 0 or other.down_left > 0.0: continue
@@ -1281,11 +1330,13 @@ func _yield_entry(door: Node2D, unit: Patrol, approach: Vector2, local: Vector2)
 		# pursuers approach abreast, so only one moves into the narrow lane.
 		if unit.mode == Patrol.Mode.CHASE and other.mode == Patrol.Mode.CHASE and door.to_local(other.last_seen).y * side < 0.0:
 			if absf(pos.x - approach.x) > SlideDoor.HALF + other.hull_radius: continue
+			# A flanker still needs the centre unit to move before it can line up.
+			if _aligned_for_entry(local.x, approach.x, lane) and not _aligned_for_entry(pos.x, approach.x, lane): continue
 			var gap := local.y * side - depth
 			if gap < 0.0: continue
 			if gap == 0.0:
-				var lane := absf(local.x - approach.x) - absf(pos.x - approach.x)
-				if lane < 0.0 or (lane == 0.0 and unit.get_index() < other.get_index()): continue
+				var lateral := absf(local.x - approach.x) - absf(pos.x - approach.x)
+				if lateral < 0.0 or (lateral == 0.0 and unit.get_index() < other.get_index()): continue
 			# Only a unit still inside the swing needs room to back out.
 			if door is HingedDoor and side > 0.0 and depth > 0.0 and depth < approach.y and not door.opened:
 				return door.to_global(approach + Vector2(0, offset))
@@ -1307,13 +1358,13 @@ func door_waypoint(unit: Patrol, target: Vector2) -> Vector2:
 	var side: float = -route[0][1]
 	var local := door.to_local(unit.global_position)
 	var approach := _door_approach(door, unit, side)
-	if (side != _inside_side(door) or unit.mode == Patrol.Mode.CHASE) and local.distance_squared_to(approach) <= 40.0 * 40.0:
-		var wait := _yield_entry(door, unit, approach, local)
-		if wait != Vector2.INF: return wait
 	# The tool room approach skirts a corner. A unit already in the clear
 	# lane must not reverse into the queue to reach that offset waypoint.
 	var lane := -3.0 if door == cell and _factory_shift else approach.x
-	if side * (local.y - approach.y) > 4.0 or minf(absf(local.x - approach.x), absf(local.x - lane)) > 12.0:
+	if (side != _inside_side(door) or unit.mode == Patrol.Mode.CHASE) and local.distance_squared_to(approach) <= 40.0 * 40.0:
+		var wait := _yield_entry(door, unit, approach, local, lane)
+		if wait != Vector2.INF: return wait
+	if side * (local.y - approach.y) > 4.0 or not _aligned_for_entry(local.x, approach.x, lane):
 		return door.to_global(approach)
 	if not _open_passage(door, unit):
 		return Vector2.INF if door.is_gripped() else door.to_global(approach)
@@ -1443,7 +1494,7 @@ func _advance_escort(delta: float) -> void:
 			actor.action_reported.emit("已被捕获 · " + notice, &"enemy")
 			actor.body.refill_beads()
 			actor.recharge_motors()
-			_fitting_slots = _custody_rules().uniform_slots(actor.body,rng)
+			_fitting_slots = _custody_rules().uniform_slots(actor.body,rng,true)
 			_handover_left = FIT_INTERVAL
 
 		Transfer.LEAVE_CELL:

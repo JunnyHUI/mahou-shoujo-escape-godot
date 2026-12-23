@@ -40,7 +40,7 @@ func card_slot(actor: Actor, code: StringName) -> int:
 		return -1
 	for slot: int in Actor.PICKUP_ORDER:
 		var card := actor.inventory.item_at(slot)
-		if not card or card.key_for != code or not actor.inventory.slot_enabled(slot):
+		if not card or not card.has_key(code) or not actor.inventory.slot_enabled(slot):
 			continue
 		if actor.reaches_height(slot, Actor.Item.Height.HIGH, global_position):
 			return slot

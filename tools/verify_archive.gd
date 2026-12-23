@@ -94,6 +94,27 @@ func economy() -> void:
 	var p := Progress.new()
 	p.run_id = "edge"
 	var bag := Progress.Inventory.new()
+	check(Loot.Wire.maximum_uses==2 and Loot.stocked("wire/1").remaining_uses==1 and Loot.stocked("wire/3")==null,"two uses per wire")
+	check(Loot.stocked("picks/5").remaining_uses==1 and Loot.stocked("picks/8")==null,"six uses per pick set")
+	for key in ["wire/2","picks/6","picks/7","wire/3/last","picks/8/last"]:
+		check(Loot.stocked(key).remaining_uses==1,"legacy pick wear "+key)
+	check(Loot.stocked("spring/4")==null and Loot.stocked("spring/3").remaining_uses==1,"four uses per spring")
+	var limits := {"wire":2,"spring":4,"picks":6}
+	for id in limits:
+		var base: int = limits[id]
+		var pick := Loot.stocked(id+"/1",4)
+		check(pick.maximum_uses==base,"no trait at four dexterity")
+		pick.apply_pick_limit(5)
+		pick.apply_pick_limit(10)
+		check(pick.maximum_uses==base+1 and pick.remaining_uses==base,"one extra use without stacking")
+		pick.uses_spent=base
+		bag.pockets.assign([pick])
+		var stock := Progress.Cargo.new(bag,&"exit").supplies
+		var last := Loot.stocked(stock.keys()[0])
+		check(last and last.remaining_uses==1,"retain last bonus use in warehouse")
+		last.use_once()
+		check(last.remaining_uses==0,"last use is consumed")
+	check(Loot.stocked("knife/1",10).maximum_uses==6 and Loot.Wire.maximum_uses==2,"unaffected tools and shared wire")
 	var knife := Loot.tool(4)
 	check(knife.maximum_uses==6 and Loot.Knife.maximum_uses==6,"six uses per knife")
 	check(Loot.stocked("knife/6").remaining_uses==1 and Loot.stocked("knife/9").remaining_uses==1 and Loot.stocked("knife/10")==null,"legacy knife wear")
@@ -443,9 +464,9 @@ func expedition() -> void:
 	for rank in [0,4,5,9,10]:
 		build.points.z = rank
 		var limit := 1 if rank < 5 else (2 if rank < 10 else 3)
-		check(Menu.prepare(host,build,func(): pass,func(_keys): pass),"pack before launch at %d" % rank)
+		Menu.prepare(host,build,func(): pass,func(_keys): pass,[])
 		var window := host.get_child(-1) as Menu
-		check(window.capacity == limit,"packing capacity at %d" % rank)
+		check(window.view == Menu.View.PACK and window.capacity == limit,"packing capacity at %d" % rank)
 		window._toggle_item("knife/4",-1)
 		window._toggle_item("capsule/0",-1)
 		check(window.selection.size() == mini(2,limit),"packing limit at %d" % rank)
@@ -485,9 +506,9 @@ func expedition() -> void:
 	var terms = title.get_child(-1)
 	check(terms is TermsMenu,"departure terms")
 	if not terms is TermsMenu: return
-	terms.accept()
+	press(terms.pack)
 	await process_frame
-	var menu = title.get_child(-1)
+	var menu = terms.get_child(-1)
 	check(menu is Menu and menu.view==Menu.View.PACK,"departure screen")
 	if not menu is Menu: return
 	menu._toggle_item("knife/4",-1)
@@ -497,13 +518,29 @@ func expedition() -> void:
 	await process_frame
 	check(Progress.new().archive.stock.has("knife/4") and not has_meta(Pool.PENDING),"cancel leaves stock untouched")
 	terms = title.get_child(-1)
-	check(terms is TermsMenu,"return to departure terms")
-	terms.accept()
+	check(terms is TermsMenu and terms.cargo.is_empty() and terms.pack.has_focus(),"return to departure terms")
+	press(terms.pack)
 	await process_frame
-	menu = title.get_child(-1)
+	menu = terms.get_child(-1)
 	menu._toggle_item("knife/4",-1)
 	menu._toggle_item("capsule/0",-1)
-	menu._send()
+	press(menu.launch)
+	await process_frame
+	check(terms.cargo == ["knife/4","capsule/0"] and Progress.new().archive.stock.has("knife/4"),"packing is a draft")
+	press(terms.pack)
+	await process_frame
+	menu = terms.get_child(-1)
+	check(menu.selection == terms.cargo,"reopen pack with selected items")
+	menu._clear_pack()
+	menu._back()
+	await process_frame
+	check(terms.cargo.size()==2,"cancel preserves earlier selection")
+	terms.selected["no_cargo"] = 1
+	terms.update()
+	check(terms.pack.disabled,"no cargo disables pack")
+	terms._clear()
+	check(not terms.pack.disabled and terms.cargo.size()==2,"removing restriction restores pack")
+	press(terms.start)
 	await scene_changed
 	await physics_frame
 	var stage = current_scene
@@ -535,7 +572,31 @@ func expedition() -> void:
 	await scene_changed
 	await physics_frame
 	check(current_scene.player.inventory.pockets[0].remaining_uses==2 and not Progress.new().archive.stock.has("knife/4"),"equipment on restart")
+	var scene := current_scene.scene_file_path
+	current_scene._finish_escape()
+	current_scene.report._leave(false)
+	await scene_changed
+	current_scene._terms(scene,Build.new())
+	terms = current_scene.get_node("TermsMenu")
+	terms.set_alert(40)
+	terms._toggle_hard()
+	terms.toggle("no_cargo",1)
+	terms.toggle("weak",2)
+	press(terms.start)
+	await scene_changed
+	await physics_frame
+	current_scene._finish_escape()
+	check(Progress.new().archive.stock.has("knife/4"),"restart has stock to offer")
+	current_scene.report._leave(true)
+	check(current_scene==null,"no cargo skips restart packing")
+	if current_scene==null:
+		await scene_changed
+		await physics_frame
+		check(current_scene.hardcore and current_scene.initial_alert==40 and State.Terms.active=={"no_cargo":1,"weak":2},"restart keeps rules, initial alert and hardcore")
+		check(current_scene.player.inventory.pockets[0]==null and Progress.new().archive.stock.has("knife/4"),"restart leaves stock untouched")
 	unload_current_scene()
+	State.Alert.initial = 0
+	State.Alert.hardcore_requested = false
 	await process_frame
 
 func cards_in_boxes(stage) -> int:
@@ -620,6 +681,40 @@ func keycards() -> void:
 	unload_current_scene()
 	await process_frame
 
+func pick_durability() -> void:
+	var build := Build.new()
+	build.points = Vector3i(0,5,0)
+	build.sensitivity.clear()
+	build.adjust_sensitivity(&"sole",build.sensitivity_remaining())
+	check(build.save(),"save dexterity trait")
+	var stock := build.progress.archive.duplicate(true)
+	stock.stock["wire/1"] = 1
+	check(build.progress._commit(stock,build.progress.tapes),"stock a used wire")
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	check(current_scene._load_supplies(["wire/1"]),"pack a used wire")
+	var data := State.capture(current_scene)
+	check(Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"save and reload pick bonus")
+	await scene_changed
+	await physics_frame
+	var stage = current_scene
+	var bag = stage.player.inventory
+	var wire = bag.pockets[0]
+	check(wire.wear_label()=="2/3","reload without stacking dexterity bonus")
+	var found := false
+	for box in stage.containers:
+		for item in box.loot:
+			if item.supply_id==&"wire":
+				found = true
+				check(item.wear_label()=="3/3","generated wire has bonus")
+	check(found,"starting wire")
+	var cargo := Progress.Cargo.new(bag,stage.exit_gate.access_code)
+	stage.report.present(stage.player.build.progress,cargo,0,0,true)
+	check(stage.report.entries.any(func(entry):return entry[2]=="耐久　2 / 3"),"show final wear with trait")
+	unload_current_scene()
+	await process_frame
+
 func check_capacity(rank: int) -> void:
 	var b := Build.new()
 	b.points = Vector3i(0,0,rank)
@@ -678,9 +773,10 @@ func run() -> void:
 	var archive := Progress.storage_path
 	Progress.storage_path = base+"_cards.cfg"
 	await keycards()
+	await pick_durability()
 	for rank in [0,10]: await check_capacity(rank)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(archive))
-	for file in [Progress.storage_path,Build.storage_path]:
+	for file in [Progress.storage_path,Build.storage_path,preload("res://factory/terms_presets.gd").path()]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 	await create_timer(.5).timeout
 	print("ARCHIVE ",checks," checks ",failures," errors")

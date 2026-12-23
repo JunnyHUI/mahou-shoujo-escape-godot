@@ -156,7 +156,7 @@ func _resume(v: Motor) -> Motor:
 
 func _check_library() -> void:
 	var count := Motor.clips_per_tier()
-	check(Motor.Library.CLIPS.size() == 45 and count == 15 and Motor.REGULAR_COUNT == 10, "three tiers of ten ordinary and five special clips")
+	check(Motor.Library.CLIPS.size() == 48 and count == 16 and Motor.REGULAR_COUNT == 10, "three tiers of ten ordinary and six special clips")
 	var old := Motor.new(2).snapshot()
 	old.erase("clips_per_tier")
 	var loaded := Motor.new(2)
@@ -164,8 +164,12 @@ func _check_library() -> void:
 	check(loaded.clip == -1, "legacy idle keeps sentinel")
 	old.clip = 28
 	loaded.restore(old)
-	check(loaded.drive_tier == 0 and loaded.clip == 30, "legacy c1 follows the playing file even across a tier change")
+	check(loaded.drive_tier == 0 and loaded.clip == 2 * count, "legacy c1 follows the playing file even across a tier change")
 	for tier in 3:
+		old.clips_per_tier = 15
+		old.clip = tier * 15 + 14
+		loaded.restore(old)
+		check(loaded.clip == tier * count + 14, "preserve previous melody on load")
 		var sampler := Motor.new(2)
 		sampler.rng.seed = 530 + tier
 		sampler.switch_mode(tier)
@@ -178,7 +182,7 @@ func _check_library() -> void:
 		check(seen.size() == count and seen.keys().min() == 0 and seen.keys().max() == count - 1, "clips stay in tier " + str(tier))
 		check(abs(melodies - 5000) <= 400, "5%% melodies in tier %d: %d/100000" % [tier, melodies])
 		for special in range(10, count):
-			check(absi(seen.get(special, 0) - 1000) <= 160, "1%% per melody %d/%d" % [tier, special])
+			check(absi(seen.get(special, 0) - roundi(5000.0 / (count - Motor.REGULAR_COUNT))) <= 160, "equal chance per melody %d/%d" % [tier, special])
 		print("Tier %d melodies: %d/100000, clip 15: %d" % [tier, melodies, seen.get(14, 0)])
 	for i in Motor.Library.CLIPS.size():
 		var tier := i / count
@@ -208,7 +212,7 @@ func _check_library() -> void:
 	random.advance(random.offset / 1000.0 + 0.25, pulse, start)
 	_resume(random)
 
-func _check_song(p) -> void:
+func _check_song(p, number: int) -> void:
 	p.body.nipple_rings = true
 	p.body.set_sensitivity(Slot, 0)
 	var motor: Motor = p.body.motor
@@ -219,9 +223,9 @@ func _check_song(p) -> void:
 		motor.rng.seed = 715 + tier
 		motor.switch_mode(tier)
 		motor.offset = 0.0
-		var index := tier * Motor.clips_per_tier() + 14
+		var index := tier * Motor.clips_per_tier() + number - 1
 		# Replay an actual rare draw, including the player's channel startup.
-		for draw in 4096:
+		for draw in 20000:
 			var before := motor.rng.state
 			if motor._pick_clip() == index:
 				motor.rng.state = before
@@ -231,18 +235,18 @@ func _check_song(p) -> void:
 		for span in song[1]:
 			p._advance_vibration((span[0] + 1.0 - motor.elapsed) / 1000.0)
 			panel._process(0.0)
-			check(motor.clip == index and channel.playing and channel.stream == song[0], "clip 15 channel " + str(tier))
+			check(motor.clip == index and channel.playing and channel.stream == song[0], "clip %d " % number + "channel " + str(tier))
 			check(motor.band == span[2] and is_equal_approx(panel.ring_material.get_shader_parameter(&"ring_light"),
-					[0.0, 0.28, 0.62, 1.0][span[2]]), "clip 15 light " + str(span))
+					[0.0, 0.28, 0.62, 1.0][span[2]]), "clip %d " % number + "light " + str(span))
 			p._advance_vibration((span[1] + 1.0 - motor.elapsed) / 1000.0)
 			panel._process(0.0)
 			check(channel.playing and motor.band == 0 and panel.ring_material.get_shader_parameter(&"ring_light") == 0.0,
-					"clip 15 dark between notes " + str(span))
+					"clip %d " % number + "dark between notes " + str(span))
 		p._advance_vibration((6000.0 - motor.elapsed) / 1000.0)
 		panel._process(0.0)
 		check(motor.clip == -1 and not channel.playing and panel.ring_material.get_shader_parameter(&"ring_light") == 0.0,
-				"clip 15 ends with audio and light off")
-		check(is_equal_approx(p.pleasure.value - initial, (tier + 1) * 12 * Motor.RING_BASE), "clip 15 player total " + str(tier))
+				"clip %d " % number + "ends with audio and light off")
+		check(is_equal_approx(p.pleasure.value - initial, (tier + 1) * 12 * Motor.RING_BASE), "clip %d " % number + "player total " + str(tier))
 
 func run() -> void:
 	_check_library()
@@ -294,7 +298,8 @@ func run() -> void:
 	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
 	await scene_changed
 	await physics_frame
-	_check_song(current_scene.player)
+	_check_song(current_scene.player, 15)
+	_check_song(current_scene.player, 16)
 	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
 	await scene_changed
 	await physics_frame

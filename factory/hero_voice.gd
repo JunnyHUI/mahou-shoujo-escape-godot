@@ -45,7 +45,9 @@ const PhysicalLines := {
 }
 
 const FAILURE_COOLDOWN_MS := 15000
+const HOP_COOLDOWN_MS := 2000
 var next_failure_ms := 0
+var next_hop_ms := 0
 var pickup_lines := {}
 var actor: Actor
 var was_muffled := false
@@ -414,6 +416,8 @@ func _speak(group: String, keys: PackedStringArray, priority: Priority, cooldown
 	var now := Time.get_ticks_msec()
 	# A hop belongs to the takeoff frame. Never queue it behind the previous step.
 	var hop := priority == Priority.FIELD and keys[0].begins_with("field/hop")
+	if hop and now < next_hop_ms:
+		return false
 	if muted_by_menu or (not hop and pending_physical >= 0 and priority < Priority.CONDITION):
 		return false
 	# A new physical outcome can replace the previous outcome at the same priority.
@@ -461,5 +465,7 @@ func _speak(group: String, keys: PackedStringArray, priority: Priority, cooldown
 	active_priority = priority
 	next_play_ms = now + cooldown
 	play()
+	if hop and playing:
+		next_hop_ms = Time.get_ticks_msec() + HOP_COOLDOWN_MS
 	return playing
 
