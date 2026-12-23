@@ -17,6 +17,18 @@ func click(button: Control) -> void:
 		ev.pressed = down
 		root.push_input(ev,true)
 
+func starter_profile() -> void:
+	var p := Progress.new()
+	check(p.readable and p.level == 18 and p.credit == 17 * Progress.PER_LEVEL and p.budget == 29, "starter: level and budget")
+	for id in Skills.NAMES:
+		var rank := 2 if id in Skills.COMMON else (1 if id in Skills.UNCOMMON else 0)
+		check(p.skill_level(id) == rank, "starter: rank " + str(id))
+	check(p.archive.coins == 80 and p.archive.vouchers == 3 and p.archive.common_vouchers == 0, "starter: currency")
+	check(p.choose(&"luck",true) and p.draw_prizes(1).size() == 1, "starter: spend voucher and coin")
+	check(p.bank(p.credit + 100), "starter: bank")
+	var saved := Progress.new()
+	check(saved.credit == 17100 and saved.skill_level(&"luck") >= 1 and saved.archive.coins == p.archive.coins and saved.archive.vouchers == p.archive.vouchers and saved.archive.draws == 1, "starter: reload spent balance and xp")
+
 func profile() -> void:
 	var p := Progress.new()
 	p.run_id = "test"
@@ -444,6 +456,10 @@ func run() -> void:
 	var prefix := "user://skill_test_%d_" % OS.get_process_id()
 	Progress.storage_path=prefix+"progress.cfg"
 	Build.storage_path=prefix+"talents.cfg"
+	starter_profile()
+	var blank := ConfigFile.new()
+	blank.set_value("escape","credit",0)
+	check(blank.save(Progress.storage_path) == OK, "skills: empty progression fixture")
 	await skill_page()
 	await packed_page()
 	await profile()

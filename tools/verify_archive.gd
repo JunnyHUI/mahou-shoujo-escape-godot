@@ -211,7 +211,7 @@ func alert_rewards() -> void:
 	var cargo := Progress.Cargo.new(Progress.Inventory.new(),&"exit")
 	var report := Report.new()
 	root.add_child(report)
-	var balance := 0
+	var balance: int = p.archive.coins
 	var expected := {0:0,9:0,10:1,19:1,89:8,90:9,99:9,100:10}
 	for value in expected:
 		p.run_id = "alert_%d" % value

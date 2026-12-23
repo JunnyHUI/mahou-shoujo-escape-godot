@@ -29,7 +29,7 @@ const PENDING := &"pending_run"
 const DEBUG_MAP := "res://pixel_top/debug_factory.tscn"
 
 static func path(slot: int) -> String:
-	return Progress.PROFILE_PREFIX + "run_%d.sav" % slot
+	return Progress.profile_prefix + "run_%d.sav" % slot
 
 static func _hash(data: PackedByteArray) -> PackedByteArray:
 	var ctx := HashingContext.new()

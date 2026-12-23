@@ -78,8 +78,7 @@ const HINTS := [
 	"瞬发。1 米内无遮挡的敌人依次眩晕 3 秒、1.5 秒、0.5 秒，随后免疫。15 秒未命中后重置。",
 	"瞬移至 1.5 米内的空地，可穿墙。"
 ]
-const PATH := Progress.PROFILE_PREFIX + "talents.cfg"
-static var storage_path := PATH
+static var storage_path := Progress.profile_prefix + "talents.cfg"
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
 	"提高近战和挣扎伤害，加快体力恢复。",

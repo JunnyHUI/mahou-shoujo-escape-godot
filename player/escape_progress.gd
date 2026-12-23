@@ -16,9 +16,9 @@ const PER_LEVEL := 1000
 # Count only permanent purchases. Exchanged points can be refunded.
 const MAX_LEVEL := 1 + MAXIMUM - INITIAL
 const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
-# Shared by permanent progress, talents and run slots. Keep across compatible releases.
-const PROFILE_PREFIX := "user://g2_"
-static var storage_path := PROFILE_PREFIX + "escape_progress.cfg"
+# A game version owns its progression, talents and run slots. Rebuilds share the same version.
+static var profile_prefix := "user://v%s_" % ProjectSettings.get_setting("application/config/version")
+static var storage_path := profile_prefix + "escape_progress.cfg"
 var credit := 0
 var run_id := ""
 var _awards := {}
@@ -124,7 +124,12 @@ func _init() -> void:
 func _read() -> int:
 	var config := ConfigFile.new()
 	var error := config.load(storage_path)
-	if error == ERR_FILE_NOT_FOUND: return 0
+	if error == ERR_FILE_NOT_FOUND:
+		for id in Skills.COMMON: tapes[id] = Skills.thresholds(id)[1]
+		for id in Skills.UNCOMMON: tapes[id] = Skills.thresholds(id)[0]
+		archive.vouchers = 3
+		archive.coins = 80
+		return (18 - 1) * PER_LEVEL
 	if error != OK: return -1
 	var awards = config.get_value("escape", "awards", {})
 	if not awards is Dictionary: return -1
