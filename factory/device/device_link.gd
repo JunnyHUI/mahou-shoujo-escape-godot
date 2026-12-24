@@ -4,14 +4,13 @@ signal pairing_changed(paired: bool)
 
 # Local to this client. No reference to a multiplayer peer, save file, clipboard or log.
 # The only outbound application frame is a fixed V4 relay heartbeat.
-const RELAY = {3: "wss://ws.dungeon-lab.cn/", 4: "wss://trex.dungeon-lab.cn/v4"}
+const RELAY = "wss://trex.dungeon-lab.cn/v4"
 const SAFETY_PAGES = 3
 const SCAN_MS = 90000
 const MAX_FRAME = 32768
 const LOST = "配对已断开，请检查网络或 App 后重新扫码。"
 enum { IDLE, CONNECTING, SCAN, PAIRED }
 var phase = IDLE
-var version = 4
 var acknowledged = 0
 var connection
 var local_id = ""
@@ -45,11 +44,10 @@ func accept_page(page):
 	return true
 
 
-func start(ver):
-	if phase != IDLE or acknowledged != SAFETY_PAGES or not RELAY.has(ver):
+func start():
+	if phase != IDLE or acknowledged != SAFETY_PAGES:
 		return false
 	acknowledged = 0
-	version = ver
 	notice = ""
 	if _connect_relay() != OK:
 		reset("无法连接官方服务，请检查网络和系统日期。")
@@ -66,7 +64,7 @@ func _connect_relay() -> Error:
 	connection.inbound_buffer_size = MAX_FRAME * 2
 	connection.outbound_buffer_size = 4096
 	connection.max_queued_packets = 24
-	return connection.connect_to_url(RELAY[version], TLSOptions.client())
+	return connection.connect_to_url(RELAY, TLSOptions.client())
 
 
 func reset(why = ""):
@@ -104,14 +102,12 @@ func _valid_id(s):
 func qr_value():
 	if phase != SCAN or not _valid_id(local_id):
 		return ""
-	if version == 3:
-		return "https://www.dungeon-lab.com/app-download.php#DGLAB-SOCKET#" + RELAY[3] + local_id
-	return "https://dungeon-lab.cn/s/?v=1&action=socket&url=" + (RELAY[4] + "/?tid=" + local_id).uri_encode()
+	return "https://dungeon-lab.cn/s/?v=1&action=socket&url=" + (RELAY + "?tid=" + local_id).uri_encode()
 
 
 func _hello(id, now):
 	if phase != CONNECTING or not _valid_id(id):
-		reset("配对码无效，请检查 App 版本后再试。")
+		reset("配对码无效，请确认使用 DG-LAB 4 后再试。")
 		return
 	local_id = id
 	phase = SCAN
@@ -129,33 +125,6 @@ func _joined(id):
 	phase = PAIRED
 	deadline = 0
 	pairing_changed.emit(true)
-
-
-func _v3(f, now):
-	var kind = f.get("type")
-	var cid = f.get("clientId", "")
-	var tid = f.get("targetId", "")
-	var content = f.get("message", "")
-	if kind in ["break", "error"]:
-		reset(LOST)
-	elif kind == "bind":
-		if phase == CONNECTING and tid == "":
-			_hello(cid, now)
-		elif cid == local_id and str(content) == "200":
-			_joined(tid)
-		else:
-			reset("App 配对失败，请重新扫码。")
-	elif kind == "msg" and phase == PAIRED and content is String and content.begins_with("strength-"):
-		if not ((cid == local_id and tid == peer_id) or (cid == peer_id and tid == local_id)):
-			return
-		var values = content.substr(9).split("+")
-		if values.size() != 4:
-			return
-		for n in values:
-			if n.length() > 3 or not n.is_valid_int() or int(n) < 0 or int(n) > 200:
-				return
-		devices["v3"] = {"a": int(values[0]), "b": int(values[1]), "confirmed": -1}
-		last_status = now
 
 
 func _update_slot(d, now, create):
@@ -239,20 +208,15 @@ func receive_frame(raw, now):
 	if not f is Dictionary or not f.get("type") is String:
 		return
 	last_packet = now
-	if version == 3:
-		_v3(f, now)
-	else:
-		_v4(f, now)
+	_v4(f, now)
 
 
 func expired(now):
 	if phase == SCAN and now >= deadline:
 		reset("二维码已过期，请重新阅读提示后连接。")
 	elif phase == CONNECTING and now >= deadline:
-		reset("连接超时，请检查网络、时间和 App 版本。")
-	elif phase == PAIRED and version == 3 and now - last_packet > 135000:
-		reset(LOST)
-	elif phase in [SCAN, PAIRED] and version == 4 and now >= next_ping and missed >= 3:
+		reset("连接超时，请检查网络和时间。请确认使用 DG-LAB 4 后再试。")
+	elif phase in [SCAN, PAIRED] and now >= next_ping and missed >= 3:
 		reset(LOST)
 	return phase == IDLE
 
@@ -273,7 +237,7 @@ func poll(now):
 			receive_frame(packet, now)
 		if phase == IDLE:
 			return
-	if version == 4 and phase in [SCAN, PAIRED] and now >= next_ping:
+	if phase in [SCAN, PAIRED] and now >= next_ping:
 		if connection.send_text('{"type":"ping"}') != OK:
 			reset(LOST)
 			return
