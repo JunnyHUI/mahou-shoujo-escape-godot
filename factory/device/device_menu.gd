@@ -4,6 +4,7 @@ const Net := preload("res://factory/device/device_link.gd")
 const CoyoteWaves := preload("res://factory/device/coyote_waveforms.gd")
 const OvcWaves := preload("res://factory/device/ovc_waveforms.gd")
 const Code := preload("res://third_party/qr/device_qr.gd")
+const RangeSlider := preload("res://factory/device/range_slider.gd")
 const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Device := preload("res://factory/input_device.gd")
@@ -11,7 +12,7 @@ const Device := preload("res://factory/input_device.gd")
 const W := 688
 const H := 548
 const PW := 840
-const PH := 732
+const PH := 744
 const TEXT := Style.Paper
 const GOLD := Style.Gold
 const MINT := Style.Mint
@@ -431,13 +432,13 @@ func _build_hit_channel_row(parent: VBoxContainer, sid: String, dev_type: String
 	top.add_child(wave_opt)
 
 	var minus := _make_button("ch%d_minus" % ch, "-", _nudge_value.bind(ch, -nudge_val, "strength"), "normal", 16)
-	minus.custom_minimum_size = Vector2(36, 34)
+	minus.custom_minimum_size = Vector2(34, 34)
 	top.add_child(minus)
 	var plus := _make_button("ch%d_plus" % ch, "+", _nudge_value.bind(ch, nudge_val, "strength"), "normal", 16)
-	plus.custom_minimum_size = Vector2(36, 34)
+	plus.custom_minimum_size = Vector2(34, 34)
 	top.add_child(plus)
 
-	var value_lbl := Style.label("", 15, TEXT)
+	var value_lbl := Style.label("", 14, TEXT)
 	value_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -447,25 +448,30 @@ func _build_hit_channel_row(parent: VBoxContainer, sid: String, dev_type: String
 	test_btn.custom_minimum_size = Vector2(96, 34)
 	top.add_child(test_btn)
 
-	var slider := HSlider.new()
+	var slider_row := HBoxContainer.new()
+	slider_row.add_theme_constant_override("separation", 8)
+	row.add_child(slider_row)
+	var rand_btn := _make_button("ch%d_random" % ch, "随机", _toggle_random.bind(ch), "mint" if cfg.random else "normal", 13)
+	rand_btn.custom_minimum_size = Vector2(64, 26)
+	slider_row.add_child(rand_btn)
+	var slider := RangeSlider.new()
 	slider.name = "ch%d_strength" % ch
-	slider.min_value = 0
-	slider.max_value = Net.DEFAULT_LIMIT
-	slider.step = step_val
-	slider.value = int(cfg.strength)
-	slider.custom_minimum_size = Vector2(0, 22)
-	slider.value_changed.connect(func(v: float):
-		net.set_channel_config(net.editing_slot, ch, "strength", int(v))
+	slider.range_changed.connect(func(lo: int, hi: int):
+		if bool(net.get_device_config(net.editing_slot).channels[ch].random):
+			net.set_channel_config(net.editing_slot, ch, "rand_min", lo)
+		net.set_channel_config(net.editing_slot, ch, "strength", hi)
 		_sync_controls()
 	)
-	row.add_child(slider)
+	slider_row.add_child(slider)
 
 	_ch_ui.append({
 		"mode": Net.Mode.HIT,
 		"dev_type": dev_type,
 		"name": ch_name,
+		"step": step_val,
 		"toggle": en,
 		"wave": wave_opt,
+		"rand_btn": rand_btn,
 		"slider": slider,
 		"value": value_lbl,
 		"test": test_btn,
@@ -522,24 +528,23 @@ func _build_empathy_channel_row(parent: VBoxContainer, sid: String, dev_type: St
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 8)
 	row.add_child(bottom)
+	var rand_btn := _make_button("ch%d_random" % ch, "随机", _toggle_random.bind(ch), "mint" if cfg.random else "normal", 13)
+	rand_btn.custom_minimum_size = Vector2(64, 26)
+	bottom.add_child(rand_btn)
 	var minus := _make_button("ch%d_minus" % ch, "-", _nudge_value.bind(ch, -nudge_val, "cap"), "normal", 15)
-	minus.custom_minimum_size = Vector2(36, 28)
+	minus.custom_minimum_size = Vector2(32, 26)
 	bottom.add_child(minus)
-	var slider := HSlider.new()
+	var slider := RangeSlider.new()
 	slider.name = "ch%d_cap" % ch
-	slider.min_value = 0
-	slider.max_value = Net.DEFAULT_LIMIT
-	slider.step = step_val
-	slider.value = int(cfg.cap)
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.custom_minimum_size = Vector2(0, 22)
-	slider.value_changed.connect(func(v: float):
-		net.set_channel_config(net.editing_slot, ch, "cap", int(v))
+	slider.range_changed.connect(func(lo: int, hi: int):
+		if bool(net.get_device_config(net.editing_slot).channels[ch].random):
+			net.set_channel_config(net.editing_slot, ch, "rand_min", lo)
+		net.set_channel_config(net.editing_slot, ch, "cap", hi)
 		_sync_controls()
 	)
 	bottom.add_child(slider)
 	var plus := _make_button("ch%d_plus" % ch, "+", _nudge_value.bind(ch, nudge_val, "cap"), "normal", 15)
-	plus.custom_minimum_size = Vector2(36, 28)
+	plus.custom_minimum_size = Vector2(32, 26)
 	bottom.add_child(plus)
 	var value_lbl := Style.label("", 14, TEXT)
 	value_lbl.custom_minimum_size = Vector2(215, 0)
@@ -551,10 +556,12 @@ func _build_empathy_channel_row(parent: VBoxContainer, sid: String, dev_type: St
 		"mode": Net.Mode.EMPATHY,
 		"dev_type": dev_type,
 		"name": ch_name,
+		"step": step_val,
 		"toggle": en,
 		"binding": bind_opt,
 		"wave": wave_opt,
 		"follow": follow_btn,
+		"rand_btn": rand_btn,
 		"slider": slider,
 		"value": value_lbl,
 		"test": test_btn,
@@ -592,6 +599,13 @@ func _toggle_follow(ch: int) -> void:
 	net.set_channel_config(sid, ch, "follow", not bool(cfg.channels[ch].follow))
 	_sync_controls()
 
+func _toggle_random(ch: int) -> void:
+	var sid := net.editing_slot
+	var cfg := net.get_device_config(sid)
+	if cfg.is_empty(): return
+	net.set_channel_config(sid, ch, "random", not bool(cfg.channels[ch].random))
+	_sync_controls()
+
 func _nudge_value(ch: int, delta: int, field: String) -> void:
 	var sid := net.editing_slot
 	var cfg := net.get_device_config(sid)
@@ -600,8 +614,6 @@ func _nudge_value(ch: int, delta: int, field: String) -> void:
 	var cur := int(cfg.channels[ch].get(field, 0))
 	var next := clampi(cur + delta, 0, cap)
 	net.set_channel_config(sid, ch, field, next)
-	if ch < _ch_ui.size():
-		_ch_ui[ch].slider.set_value_no_signal(next)
 	_sync_controls()
 
 func _test_channel(ch: int) -> void:
@@ -645,31 +657,31 @@ func _sync_controls() -> void:
 		if net.channel_overheat(sid, ch): flags += "  [过热]"
 		ui.toggle.text = ("✓ %s 通道" if ch_cfg.enabled else "%s 通道") % ui.name
 		_select(ui.toggle, bool(ch_cfg.enabled))
-		ui.slider.set_block_signals(true)
-		ui.slider.max_value = maxi(1, cap)
-		ui.slider.editable = cap > 0
 		var overheat := net.channel_overheat(sid, ch)
+		var rand_on := bool(ch_cfg.random)
 		if not ui.wave.get_popup().visible:
 			ui.wave.select(_wave_index(ui.dev_type, ch_cfg.waveform))
+		ui.rand_btn.text = "✓ 随机" if rand_on else "随机"
+		_select(ui.rand_btn, rand_on)
 		if ui.mode == Net.Mode.HIT:
 			var raw_s := int(ch_cfg.strength)
 			var val := clampi(raw_s, 0, cap)
-			ui.slider.value = val
-			ui.slider.set_block_signals(false)
-			var txt := "强度 %d / %s" % [val, cap_tag]
+			var rmin := clampi(int(ch_cfg.rand_min), 0, val)
+			ui.slider.configure(cap, int(ui.step), rand_on, rmin, val, cap > 0)
+			var txt := ("强度 %d–%d / %s" % [rmin, val, cap_tag]) if rand_on else ("强度 %d / %s" % [val, cap_tag])
 			if raw_s > cap: txt += " (设 %d)" % raw_s
 			ui.value.text = txt + flags
 			ui.test.disabled = not (can_control and val > 0 and cap > 0 and not overheat)
 		else:
 			var raw_c := int(ch_cfg.cap)
 			var eff_cap := clampi(raw_c, 0, cap)
-			ui.slider.value = eff_cap
-			ui.slider.set_block_signals(false)
+			var rmin := clampi(int(ch_cfg.rand_min), 0, eff_cap)
+			ui.slider.configure(cap, int(ui.step), rand_on, rmin, eff_cap, cap > 0)
 			if not ui.binding.get_popup().visible:
 				ui.binding.select(Net.toy_binding_index(ch_cfg.binding))
 			ui.follow.text = "跟随强度" if ch_cfg.follow else "固定上限"
 			_select(ui.follow, bool(ch_cfg.follow))
-			var txt := "上限 %d / %s" % [eff_cap, cap_tag]
+			var txt := ("上限 %d–%d / %s" % [rmin, eff_cap, cap_tag]) if rand_on else ("上限 %d / %s" % [eff_cap, cap_tag])
 			if raw_c > cap: txt += " (设 %d)" % raw_c
 			ui.value.text = txt + flags
 			ui.test.disabled = not (can_control and eff_cap > 0 and cap > 0 and not overheat)

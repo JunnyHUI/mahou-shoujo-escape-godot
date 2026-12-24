@@ -332,13 +332,102 @@ func run():
 	relay.sent.clear()
 	check(link.send_test_pulse("c30", 0) and parsed_ops(relay)[0].data.v == 60, "COYOTE_030 test pulse works while editing OVC")
 
-	# Persistence round-trip for BOTH devices simultaneously.
+	# Random strength (Option A: range [rand_min, max]) with deterministic seed.
+	link.rng.seed = 12345
+	check(not link.get_device_config("c30").channels[0].random and link.get_device_config("c30").channels[0].rand_min == 0, "random defaults off with min 0")
+	link.set_channel_config("c30", 0, "random", true)
+	link.set_channel_config("c30", 0, "rand_min", 20)
+	var hit_vals := {}
+	var hit_range_ok := true
+	for _i in 12:
+		link._hit_last_ms.clear()
+		relay.sent.clear()
+		if link.trigger_hit(25.0):
+			var v := int(parsed_ops(relay)[0].data.v)
+			hit_vals[v] = true
+			if v < 20 or v > 60: hit_range_ok = false
+		else:
+			hit_range_ok = false
+	check(hit_range_ok and hit_vals.size() >= 2, "c30 random hit stays in [20,60] and varies")
+	# Hit mode scales by damage first (12.5/25 = 50% -> [10, 40]).
+	var scaled_ok := true
+	for _i in 12:
+		link._hit_last_ms.clear()
+		relay.sent.clear()
+		if link.trigger_hit(12.5):
+			var v := int(parsed_ops(relay)[0].data.v)
+			if v < 10 or v > 40: scaled_ok = false
+		else:
+			scaled_ok = false
+	check(scaled_ok, "c30 random hit scales range by damage first [10,40]")
+	# Test button stays at full clamped upper bound (60) even with random enabled.
+	relay.sent.clear()
+	check(link.send_test_pulse("c30", 0) and parsed_ops(relay)[0].data.v == 60, "test button stays at upper bound when random enabled")
+	# Capture random UI on COYOTE_030 hit mode & verify dual-thumb RangeSlider.
+	link.set_editing_slot("c30")
+	await settle()
+	var rs = ui._ch_ui[0].slider
+	check(rs.range_mode and rs.min_value == 20 and rs.max_value == 60, "dual-thumb slider reflects [20,60]")
+	check(link.get_device_config("c30").channels[0].strength == 80, "slider configure preserves saved strength 80 above cap 60")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(rs._val_to_x(30), rs.size.y * 0.5)
+	rs._gui_input(press)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_LEFT
+	rel.pressed = false
+	rel.position = press.position
+	rs._gui_input(rel)
+	check(rs.min_value == 30 and link.get_device_config("c30").channels[0].rand_min == 30, "dragging min handle updates rand_min")
+	link.set_channel_config("c30", 0, "rand_min", 20)
+	link.set_channel_config("c30", 0, "strength", 80)
+	await settle()
+	check_page(ui)
+	await capture("paired_coyote_random")
+	# Empathy random on OVC_1: rerolls on band change, holds rolled value on refresh, always multiple of 10.
+	link.set_editing_slot("ovc")
+	link.set_channel_config("ovc", 0, "follow", false)
+	link.set_channel_config("ovc", 0, "random", true)
+	link.set_channel_config("ovc", 0, "rand_min", 20)
+	link.sync_vibration({}) # clear first
+	relay.sent.clear()
+	link.sync_vibration({"wand": 2})
+	var er_ops := parsed_ops(relay)
+	var first_ovc_v := int(er_ops[0].data.v)
+	check(first_ovc_v >= 20 and first_ovc_v <= 80 and first_ovc_v % 10 == 0, "OVC random empathy rolls multiple of 10 in [20,80]")
+	link._empathy_state["ovc:0"].ms -= 1100
+	relay.sent.clear()
+	link.sync_vibration({"wand": 2})
+	var refresh_v := int(parsed_ops(relay)[0].data.v)
+	check(refresh_v == first_ovc_v, "OVC random empathy keeps rolled value on same-band refresh")
+	var changed_vals := {first_ovc_v: true}
+	for b in [3, 1, 2, 3, 1, 2]:
+		relay.sent.clear()
+		link.sync_vibration({"wand": b})
+		var cv := int(parsed_ops(relay)[0].data.v)
+		check(cv >= 20 and cv <= 80 and cv % 10 == 0, "OVC random empathy on band change valid multiple of 10")
+		changed_vals[cv] = true
+	check(changed_vals.size() >= 2, "OVC random empathy rerolls on band changes")
+	await settle()
+	check_page(ui)
+	await capture("paired_ovc_random")
+	# Restore deterministic settings for remaining persistence / damage checks.
+	link.set_channel_config("c30", 0, "random", false)
+	link.set_channel_config("ovc", 0, "random", false)
+	link.set_channel_config("ovc", 0, "follow", true)
+
+	# Persistence round-trip for BOTH devices simultaneously (including random fields).
+	link.set_channel_config("c30", 0, "random", true)
+	link.set_channel_config("c30", 0, "rand_min", 25)
 	var reloaded := OfflineLink.new()
 	reloaded.load_settings()
 	check(reloaded.device_configs.has("c30") and reloaded.device_configs.has("ovc"), "persists both device configs")
 	check(reloaded.device_configs["c30"].mode == reloaded.Mode.HIT and reloaded.device_configs["c30"].enabled and reloaded.device_configs["c30"].channels[0].strength == 80, "persists c30 hit config")
+	check(reloaded.device_configs["c30"].channels[0].random and reloaded.device_configs["c30"].channels[0].rand_min == 25, "persists random toggle and rand_min")
 	check(reloaded.device_configs["ovc"].mode == reloaded.Mode.EMPATHY and reloaded.device_configs["ovc"].enabled and reloaded.device_configs["ovc"].channels[1].binding == &"egg_1" and not reloaded.device_configs["ovc"].channels[1].follow, "persists ovc empathy config")
 	reloaded.free()
+	link.set_channel_config("c30", 0, "random", false)
 
 	# Muted channel stays labelled & testable; overheat blocks output.
 	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [{"slotId": "c30", "slotState": {"channelA": {"isMuted": true}}}]}})

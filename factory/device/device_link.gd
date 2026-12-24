@@ -65,11 +65,13 @@ var _hit_last_ms: Dictionary = {}
 var _empathy_state: Dictionary = {}
 var _req_counter := 0
 var _loaded_path := ""
+var rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
 	set_process(false)
+	rng.randomize()
 	load_settings()
 
 
@@ -105,8 +107,8 @@ static func _default_config_for(dev_type: String) -> Dictionary:
 		"mode": Mode.NONE,
 		"duration_ms": 1000,
 		"channels": [
-			{"enabled": false, "strength": 0, "cap": DEFAULT_LIMIT, "waveform": default_wave, "binding": &"strongest", "follow": true},
-			{"enabled": false, "strength": 0, "cap": DEFAULT_LIMIT, "waveform": default_wave, "binding": &"strongest", "follow": true},
+			{"enabled": false, "strength": 0, "cap": DEFAULT_LIMIT, "waveform": default_wave, "binding": &"strongest", "follow": true, "random": false, "rand_min": 0},
+			{"enabled": false, "strength": 0, "cap": DEFAULT_LIMIT, "waveform": default_wave, "binding": &"strongest", "follow": true, "random": false, "rand_min": 0},
 		],
 	}
 
@@ -135,6 +137,8 @@ static func _sanitize_config(dev_type: String, raw: Dictionary) -> Dictionary:
 				"waveform": wave_id,
 				"binding": _valid_binding_id(str(row.get("binding", "strongest"))),
 				"follow": bool(row.get("follow", true)),
+				"random": bool(row.get("random", false)),
+				"rand_min": clampi(int(row.get("rand_min", 0)), 0, MAX_LIMIT),
 			}
 	cfg.enabled = bool(raw.get("enabled", false)) and cfg.mode != Mode.NONE
 	return cfg
@@ -186,6 +190,8 @@ func save_settings() -> bool:
 				"waveform": String(cfg.channels[ch].waveform),
 				"binding": String(cfg.channels[ch].binding),
 				"follow": bool(cfg.channels[ch].follow),
+				"random": bool(cfg.channels[ch].random),
+				"rand_min": clampi(int(cfg.channels[ch].rand_min), 0, MAX_LIMIT),
 			})
 		out[slot_id] = {
 			"type": dev_type,
@@ -305,6 +311,12 @@ func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -
 			_empathy_state.erase(slot_id + ":" + str(ch))
 		"follow":
 			row.follow = bool(value)
+			_empathy_state.erase(slot_id + ":" + str(ch))
+		"random":
+			row.random = bool(value)
+			_empathy_state.erase(slot_id + ":" + str(ch))
+		"rand_min":
+			row.rand_min = clampi(int(value), 0, MAX_LIMIT)
 			_empathy_state.erase(slot_id + ":" + str(ch))
 		_:
 			return
@@ -678,6 +690,15 @@ static func _waves_for_type(dev_type: String, waveform_id: StringName) -> Array:
 	return CoyoteWaves.frames_of(waveform_id)
 
 
+func _roll_intensity(dev_type: String, lo_raw: int, hi_raw: int, cap: int) -> int:
+	var hi := clampi(hi_raw, 0, cap)
+	if hi <= 0:
+		return 0
+	var lo := clampi(lo_raw, 1, hi)
+	var rolled := rng.randi_range(lo, hi) if hi > lo else hi
+	return _step_for_type(dev_type, float(rolled), cap)
+
+
 func trigger_hit(damage: float) -> bool:
 	if phase != PAIRED or damage <= 0.0:
 		return false
@@ -698,8 +719,13 @@ func trigger_hit(damage: float) -> bool:
 			if not row.enabled:
 				continue
 			var cap := channel_limit(slot_id, ch)
-			var raw_strength := _scaled_hit_strength(int(row.strength), damage, cap)
-			var strength := _step_for_type(cfg.type, float(raw_strength), cap)
+			var hi := _scaled_hit_strength(int(row.strength), damage, cap)
+			var strength := 0
+			if bool(row.random):
+				var lo := _scaled_hit_strength(mini(int(row.rand_min), int(row.strength)), damage, cap)
+				strength = _roll_intensity(cfg.type, lo, hi, cap)
+			else:
+				strength = _step_for_type(cfg.type, float(hi), cap)
 			if strength <= 0:
 				continue
 			if _send_channel_pulse(slot_id, ch, strength, dur, _waves_for_type(cfg.type, row.waveform)):
@@ -723,7 +749,7 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 		for ch in 2:
 			var row: Dictionary = cfg.channels[ch]
 			var state_key := slot_id + ":" + str(ch)
-			var prev: Dictionary = _empathy_state.get(state_key, {"v": 0, "ms": -100000})
+			var prev: Dictionary = _empathy_state.get(state_key, {"band": 0, "v": 0, "ms": -100000})
 			if not row.enabled:
 				if prev.v > 0:
 					_clear_channel(slot_id, ch)
@@ -736,16 +762,26 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 					_empathy_state.erase(state_key)
 				continue
 			var eff_cap := mini(int(row.cap), channel_limit(slot_id, ch))
-			var raw_v: float = float(eff_cap) * (float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0)
-			var target_v := _step_for_type(cfg.type, raw_v, eff_cap)
+			var band_changed: bool = band != int(prev.get("band", 0))
+			var target_v := int(prev.v)
+			if band_changed or target_v <= 0 or target_v > eff_cap:
+				var factor := float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0
+				var raw_max := float(eff_cap) * factor
+				if bool(row.random):
+					var hi := _step_for_type(cfg.type, raw_max, eff_cap)
+					var raw_min := float(mini(int(row.rand_min), eff_cap)) * factor
+					var lo := _step_for_type(cfg.type, raw_min, eff_cap) if raw_min > 0.0 else 0
+					target_v = _roll_intensity(cfg.type, lo, hi, eff_cap)
+				else:
+					target_v = _step_for_type(cfg.type, raw_max, eff_cap)
 			if target_v <= 0 or channel_overheat(slot_id, ch):
 				if prev.v > 0:
 					_clear_channel(slot_id, ch)
 					_empathy_state.erase(state_key)
 				continue
-			if target_v != int(prev.v) or now - int(prev.ms) >= EMPATHY_REFRESH_MS:
+			if band_changed or target_v != int(prev.v) or now - int(prev.ms) >= EMPATHY_REFRESH_MS:
 				if _send_channel_pulse(slot_id, ch, target_v, EMPATHY_DURATION_MS, _waves_for_type(cfg.type, row.waveform)):
-					_empathy_state[state_key] = {"v": target_v, "ms": now}
+					_empathy_state[state_key] = {"band": band, "v": target_v, "ms": now}
 
 
 func send_test_pulse(slot_id: String, ch: int) -> bool:
