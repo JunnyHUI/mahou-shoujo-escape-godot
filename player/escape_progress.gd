@@ -20,15 +20,23 @@ const PER_LEVEL := 1000
 const MAX_LEVEL := 1 + MAXIMUM - INITIAL
 const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
 # 0.03 shipped with g2_. Some local revision builds used v0.03_ instead.
-static func select_prefix(files: PackedStringArray) -> String:
+static func select_prefix(files: PackedStringArray, fallback := "user://g2_") -> String:
 	var revision := false
 	for file in files:
 		if not (file.ends_with(".cfg") or file.ends_with(".sav") or file.ends_with(".sav.bak")): continue
 		if file.begins_with("g2_"): return "user://g2_"
 		if file.begins_with("v0.03_"): revision = true
-	return "user://v0.03_" if revision else "user://g2_"
+	return "user://v0.03_" if revision else fallback
 
-static var profile_prefix := select_prefix(DirAccess.get_files_at("user://"))
+static func _profile_prefix() -> String:
+	var existing := select_prefix(DirAccess.get_files_at("user://"), "")
+	if OS.has_feature("windows") and OS.has_feature("public_release"):
+		var folder := OS.get_executable_path().get_base_dir().path_join("Saves")
+		if DirAccess.dir_exists_absolute(folder) or (existing.is_empty() and DirAccess.make_dir_absolute(folder) == OK):
+			return folder.path_join("g2_")
+	return "user://g2_" if existing.is_empty() else existing
+
+static var profile_prefix := _profile_prefix()
 static var storage_path := profile_prefix + "escape_progress.cfg"
 static var active_preset := false
 
