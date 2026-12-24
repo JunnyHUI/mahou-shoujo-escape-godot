@@ -39,6 +39,7 @@ float iris(vec2 offset, float tilt, vec2 radius) {
 }
 
 void fragment() {
+#include "res://factory/portrait_guard.gdshaderinc"
 	vec2 p = UV * canvas;
 	float tilt = (eyes.w - eyes.y) / (eyes.z - eyes.x);
 	float tracking = iris(p - eyes.xy, tilt, vec2(21.0, 15.0)) + iris(p - eyes.zw, tilt, vec2(28.0, 16.0));
@@ -48,7 +49,7 @@ void fragment() {
 	// Two dye columns over the original red. Each tape patch includes its own
 	// repainted wrist edge, but the tape itself stays silver in all grades.
 	float x = p.x - 192.0;
-	if (x >= 0.0 && x < 640.0 && textureSize(patches, 0).x > 1) {
+	if (x >= 0.0 && x < 640.0 && textureSize(patches, 0) == ivec2(atlas) && CLEAR_MARGIN(patches)) {
 		if (rope_grade != 3 && p.y >= 432.0 && p.y < 1584.0) {
 			vec2 dye_uv = vec2(x + (rope_grade == 4 ? 640.0 : 0.0), p.y - 432.0);
 			vec4 dye = SAMPLE_PLATE(patches, dye_uv / atlas, dx, dy);

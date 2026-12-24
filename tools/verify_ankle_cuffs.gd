@@ -20,6 +20,8 @@ func _inspect(panel: Portrait, label: String, grade: int) -> void:
 	await RenderingServer.frame_post_draw
 	var frame := root.get_texture().get_image()
 	var pose := root.get_final_transform() * panel.figure.surface.get_global_transform_with_canvas()
+	var margin := frame.get_pixelv(Vector2i(pose * Vector2(48, 2020)))
+	check(margin.r8 < 230 and margin.g8 < 230, "cuff strip leaves the outer margin clear " + label)
 	# Stop above the shoe ribbons, but include the raised edge at both calf motion extrema.
 	for region in [Rect2(460, 1910, 130, 88), Rect2(228, 2010, 122, 90)]:
 		var area := Rect2i(pose * region)
@@ -49,7 +51,48 @@ func _step_on_heels(grade: int) -> void:
 		return
 	check(false, "missing unused heel plate")
 
+func _check_flat_atlases() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(142, 466)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	var panel := Portrait.new()
+	view.add_child(panel)
+	panel.set_process(false)
+	panel.size = view.size
+	panel.position.y = 0
+	for target in ["ankle_cuffs", "equipped_legs", "foot_plate", "rope_legs", "metal_plates", "heel_plates", "toe"]:
+		var body := Portrait.Body.new()
+		match target:
+			"ankle_cuffs": body.equip_binding(&"ankle", Cuffs)
+			"equipped_legs": body.equip_binding(&"below_knee", State.Binding.Kind.BELT)
+			"foot_plate": body.equip_binding(&"ankle", State.Binding.Kind.SHORT_ANKLE_SHACKLES)
+			"rope_legs":
+				body.primary_family = State.Binding.Family.ROPE
+				body.equip_binding(&"mid_calf")
+			"metal_plates": body.equip_binding(&"ankle", State.Binding.Kind.ANKLE_SHACKLES)
+			"heel_plates": body.equip_binding(&"footwear")
+			"toe": body.equip_binding(&"toes", State.Binding.Kind.TOE_CUFFS)
+		panel.show_equipment(body)
+		var slot: String = "foot_plate" if target == "toe" else target
+		var good: Texture2D = panel.leg_material.get_shader_parameter(slot)
+		var flat := Image.create(good.get_width(), good.get_height(), false, Image.FORMAT_RGBA8)
+		flat.fill(Color.WHITE)
+		panel.leg_material.set_shader_parameter(slot, ImageTexture.create_from_image(flat))
+		await RenderingServer.frame_post_draw
+		var frame := view.get_texture().get_image()
+		var white := 0
+		for y in range(250, 466, 4):
+			for x in [12, 130]:
+				var pixel := frame.get_pixel(x, y)
+				if pixel.r8 > 250 and pixel.g8 > 250 and pixel.b8 > 250: white += 1
+		check(white < 3, "opaque replacement leaves leg margins clear " + target)
+		panel.leg_material.set_shader_parameter(slot, good)
+		body.free()
+	view.free()
+
 func run() -> void:
+	if DisplayServer.get_name() != "headless": await _check_flat_atlases()
 	# The original crop started below the triangular tip of the right cuff.
 	var tip := Rect2i(527, 485, 31, 20)
 	check(_count_dye(Portrait.AnkleCuffs.get_image(), tip) > 100, "original red cuff tip")
@@ -79,6 +122,12 @@ func run() -> void:
 					panel.idle_time = phase
 					panel._process(0.0)
 					await _inspect(panel, "cuff_%d_%d_%d" % [int(heels), grade, phase], grade)
+				var atlas = panel.leg_material.get_shader_parameter(&"ankle_cuffs")
+				var missing := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+				missing.fill(Color.WHITE)
+				panel.leg_material.set_shader_parameter(&"ankle_cuffs", ImageTexture.create_from_image(missing))
+				await _inspect(panel, "fallback_%d_%d" % [int(heels), grade], grade)
+				panel.leg_material.set_shader_parameter(&"ankle_cuffs", atlas)
 		# A grade change while the shoe plate is already visible must refresh it too.
 		if grade == 4 and DisplayServer.get_name() != "headless":
 			body.equip_binding(&"ankle", Cuffs, false, true, true)

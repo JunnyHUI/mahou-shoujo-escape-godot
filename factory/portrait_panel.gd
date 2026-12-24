@@ -135,12 +135,12 @@ var direction_active := false
 
 static var leg_motion_fields: ImageTexture
 
-# Pack immutable vertex displacement data once, keeping the leg shader below ten samplers.
+# Pack immutable vertex displacement data once, keeping the leg shader at eight samplers.
 static func _leg_motion_fields() -> ImageTexture:
 	if not leg_motion_fields:
-		var atlas := Image.create(128, 524, false, Image.FORMAT_RGBA8)
+		var atlas := Image.create(248, 1224, false, Image.FORMAT_RGBA8)
 		var y := 0
-		for field in [TurnField, SpreadCalfField, ChestField]:
+		for field in [TurnField, SpreadCalfField, ChestField, GazeField]:
 			var data: Image = field.get_image()
 			data.convert(Image.FORMAT_RGBA8)
 			atlas.blit_rect(data, Rect2i(Vector2i.ZERO, data.get_size()), Vector2i(0, y))
@@ -152,7 +152,6 @@ func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP if framed else Control.MOUSE_FILTER_IGNORE
 	leg_material.shader = StandingLayer.shader_for(preload("res://factory/portrait_legs.gdshader"))
-	leg_material.set_shader_parameter("metal_plates", AnkleShackles)
 	if not StandingLayer.Options.portrait_compat:
 		leg_material.set_shader_parameter("motion_fields", _leg_motion_fields())
 	leg_material.set_shader_parameter("equipped_legs", StandingLayer.Options.fabric("res://factory/art/standing_legs.png"))
@@ -174,8 +173,8 @@ func _ready() -> void:
 	front_materials.append(trimmed_harness)
 	for mat: ShaderMaterial in front_materials:
 		mat.set_shader_parameter(&"pose_field", PoseField)
-		mat.set_shader_parameter(&"gaze_field", GazeField)
 		if mat != leg_material:
+			mat.set_shader_parameter(&"gaze_field", GazeField)
 			mat.set_shader_parameter(&"chest_field", ChestField)
 			mat.set_shader_parameter(&"turn_field", TurnField)
 	figure.surface.material = leg_material
@@ -468,7 +467,10 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	var foot_plate := SpreadFeet if pose == 4 or pose == 5 else RedLegs
 	if toe:
 		foot_plate = ToeCuffs if toe.kind == Body.Binding.Kind.TOE_CUFFS else (NavyLegs if toe.navy else (BlackLegs if toe.advanced else RedLegs))
-	leg_material.set_shader_parameter("foot_plate", foot_plate)
+	# Spread leather cuffs exclude toe gear and metal shackles. Reuse both samplers
+	# for independent cuff sheets if the combined atlas fails to bind.
+	leg_material.set_shader_parameter("metal_plates", AnkleCuffs if pose == 1 else AnkleShackles)
+	leg_material.set_shader_parameter("foot_plate", NavyAnkles if pose == 1 else foot_plate)
 	leg_material.set_shader_parameter("cuff_pose", pose)
 	leg_material.set_shader_parameter("cuff_level", ankle.level if pose and ankle else 0)
 	leg_material.set_shader_parameter("wearing_heels", body.wearing_heels)

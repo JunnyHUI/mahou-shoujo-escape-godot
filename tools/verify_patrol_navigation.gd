@@ -147,8 +147,55 @@ func check_traffic() -> void:
 	for tick in 50: a._physics_process(DT)
 	check(a.mode == Patrol.Mode.PATROL, "resume circuit after recoil")
 	await check_recovery(enc, a, center)
+	await check_shelf(enc,a,center)
 	unload_current_scene()
 	await create_timer(0.4).timeout
+
+func check_shelf(enc, box: Patrol, center: Vector2) -> void:
+	var drone: Patrol = enc._create_unit(Patrol.Kind.DRONE)
+	drone.set_physics_process(false)
+	drone.flight_height = Patrol.Item.Height.MEDIUM
+	var shelf := wall(center,Vector2(30,12))
+	# The 15-unit gap admits the player but neither patrol hull.
+	var ledge := wall(center+Vector2(-10,25),Vector2(50,8))
+	await physics_frame
+	for unit: Patrol in [box,drone]:
+		unit.mode = Patrol.Mode.CHASE
+		unit.global_position = center + Vector2(30,-14)
+		unit.last_seen = center + Vector2(2,13.5)
+		var grid: Paths.Grid = enc.grid_for(unit)
+		grid.door_moved(Rect2(center-Vector2(35,6),Vector2(50,35)),1)
+		check(not grid.can_stand(unit.last_seen),"shelf: target inside hull clearance")
+		var exact := Paths.new()
+		var origin := unit.global_position
+		check(exact.waypoint(origin,unit.last_seen,grid,DT)==origin,"shelf: exact destination cannot be routed")
+		var crossed := false
+		for tick in 140:
+			await physics_frame
+			var before := unit.global_position
+			unit.move_toward_point(unit.last_seen,DT)
+			if before.distance_to(unit.global_position)>unit.speed*DT+.1 or unit.global_position.distance_to(unit.global_position.clamp(center-Vector2(15,6),center+Vector2(15,6)))<unit.hull_radius-.1:
+				crossed = true
+			if unit.global_position.y >= center.y+12 and unit.global_position.distance_to(unit.last_seen)<=unit.attack_radius: break
+		check(not crossed,"shelf: no warp or clipping")
+		check(unit.global_position.y >= center.y+12 and unit.global_position.distance_to(unit.last_seen)<=unit.attack_radius,"shelf: reach open side with obstructed endpoint")
+		# Repeated sideways motion on the open side must still trigger a flank.
+		unit.global_position = center + Vector2(29,16)
+		unit.last_seen = center + Vector2(29,-23)
+		unit._travel_frame = -2
+		var flank := Vector2.INF
+		for tick in 60:
+			unit.global_position.x = center.x + (27 if tick%2 else 40)
+			var next := unit._travel_target(unit.last_seen,DT)
+			if next != unit.last_seen:
+				flank = next
+				break
+		check(flank.is_finite() and flank.distance_to(unit.last_seen)<unit.attack_radius,"shelf: lateral loop picks an attack position")
+		unit.last_seen = center + Vector2(36,12)
+		check(unit._travel_target(unit.last_seen,DT)==unit.last_seen and unit._detour_left==0,"shelf: moving target cancels stale flank")
+		unit.global_position -= Vector2(4000,4000)
+	shelf.free()
+	ledge.free()
 
 func check_recovery(enc, bot: Patrol, center: Vector2) -> void:
 	# The authored return point is temporarily inside a solid obstruction.
