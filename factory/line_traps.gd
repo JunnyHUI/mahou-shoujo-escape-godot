@@ -144,11 +144,13 @@ func _trigger(d: Device, at: Vector2, projection := false) -> void:
 		else:
 			actor._lose_balance()
 			encounter.alert.trip_wire(actor.body,encounter.rng)
+			encounter.report_device_hit(10.0)
 			actor.action_reported.emit("踩中绊线",&"enemy")
 	else:
 		if not bypass: d.cooldown=RESET
 		var level:=tier+1
 		_seal(d,5.0+5.0*level)
+		if not projection: encounter.report_device_hit(10.0)
 		encounter.trigger_alarm(at,4*level,("替身触发了" if projection else "") + d.title,Gate.RESPONSE_RANGE)
 	stage.traps.after_trigger(at,projection)
 

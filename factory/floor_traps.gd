@@ -196,6 +196,7 @@ func _apply_effect(kind: int, center: Vector2, projection: bool) -> void:
 	if kind == Kind.MARK and not actor.pleasure.permanent_mark: detail += " · %d 分钟" % (encounter.alert.trap.mark*(1.0+Terms.factor("mark")) / 60.0)
 	if kind == Kind.VIBRATION: detail += " · %d 秒" % encounter.alert.trap.overdrive
 	actor.report_action("触发了" + detail, &"enemy", preload("res://factory/art/commands/trap_mark.svg"), detail)
+	encounter.report_device_hit(10.0)
 	match kind:
 		Kind.ALARM: encounter.trigger_alarm(center, encounter.alert.trap.alarm)
 		Kind.MARK: actor.pleasure.apply_mark(encounter.alert.trap.mark*(1.0+Terms.factor("mark")))

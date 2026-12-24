@@ -624,6 +624,9 @@ func pause_trial(trial: Control) -> void:
 	_open(trial)
 
 func _open(trial: Control) -> bool:
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.stop_output()
 	prior_focus = get_viewport().gui_get_focus_owner()
 	prior_pause = get_tree().paused
 	paused_trial = trial

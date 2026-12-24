@@ -706,6 +706,7 @@ func _drone_action() -> void:
 	if encounter.support.grace<=0 and actor.stamina < actor.stamina_limit * DRONE_BIND_BELOW:
 		if encounter.alert.add_random(actor.body, encounter.rng, true) != &"":
 			show_contact(true)
+			encounter.report_device_hit(12.0)
 			stock -= 1
 			if stock == 0:
 				reload_left = 30.0
