@@ -474,7 +474,7 @@ func has_line_to(point: Vector2) -> bool:
 func _sees(point: Vector2) -> bool:
 	var offset := point - global_position
 	return (offset.length_squared() <= view_distance * view_distance
-			and absf(angle_difference(global_rotation, offset.angle())) <= deg_to_rad(view_degrees * 0.5)
+			and (offset.is_zero_approx() or absf(angle_difference(global_rotation, offset.angle())) <= deg_to_rad(view_degrees * 0.5))
 			and has_line_to(point))
 
 func remove_cargo_at(index: int) -> void:
@@ -514,6 +514,9 @@ func _target_decoy(value: bool) -> void:
 	pursuing_decoy = value
 	if mode==Mode.CHASE: encounter.support.refresh()
 
+func _prefer_decoy(lure: Node2D, seen: bool, _delta: float) -> bool:
+	return seen or (pursuing_decoy and lure != null and not sees_actor())
+
 func begin_chase(announce := true) -> void:
 	if not pursuing_decoy and actor.invisible_left > 0.0:
 		return
@@ -551,16 +554,23 @@ func _search_last_seen(delta: float) -> void:
 	if memory_left <= 0.00001:
 		disengage()
 		return
+	_approach_sighting(delta)
+
+func _approach_sighting(delta: float) -> void:
 	if encounter.clear_passage(self, last_seen, delta):
 		_look_time = 0.0
 		return
 	var offset := last_seen - global_position
+	var heading := rotation
 	if offset.length() > INVESTIGATION_DISTANCE or not has_line_to(last_seen):
 		var start := global_position
 		move_toward_point(encounter.door_waypoint(self, last_seen), delta)
 		if start.distance_squared_to(global_position) > 0.0001:
 			_look_time = 0.0
 			return
+	_scan_sighting(offset,heading,delta)
+
+func _scan_sighting(offset: Vector2, _heading: float, delta: float) -> void:
 	# Sweep the cone at the search point, or from behind a blocked approach.
 	var sweep := deg_to_rad(48.0)
 	var facing := offset.angle() if not offset.is_zero_approx() else rotation - sin(_look_time * PI) * sweep
@@ -573,8 +583,9 @@ func _update_behavior(delta: float) -> void:
 		return
 	var lure: Node2D = encounter.decoy if encounter and not provoked_chase else null
 	var lure_seen := lure != null and _sees(lure.global_position)
-	_target_decoy(lure_seen or (pursuing_decoy and lure != null and not sees_actor()))
-	var target: Vector2 = lure.global_position if pursuing_decoy else actor.global_position
+	_target_decoy(_prefer_decoy(lure,lure_seen,delta))
+	var target: Vector2 = actor.global_position
+	if pursuing_decoy: target = lure.global_position if lure_seen else last_seen
 	var offset := target - global_position
 	var available: bool = encounter != null and encounter.can_engage()
 	var seen := available and (lure_seen if pursuing_decoy else sees_actor())
@@ -620,6 +631,9 @@ func _update_behavior(delta: float) -> void:
 			disengage()
 		else:
 			attack_wait = maxf(0.0, attack_wait - delta)
+			if iron and not seen:
+				_approach_sighting(delta)
+				return
 			var destination: Vector2 = encounter.door_waypoint(self, last_seen)
 			if destination == Vector2.INF or encounter.clear_passage(self, last_seen, delta):
 				return

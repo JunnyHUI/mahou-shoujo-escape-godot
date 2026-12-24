@@ -3,7 +3,7 @@ extends "res://factory/patrol.gd"
 enum Act { FREE, CLAW, SWEEP, PULSE, WINDUP, CHARGE, HOLD, BREACH, JAB, LEAD, HAMMER, ANCHOR }
 const Openable := preload("res://factory/openable.gd")
 const Lanes := preload("res://factory/iron_lanes.gd")
-const MAX_HP := 330
+const MAX_HP := 360
 const HAMMER_RADIUS := 60.0
 const CORE_RADIUS := 25.0
 const SWEEP_HALF := PI * 105 / 180
@@ -15,6 +15,8 @@ const MOVES := {
 	Act.PULSE: Vector3(.72,12,25), Act.ANCHOR: Vector3(.8,16,15)
 }
 const PEEK_LIMIT := 3
+const DECOY_GRACE := .25
+const GRABS := [Act.CLAW,Act.JAB,Act.LEAD]
 const Tactics := preload("res://factory/iron_tactics.gd")
 const PEEK_WINDOW := Tactics.MEMORY
 var tactics := Tactics.new()
@@ -45,6 +47,10 @@ var watch_point := Vector2.ZERO
 var lane_wait := 0.0
 var withdraw := 0.0
 var lure_time := 0.0
+var decoy_lost := 0.0
+var recognized_decoy := false
+var last_move := Act.FREE
+var prior_move := Act.FREE
 var fooled := 0
 var peace := 0.0
 var cooldowns := {}
@@ -55,7 +61,7 @@ var _last_point := Vector2.INF
 const IronArt := preload("res://factory/iron_art.gd")
 const GraspUI := preload("res://factory/capture_arm_controls.gd")
 const REQUIRED_FIELDS := ["act","left","aim","cycle","upgrade","capture","hp","turn","fault","introduced","distant"]
-const FIELDS := REQUIRED_FIELDS + TIMERS + ["tactical_state","shield_source","shield_road","peek_road","peek_out","peek_count","watch_point","recovery","phase","heat","cooldowns","misses","follow","fooled"]
+const FIELDS := REQUIRED_FIELDS + TIMERS + ["tactical_state","shield_source","shield_road","peek_road","peek_out","peek_count","watch_point","recovery","phase","heat","cooldowns","misses","follow","fooled","last_move","prior_move","decoy_lost","recognized_decoy"]
 const CHARGE_SPEED := 210.0
 const WINDUP_TIME := .9
 const STRIKE_TIME := .72
@@ -94,6 +100,12 @@ static func valid_state(state: Variant, door_count: int) -> bool:
 	if not state.get("peek_count",0) is int or state.get("peek_count",0) not in [0,1,2,PEEK_LIMIT]: return false
 	if not state.get("peek_out",false) is bool or state.get("peek_left",0.0)>PEEK_WINDOW: return false
 	if state.has("tactical_state") and not Tactics.valid(state.tactical_state,door_count): return false
+	for key in ["last_move","prior_move"]:
+		var previous = state.get(key,Act.FREE)
+		if not previous is int or (previous!=Act.FREE and not MOVES.has(previous)): return false
+	if not state.get("recognized_decoy",false) is bool: return false
+	var lost = state.get("decoy_lost",0.0)
+	if not lost is float or not (lost>=0 and lost<=DECOY_GRACE): return false
 	for key in ["shield_source","shield_road","peek_road","watch_point"]:
 		if state.has(key) and (not state[key] is Vector2 or not state[key].is_finite()): return false
 	if state.get("peek_count",0)>0 or state.get("peek_out",false):
@@ -130,6 +142,7 @@ func _ready() -> void:
 	lanes.bind(world)
 	tree_exiting.connect(lanes.barrier.queue_free)
 	super()
+	actor.decoy_cast.connect(_new_projection)
 	if world.capture_arms.size():
 		controls = world.capture_arms[0].controls
 	else:
@@ -204,8 +217,11 @@ func grip_damage(amount: float) -> void:
 	hp = maxf(0,hp-ceili(amount))
 	if hp <= 0: break_free()
 
+func _can_grab() -> bool:
+	return not actor.capture_arm and not actor.being_escorted and actor.invisible_left<=0 and not actor.body.miracle_rank
+
 func grab() -> void:
-	if actor.capture_arm or actor.being_escorted or actor.invisible_left > 0 or actor.body.miracle_rank: return
+	if not _can_grab(): return
 	act = Act.HOLD
 	hp = HP[tier]
 	capture = 30+upgrade*5
@@ -253,6 +269,35 @@ func breach(door) -> void:
 	rotation = global_position.angle_to_point(door.global_position)
 	left = 4.0
 
+func _clear_prediction() -> void:
+	_last_point = Vector2.INF
+	_track = Vector2.ZERO
+	distant = 0
+	follow = false
+
+func age_sighting(delta: float) -> bool:
+	memory_left = maxf(0,memory_left-delta)
+	return memory_left<=.00001
+
+func _end_pursuit() -> void:
+	_clear_prediction()
+	tactics.end_pursuit()
+	lane_wait = 0
+	lure_time = 0
+	decoy_lost = 0
+
+func lose_actor() -> void:
+	if pursuing_decoy: return
+	# A launched charge keeps its trajectory. Only uncommitted strikes lose aim.
+	if MOVES.has(act): _finish(false)
+	if mode==Mode.CHASE: _end_pursuit()
+	super()
+
+func disengage() -> void:
+	if act!=Act.FREE: release()
+	_end_pursuit()
+	super()
+
 func _physics_process(delta: float) -> void:
 	_art.advance(delta)
 	if shield_left>0:
@@ -275,15 +320,23 @@ func _physics_process(delta: float) -> void:
 		_forget_peeks()
 	for move in cooldowns:
 		cooldowns[move] = maxf(0,cooldowns[move]-delta)
-	if mode == Mode.CHASE and not pursuing_decoy and sees_actor():
+	var tracking := mode==Mode.CHASE and not pursuing_decoy
+	var attacking := MOVES.has(act) or special.phase!=special.Phase.IDLE
+	if tracking and sees_actor():
 		var point := actor.global_position
-		if health>0 and encounter.can_engage(): _observe_peek(point)
+		_look_time = 0.0
+		if health>0 and encounter.can_engage():
+			_observe_peek(point)
+			# The final charge windup uses the locked sighting for its travel distance.
+			if attacking:
+				if act!=Act.WINDUP: last_seen = point
+				memory_left = tracking_seconds()
 		if _last_point.is_finite():
 			_track = _track.lerp(((point-_last_point)/delta).limit_length(70),1-exp(-delta*4))
 		_last_point = point
 	else:
-		_last_point = Vector2.INF
-		_track = Vector2.ZERO
+		_clear_prediction()
+		if tracking and attacking: age_sighting(delta)
 	if act == Act.FREE and special.phase == special.Phase.IDLE:
 		idle_heat += delta
 		if idle_heat > 3 and heat < 100: heat = maxf(0,heat-delta*(2.5 if phase==3 else 5.0))
@@ -381,7 +434,6 @@ func _observe_peek(point: Vector2) -> void:
 func _back_off() -> void:
 	disengage()
 	withdraw = 5
-	lane_wait = 0
 	if peek_count == PEEK_LIMIT:
 		# Reuse the same lookout on a quick return so bait cannot push us farther away.
 		if watch_point == Vector2.ZERO: watch_point = lanes.watch_position(self,peek_road)
@@ -402,6 +454,7 @@ func begin_chase(announce := true) -> void:
 		if peek_count==PEEK_LIMIT:
 			peek_out = true
 			peek_left = PEEK_WINDOW
+	if mode!=Mode.CHASE: misses = 0
 	super(announce)
 
 func investigate(origin: Vector2, epoch := -1) -> void:
@@ -428,16 +481,25 @@ func _guard_lane(delta: float) -> bool:
 		move_toward_point(encounter.door_waypoint(self,home),delta)
 		return true
 	if mode not in [Mode.CHASE,Mode.SEARCH,Mode.INVESTIGATE]: return false
+	var seen := not pursuing_decoy and sees_actor()
+	# Let the usual spotting delay run when a live sighting supersedes a search.
+	if mode!=Mode.CHASE and (seen or spotted_for>0):
+		lane_wait = 0
+		return false
 	var target := sound_origin if mode==Mode.INVESTIGATE else last_seen
-	if mode==Mode.CHASE and not pursuing_decoy and sees_actor(): target = actor.global_position
+	if seen: target = actor.global_position
 	var road := lanes.mouth(target)
 	if not road.is_finite() or road.distance_to(global_position)>65:
 		lane_wait = maxf(0,lane_wait-delta*.5)
 		return false
+	if not seen and mode!=Mode.INVESTIGATE and age_sighting(delta):
+		disengage()
+		return true
 	lane_wait += delta
 	if lane_wait >= 1.6:
 		_back_off()
-	elif mode==Mode.CHASE and not pursuing_decoy and sees_actor():
+	elif seen:
+		memory_left = tracking_seconds()
 		attack_wait = maxf(0,attack_wait-delta)
 		rotation = global_position.angle_to_point(target)
 		last_seen = target
@@ -446,18 +508,51 @@ func _guard_lane(delta: float) -> bool:
 		rotation = global_position.angle_to_point(target)+sin(lane_wait*4)*.5
 	return true
 
+func _target_decoy(value: bool) -> void:
+	# Partial sightings and missed attacks belong to one target only.
+	if pursuing_decoy!=value:
+		misses = 0
+		if mode!=Mode.CHASE: spotted_for = 0
+	super(value)
+
+func _new_projection(_at: Vector2) -> void:
+	# Casting again reuses the projection node, even at the same position.
+	recognized_decoy = false
+	if pursuing_decoy and mode!=Mode.CHASE: spotted_for = 0
+	lure_time = 0
+	decoy_lost = 0
+
+func _prefer_decoy(lure: Node2D, seen: bool, delta: float) -> bool:
+	if recognized_decoy: return false
+	# A brief occlusion keeps the last sighting, never the hidden position.
+	decoy_lost = minf(DECOY_GRACE,decoy_lost+delta) if pursuing_decoy and lure and not seen else 0.0
+	if pursuing_decoy and seen and global_position.distance_to(lure.global_position)<=attack_radius:
+		lure_time += delta
+		if lure_time >= [1.2,.6,.3][fooled]:
+			fooled = mini(2,fooled+1)
+			recognized_decoy = true
+			lure_time = 0
+			memory_left = minf(memory_left,2)
+			return false
+	elif pursuing_decoy and lure and not seen and decoy_lost<DECOY_GRACE:
+		return true
+	else:
+		lure_time = 0
+	return super(lure,seen,delta)
+
+func _scan_sighting(_offset: Vector2, heading: float, delta: float) -> void:
+	if act!=Act.FREE: return
+	# A blocked step may turn towards the wall. Sweep from the previous heading.
+	var span := deg_to_rad(180.0-view_degrees*.5+15.0)
+	var phase_step := PI*.5/LOOK_SECONDS
+	var previous := sin(_look_time*phase_step)
+	_look_time += delta
+	rotation = heading+span*(sin(_look_time*phase_step)-previous)
+	_animate_travel(delta,0.0)
+
 func _update_behavior(delta: float) -> void:
 	if act == Act.FREE:
 		if rest > 0 or _guard_lane(delta) or tactics.steer(self,delta): return
-		if pursuing_decoy and encounter.decoy and global_position.distance_to(encounter.decoy.global_position)<=attack_radius:
-			lure_time += delta
-			if lure_time >= [1.2,.6,.3][fooled]:
-				fooled = mini(2,fooled+1)
-				provoked_chase = true
-				_target_decoy(false)
-				lure_time = 0
-				memory_left = minf(memory_left,2)
-		else: lure_time = 0
 		super(delta)
 		return
 	if not encounter.can_engage() or actor.being_escorted:
@@ -490,10 +585,14 @@ func _update_behavior(delta: float) -> void:
 	if act == Act.CHARGE:
 		_advance_charge(active_delta)
 		return
-	if actor.invisible_left>0 or not has_line_to(actor.global_position):
+	if actor.invisible_left>0:
 		_finish(false)
 		return
-	if act == Act.WINDUP and left>.3:
+	# Keep the telegraph through a door flicker. Never track or hit through cover.
+	if not has_line_to(actor.global_position):
+		if left<=0: _finish(false)
+		return
+	if act == Act.WINDUP and left>.3 and sees_actor():
 		aim = aim.rotated(clampf(aim.angle_to(offset),-delta*1.8,delta*1.8))
 		rotation = aim.angle()
 		last_seen = actor.global_position
@@ -641,11 +740,29 @@ func charge_duration() -> float:
 func _offer(pool: Dictionary, move: Act, weight: float) -> void:
 	if cooldowns.get(move,0.0)<=0: pool[move] = weight
 
+func _pick_attack(pool: Dictionary) -> Act:
+	if follow and pool.has(Act.CLAW): return Act.CLAW
+	# Prefer a different family. With only grabs in range, vary the grab itself.
+	if last_move in GRABS and pool.size()>1:
+		var other := false
+		for move in pool:
+			if move not in GRABS:
+				other = true
+				break
+		if other:
+			for move in GRABS: pool.erase(move)
+	# Break two-move loops only while a legal alternative remains.
+	for recent in [last_move,prior_move]:
+		if pool.size()==1: break
+		if recent!=Act.PULSE or not actor.casting: pool.erase(recent)
+	return pool.keys()[encounter.rng.rand_weighted(PackedFloat32Array(pool.values()))]
+
 func plan_attack(offset: Vector2, delta: float) -> bool:
 	if act != Act.FREE or special.phase != special.Phase.IDLE or rest>0: return true
 	var d := offset.length()
 	distant = distant+delta if d>attack_radius else 0.0
-	if attack_wait>0 or d<.001: return false
+	if attack_wait>0: return false
+	if d<.001: offset = Vector2.from_angle(rotation)
 	var pool := {}
 	var branch := lanes.mouth(actor.global_position).is_finite()
 	var weak := actor.posture==Actor.Posture.SUPINE or actor.stamina<35
@@ -655,18 +772,19 @@ func plan_attack(offset: Vector2, delta: float) -> bool:
 	if phase>=2 and d>44 and d<=special.IRON_RANGE and special.cooldown<=0 and not is_instance_valid(actor.tow_source):
 		_offer(pool,Act.ANCHOR,6 if d>attack_radius or branch else 2)
 	if not branch:
-		if d<=attack_radius:
+		if d<=attack_radius and _can_grab():
 			_offer(pool,Act.CLAW,8 if weak else 3)
 			_offer(pool,Act.JAB,2 if d<40 else 1)
 			if phase>=2 and _track.length()>8: _offer(pool,Act.LEAD,7)
 		if d<=SWEEP_RADIUS: _offer(pool,Act.SWEEP,15 if area else 5)
 		if d<=HAMMER_RADIUS and phase>=2: _offer(pool,Act.HAMMER,14 if area else 4)
-		if distant>=.8 and d<175 and cooldowns.get(Act.WINDUP,0.0)<=0:
+		# After two missed grabs, close a mid-range gap with the existing charge.
+		var close_gap := area and last_move in GRABS and prior_move in GRABS and d>SWEEP_RADIUS and d<=attack_radius
+		if (distant>=.8 or close_gap) and d<175 and cooldowns.get(Act.WINDUP,0.0)<=0:
 			var obstacle := move_and_collide(offset,true)
 			if not obstacle or obstacle.get_collider()==actor: _offer(pool,Act.WINDUP,6)
 	if pool.is_empty(): return false
-	var pick: Act = Act.CLAW if follow and pool.has(Act.CLAW) else pool.keys()[encounter.rng.rand_weighted(PackedFloat32Array(pool.values()))]
-	return _start_attack(pick,offset)
+	return _start_attack(_pick_attack(pool),offset)
 
 func _start_attack(move: Act, offset: Vector2) -> bool:
 	if move==Act.ANCHOR:
@@ -677,8 +795,10 @@ func _start_attack(move: Act, offset: Vector2) -> bool:
 		var target := offset + _track*.5 if move==Act.LEAD else offset
 		rotation = target.angle()
 		aim = Vector2.RIGHT.rotated(rotation)
-		if act in [Act.CLAW,Act.LEAD,Act.JAB]: aim *= minf(98,target.length()+10)
+		if act in GRABS: aim *= minf(98,target.length()+10)
 		left = windup_time()
+	prior_move = last_move
+	last_move = move
 	heat = minf(100,heat+MOVES[move].z)
 	idle_heat = 0
 	distant = 0

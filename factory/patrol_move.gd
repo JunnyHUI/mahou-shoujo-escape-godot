@@ -139,7 +139,8 @@ func advance(unit, delta: float) -> void:
 		if phase == Phase.AIM: cooldown = 0.0
 		cancel(unit)
 		return
-	unit.memory_left = unit.tracking_seconds()
+	# Iron tracks actual sightings throughout its attacks, including the anchor.
+	if not unit.iron: unit.memory_left = unit.tracking_seconds()
 	match phase:
 		Phase.AIM:
 			left = maxf(0.0,left-delta)

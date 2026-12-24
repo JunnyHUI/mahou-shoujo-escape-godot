@@ -112,9 +112,14 @@ func delayed_backup(e) -> void:
 	await reload_run(snap)
 	e = current_scene.get_node("PatrolEncounter")
 	e.set_physics_process(false)
+	# A random map can put every ordinary box outside the report zone.
+	# Bring one online at the report after the player has moved away.
+	var local_box = e.units.filter(func(u): return u.kind==u.Kind.BOX).front()
+	local_box.global_position = report
 	for unit in e.units: unit.down_left = 0.
 	e._advance_dispatch(5.)
 	var backup = e._dispatch
+	check(backup==local_box,"delayed backup selects the box in the report zone")
 	e._advance_dispatch(.01)
 	check(backup and not e._dispatch and backup.mode==backup.Mode.INVESTIGATE and backup.sound_origin==report,"delayed backup checks saved location, never follows a mobile target")
 
