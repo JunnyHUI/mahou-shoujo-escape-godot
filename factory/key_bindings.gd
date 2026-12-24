@@ -26,11 +26,11 @@ const Groups := {
 		&"spell_9":"法术栏 9", &"spell_10":"法术栏 10", &"spell_11":"法术栏 11",
 	},
 	"小游戏": {
-		&"trial_pause":"暂停小游戏", &"pick_hit":"撬锁确认", &"retry":"重试挣扎", &"reveal":"显示挂钩",
+		&"trial_pause":"暂停小游戏", &"pick_hit":"撬锁确认", &"arm_struggle":"机械臂挣扎", &"retry":"重试挣扎", &"reveal":"显示挂钩",
 	},
 }
 const SpellKeys := [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9,KEY_0,KEY_MINUS]
-const Extra := {&"interrupt":KEY_X, &"map":KEY_M, &"history":KEY_H, &"restart":KEY_R, &"trial_pause":KEY_P, &"pick_hit":KEY_SPACE, &"retry":KEY_R, &"reveal":KEY_V}
+const Extra := {&"interrupt":KEY_X, &"map":KEY_M, &"history":KEY_H, &"restart":KEY_R, &"trial_pause":KEY_P, &"pick_hit":KEY_SPACE, &"arm_struggle":KEY_SPACE, &"retry":KEY_R, &"reveal":KEY_V}
 const Movement := [&"move_west",&"move_east",&"move_north",&"move_south"]
 # Shared with the expanded map. These shortcuts only compete with its toggle.
 const MapCommands := {
@@ -87,11 +87,12 @@ func reload_keys() -> void:
 			if conflict(layout, &"map", candidate) == &"":
 				layout[&"map"] = candidate
 				break
-	# Older layouts may already use X for another field action.
-	if not saved is Dictionary or not saved.has("interrupt"):
-		for code in [KEY_X] + range(KEY_A, KEY_Z + 1) + range(KEY_F1, KEY_F12 + 1):
-			if conflict(layout, &"interrupt", code) == &"":
-				layout[&"interrupt"] = code
+	# New field shortcuts must not displace existing custom bindings.
+	for action in [&"interrupt", &"arm_struggle"]:
+		if saved is Dictionary and saved.has(String(action)): continue
+		for code in [Extra[action]] + range(KEY_A, KEY_Z + 1) + range(KEY_F1, KEY_F12 + 1):
+			if conflict(layout, action, code) == &"":
+				layout[action] = code
 				break
 	_apply(layout if valid(layout) else defaults)
 

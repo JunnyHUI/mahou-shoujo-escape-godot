@@ -36,8 +36,10 @@ var _travel_until_slip := INF
 var _start_holder_pos := Vector2.ZERO
 var pick_bounds := Rect2()
 var passcode := ""
+var is_mechanical_safe: bool:
+	get: return String(lock_kind).begins_with("safe_")
 var allows_magic: bool:
-	get: return passcode.is_empty() and not String(lock_kind).begins_with("safe_")
+	get: return passcode.is_empty() and not is_mechanical_safe
 var pick_difficulty := 1
 var pick_label := "门锁"
 

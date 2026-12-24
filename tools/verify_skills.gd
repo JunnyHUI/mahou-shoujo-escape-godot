@@ -267,6 +267,15 @@ func skill_page() -> void:
 	menu.free()
 
 func packed_page() -> void:
+	for count in [2,5]:
+		var preview := Menu.new()
+		preview.build.progress.tapes[&"miracle"] = count
+		root.add_child(preview)
+		preview._open_skills()
+		var panel = preview.skill_panel
+		panel._jump(panel.ids.find(&"miracle"))
+		check(panel.progress.text==("击败铁男　1 / 2" if count==2 else "击败铁男　2 / 3"),"transformation progress within rank "+str(count))
+		preview.free()
 	var menu := Menu.new()
 	var build := menu.build
 	build.progress.credit = Progress.LIMIT
@@ -307,9 +316,15 @@ func packed_page() -> void:
 		check(page.title.text == Skills.NAMES[id] and page.rows[i].has_focus(), "review skill " + str(id))
 		if id == &"miracle":
 			check(build.skill(id)==3 and not build.skills.has(id) and not page.detail_action.visible and page.switches[i].disabled and page.status.text.contains("自带"),"innate transformation at full capacity")
-		if id == &"plumber":
-			check(page.rows[i].get_rect().end.y < 740 and page.switches[i].get_rect().end.y < 740, "plumber row clears loadout")
-			check(page.icons[i].region.end.x <= page.icons[i].atlas.get_width(), "plumber icon inside atlas")
+		if id == &"stride":
+			check(page.summary.text.contains("50%") and page.summary.text.contains("摔倒"), "stride: rank three shows both savings and fall prevention")
+		if id == &"bolt_mastery":
+			check(id in Skills.COMMON and Skills.COST[id] == 1, "bolt mastery is common and costs one slot")
+			var tape := Loot.recording(id,1)
+			check(tape.inspect_model != null and tape.rarity == Loot.Item.Rarity.COMMON, "bolt mastery inspection model and tape rarity")
+		if id in [&"plumber",&"bolt_mastery"]:
+			check(page.rows[i].get_rect().end.y < 740 and page.switches[i].get_rect().end.y < 740, str(id) + " row clears loadout")
+			check(page.icons[i].region.end.x <= page.icons[i].atlas.get_width(), str(id) + " icon inside atlas")
 		if id == &"projection":
 			check(page.inherited_effects.visible and page.inherited_effects.text == Skills.rank_effect(id,1) + "\n" + Skills.rank_effect(id,2), "projection retains duration and placement at rank three")
 		if page.inherited_effects.visible:
@@ -452,13 +467,15 @@ func menu_flow() -> void:
 	check(copy.skills=={&"home":3,&"eye":3},"reload selection")
 	menu.free()
 	var build := Build.new()
-	check(build.adjust_slots(9),"capacity")
+	var extra := -Skills.BASE_SLOTS
+	for id in Skills.COMMON: extra += Skills.COST[id]
+	check(build.adjust_slots(extra),"capacity")
 	for id in Skills.COMMON:
 		if not build.skill(id): check(build.set_skill(id,true),"equip "+str(id))
 	build.points=Vector3i(1,1,2)
 	build.equip(Build.BLADE,true)
-	build.adjust_sensitivity(&"sole",6)
-	check(build.remaining()==Progress.MAXIMUM-13 and build.save(),"save full loadout")
+	build.adjust_sensitivity(&"sole",build.sensitivity_remaining())
+	check(build.remaining()==Progress.MAXIMUM-extra-4 and build.save(),"save full loadout")
 
 func run() -> void:
 	var prefix := "user://skill_test_%d_" % OS.get_process_id()
@@ -588,7 +605,7 @@ func run() -> void:
 	await physics_frame
 	stage=current_scene
 	actor=stage.player
-	check(actor.build.skills.size()==Skills.COMMON.size() and actor.build.skill(&"plumber")==3 and actor.home_rank==3 and actor.magic_knife.remaining_uses==3,"restore skills and uses")
+	check(actor.build.skills.size()==Skills.COMMON.size() and actor.build.skill(&"plumber")==3 and actor.build.skill(&"bolt_mastery")==3 and actor.home_rank==3 and actor.magic_knife.remaining_uses==3,"restore skills and uses")
 	check(stage.perception.directions.targets.has(2),"restore direction")
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed

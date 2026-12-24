@@ -12,8 +12,10 @@ const Status := preload("res://player/status_effect.gd")
 const Strip := preload("res://factory/status_strip.gd")
 const Face := preload("res://factory/command_face.gd")
 const Help := preload("res://factory/guide_help.gd")
-enum Page { BINDINGS, ITEMS, SPELLS, EFFECTS, TRAITS, HELP }
-const PAGES := ["拘束具", "物品", "法术", "状态", "特质", "帮助"]
+const Skills := Build.Skills
+const SecurityGuide := preload("res://factory/guide_security.gd")
+enum Page { BINDINGS, ITEMS, SPELLS, EFFECTS, TRAITS, SKILLS, ENEMIES, TRAPS, HELP }
+const PAGES := ["拘束具", "物品", "法术", "状态", "特质", "技能", "敌人", "陷阱", "帮助"]
 
 # Entries are read-only snapshots. No player, random loot roll or saved build is needed.
 static func entries(page: Page, touch := OS.has_feature("mobile")) -> Array:
@@ -21,6 +23,9 @@ static func entries(page: Page, touch := OS.has_feature("mobile")) -> Array:
 		Page.BINDINGS: return _bindings()
 		Page.ITEMS: return _items()
 		Page.SPELLS: return _spells(touch)
+		Page.SKILLS: return _skills()
+		Page.ENEMIES: return SecurityGuide.enemies()
+		Page.TRAPS: return SecurityGuide.traps()
 		Page.HELP: return Help.topics(touch)
 		Page.TRAITS:
 			var traits := []
@@ -58,8 +63,8 @@ const BINDINGS := {
 	Kind.ROPE:["手臂、手腕、大腿、小腿、脚踝", "绑住手臂会限制手部动作，绑住腿或脚踝会拖慢移动。", ROPE_NOTE],
 	Kind.FINE_ROPE:["手掌、手指、脚掌、脚趾", "手掌或手指被绑住时，无法用手施法。脚掌或脚趾被绑住时，走路更容易失去平衡。", ROPE_NOTE],
 	Kind.UPPER_ROPE:["双肩、大臂、小臂、手腕", "正背两种绑法配成一套，每处耐久独立。\n箱式肩绳固定大臂上侧，日式前缚还固定手肘上方。日式后缚的肩绳固定小臂中间和手腕。三种背缚都可另加掌绳、指绳或胶带。\n站、坐、躺时，日式后缚的手能碰到大臂或小臂中部能碰到的地方。后手观音缚的手与双肩范围相同。这两种绑法下，手都够不到脚。", "两侧肩绳都在时，受固定的部位不能滑脱。只剩一侧时，滑脱伤害减半。" + ROPE_NOTE],
-	Kind.TAPE_SEPARATE:["手掌、手指", "双手同时缠上胶带，各自挣脱。每只手的手掌和手指共用一条耐久。", "双手共用一个道具栏，两侧都挣脱后恢复两个。"],
-	Kind.TAPE_TOGETHER:["手掌、手指", "双手缠在一起，共用一条耐久。双手无法持物。", "可缠在其他手部拘束具外，位于单手套内。先挣脱这层胶带，才能处理里面的装备。"],
+	Kind.TAPE_SEPARATE:["手掌、手指", "左右手的胶带各有一条耐久，可分别挣脱或割断。", "双手共用一个道具栏，两侧胶带都脱落后恢复两个。"],
+	Kind.TAPE_TOGETHER:["手掌、手指", "双手缠在一起，共用一条耐久。双手无法持物。", "可缠在其他手部拘束具外，位于单手套内。先挣脱或割断这层胶带，才能处理里面的装备。"],
 	Kind.BELL_COLLAR:["颈部", Status.IMPACT[Id.NECK_PRESSURE] + "。行动会响铃，4 级铃声提高一档。", "中警戒起可能出现。双臂自由时可用空手按住铃铛。与铃铛乳环同戴时取较响的一件。无锁可徒手取下，也可切断。"],
 	Kind.COLLAR:["颈部", Status.IMPACT[Id.NECK_PRESSURE] + "。可与呼吸不畅同时生效。", "项圈不能挣扎或滑脱。无锁时可以徒手解开，也可以用切割降低耐久上限。"],
 	Kind.BLINDFOLD:["眼部", "视野受限，无法使用魔力控物。马具口球还会固定眼罩。", "眼罩不能靠挣扎取下。戴着马具口球时，主动滑脱眼罩的效果减半。"],
@@ -80,7 +85,7 @@ const BINDINGS := {
 	Kind.ANKLE_SHACKLES:["脚踝", "基础力量 −1。获得「脚踝紧并」。脚掌和脚趾都自由时，可以在跳跃和行走之间切换。", SHACKLE_NOTE],
 	Kind.TOE_CUFFS:["脚趾", "脚趾并紧，足部动作受限。穿上高跟鞋时会移除趾铐。", "戴上即锁，开锁后直接脱落。不能靠挣扎或切割取下，可以润滑后滑脱。"],
 	Kind.LEATHER_ANKLE_CUFFS:["脚踝", "戴上后自动上锁，腿部束缚升至 2 级。挣扎耐久超过初始值时，双脚会被绑在一起。", "耐久降回 100% 后，双脚可以分开。踝铐仍在，无法滑脱。"],
-	Kind.LATEX_SUIT:["全身", "束住双臂、双手和双腿。脚踝紧并，脚掌和脚趾仍可活动。脱下后才能操作内层装备。", "前后颈的拉链可分别上锁。任选未上锁的一侧朝向挂钩，蹲下勾中位或坐下勾低位，再起身拉开。"],
+	Kind.LATEX_SUIT:["全身", "束住双臂、双手和双腿。脚踝紧并，脚掌和脚趾仍可活动。脱下后才能操作内层装备。", "前后颈的拉链可分别上锁。任选未上锁的一侧朝向挂钩，蹲下勾中位或坐下勾低位，再起身拉开。力量达到 10 时，也能站着勾高位，持续移动扯开。"],
 	Kind.LATEX_SUIT_II:["全身", "从口部包到脚趾，自带高跟鞋效果，体力恢复速度降低 40%。脚趾拘束具可穿在衣内。", "用锐利的针或拘束盒掉落的锋利铁片刺破手腕、手掌或手指处。漏气后变为贴身，可挣扎或切割手部，无法滑脱。"],
 	Kind.HIGH_HEELS:["足部 · 鞋履", "无法用脚拿道具。跳跃距离减半，换姿势的时间和每跳积累的摔倒值翻倍。", "无锁时可滑脱或解开。锁住后仍可切断。穿鞋时会取下脚掌和脚趾上的拘束具，鞋外仍能绑脚掌带。"],
 	Kind.CHASTITY_BELT:["小穴外、后庭外", "戴上即锁。小穴和后庭不能加装装备，内部装备无法取出。外置震动棒的快感减半。", "先开锁，再用手解开。行动不便降至低或双臂自由时可操作。"],
@@ -88,7 +93,7 @@ const BINDINGS := {
 	Kind.CROTCH_BELT:["小穴外、后庭", "取出内部装备前需先解开。消耗体力会触发刺激，强度受敏感度和皮带紧度影响。", "双臂自由时可从任一部位徒手解开。有锁先开锁。手掌和手指都能活动时可挣扎。可切断，不能滑脱。"],
 	Kind.JACKET:["双肩至手指", "手腕皮带和加固皮带各有耐久。两条都在时，挣扎伤害减半。解开手腕皮带后，双手共用一格。", "面向挂钩，用胸下皮带借力。挣脱或切断两条皮带后脱下。"],
 	Kind.JACKET_BAND:["大臂上侧、双肩", "手腕皮带还在时，挣扎伤害减半。", "面向挂钩，用双肩或胸侧的皮带借力。可挣扎或切割。"],
-	Kind.ARMBINDER:["大臂上侧至手指、双肩", "双臂完全受限。单手套里的拘束具仍然生效，遮住的部位无法使用道具或借力。", "单手套达到滑脱门槛后，先卸肩带。肩带或单手套即将失效时可直接滑脱。"],
+	Kind.ARMBINDER:["大臂上侧至手指、双肩", "双臂完全受限。单手套里的拘束具仍然生效，遮住的部位无法使用道具或借力。", "背对挂钩可拉开未上锁的拉链。也可以先卸肩带再滑脱。肩带或单手套即将失效时可直接滑脱。"],
 	Kind.PRAYER_BAG:["大臂至手指、双肩", "绳缚局限定。袋内保留后手观音缚和手部拘束。", "袋身没有拉链。卸下大臂加固带后，背对挂钩勾住袋身即可脱下。袋身上锁时需先开锁。"],
 	Kind.PRAYER_ARMBINDER:["大臂至手指、双肩", "皮革局限定。肩带属于内层单手套，可提前解开。", "外袋没有拉链。卸下大臂加固带，袋身有锁时先开锁。背对挂钩勾住袋身，脱袋后再解普通单手套。"],
 	Kind.REINFORCED_ARMBINDER:["大臂上侧至手指、双肩", "大臂和手腕各有一条加固带。这两处的挣扎伤害减半，单手套本身不受影响。", "先松挣扎耐久剩余比例较高的加固带，它决定滑脱耐久下限。拉链拉开后，还需解除大臂加固带才能脱下。"],
@@ -107,8 +112,9 @@ static func _bindings() -> Array:
 			for size_level in Binding.BEAD_SIZES: options.append(Binding.new(kind,size_level))
 		elif kind == Kind.WAND:
 			options.append(Binding.new(kind,4))
-		elif kind == Kind.UPPER_ROPE:
-			options.append_array([Binding.new(kind, 3), Binding.new(kind, 4)])
+		elif kind in Binding.SLEEVES or kind in [Kind.REINFORCEMENT_BELT, Kind.SHOULDER_STRAP,
+				Kind.UPPER_ROPE, Kind.VIBRATION_RING, Kind.VIBRATION_EGG, Kind.BLINDFOLD, Kind.HIGH_HEELS]:
+			options = [Binding.new(kind, 2), Binding.new(kind, 3), Binding.new(kind, 4)]
 		elif Binding.supports_advanced_belt(kind):
 			var blue := Binding.new(kind)
 			blue.navy = true
@@ -150,13 +156,15 @@ static func _binding_entry(options: Array) -> Dictionary:
 static func binding_facts(binding: Binding) -> Dictionary:
 	var methods := PackedStringArray()
 	if binding.allows(Method.STRUGGLE): methods.append("挣扎")
-	if binding.has_slip_track: methods.append("滑脱")
-	if binding.has_hand_fastening: methods.append("解开")
+	if binding.has_slip_track: methods.append("滑脱（仅腕带）" if binding.kind == Kind.REINFORCEMENT_BELT else "滑脱")
+	if binding.has_hand_fastening and binding.kind != Kind.WAND: methods.append("解开")
 	if binding.allows(Method.CUT): methods.append("切割")
 	if binding.has_lock: methods.append("开锁")
 	if binding.kind == Kind.CHASTITY_BELT: methods = PackedStringArray(["开锁后徒手解开"])
 	if binding.kind == Kind.LATEX_SUIT_II: methods.append("刺破手部后挣扎或切割")
-	if binding.kind == Kind.LATEX_SUIT: methods.append("拉开任一条未上锁的拉链")
+	if binding.kind in Binding.ZIPPERS: methods.append("挂钩拉开拉链")
+	if binding.kind == Kind.WAND: methods.append("取下腿环或大腿根拘束具")
+	if binding.kind in Binding.PRAYER_BAGS: methods.append("挂钩脱袋")
 	var facts := {"等级":TranslationServer.translate("%d 级") % binding.level if binding.level else "无等级",
 		"锁扣":"戴上即锁" if binding.has_lock else ("可上锁" if binding.lockable else "不可上锁")}
 	if binding.kind == Kind.LATEX_SUIT: facts["锁扣"] = "前后拉链各可上锁"
@@ -165,7 +173,7 @@ static func binding_facts(binding: Binding) -> Dictionary:
 		facts["每颗基础快感" if binding.kind==Kind.BEADS else "取出基础快感"] = str(Binding.BEAD_SIZES[binding.level].gain * (1 if binding.kind==Kind.BEADS else 5))
 	if binding.motor:
 		facts["电量上限"] = str(int(binding.motor.capacity))
-	elif not binding.is_accessory and binding.family != Binding.Family.CUFF:
+	elif binding.kind in Binding.PULL_KINDS or (not binding.is_accessory and binding.family != Binding.Family.CUFF and binding.kind not in [Kind.LATEX_SUIT,Kind.LATEX_SUIT_II]):
 		facts["初始耐久"] = str(int(binding.initial_for(Method.STRUGGLE)))
 	if binding.has_slip_track:
 		facts["滑脱耐久"] = str(int(binding.initial_for(Method.SLIP)))
@@ -192,11 +200,11 @@ static func _items() -> Array:
 	for spec in [
 		[Loot.key_for("房门",&"room_"),"房门","房间名对应门上的标记。不同房间的钥匙不能通用。","每个房间只有一把钥匙，开局放在其他房间的箱柜里。"],
 		[Loot.key_for("保险柜",&"safe_"),"保险柜","钥匙名称和保险柜一一对应。","开局放在其他房间的箱柜里。"],
-		[Loot.BindingKey,"普通拘束具锁","开锁后钥匙消耗。金属铐具会直接脱落，其他拘束具仍需解除。","箱柜内可找到。敌人首次停机时有 80% 几率掉落。"],
-		[Loot.master_key(),"房门、保险柜、拘束具","开锁后消耗。刷卡门需要对应的钥匙卡。","敌人首次停机时有 20% 几率掉落。"],
+		[Loot.BindingKey,"普通拘束具锁","开锁后钥匙消耗。金属铐具会直接脱落，其他拘束具仍需解除。","箱柜内可找到。每轮无人机、拘束盒首次停机时有 80% 几率掉落。"],
+		[Loot.master_key(),"房门、保险柜、拘束具","开锁后消耗。刷卡门需要对应的钥匙卡。","每轮无人机、拘束盒首次停机时有 20% 几率掉落。铁男必定掉落。"],
 		[Loot.Vaults.card("监控室"),"监控室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英无人机。"],
 		[Loot.Vaults.card("档案室"),"档案室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英拘束盒。"],
-		[Loot.Card,"门禁","钥匙卡只对应卡面所写的门。离开基地需要找到基地大门钥匙卡。","每种卡只有一张。基地大门钥匙卡在监控室的普通保险柜里，其余钥匙卡在其他房间的箱柜里。"]
+		[Loot.Card,"门禁","钥匙卡只对应卡面所写的门。离开基地需要找到基地大门钥匙卡。","基地大门钥匙卡在监控室的普通保险柜里。击败铁男时，若卡还在柜内，会随铁男掉落。其他门卡在别处的箱柜里。"]
 	]:
 		var key: Loot.Item = spec[0]
 		var entry := _item(key,"钥匙",{"对应目标":spec[1],"使用次数":"不限" if key.reusable else str(key.maximum_uses)},
@@ -214,8 +222,9 @@ static func _items() -> Array:
 		elif item.use_method == Method.PICK:
 			role = "撬锁"
 			text = "钥匙移到蓝条上时按一下，每段按一次。锁的等级越高，蓝条越多、越短。灵巧能加长蓝条，快感会让钥匙移动得更快。第 3 次失误时撬锁失败。成功或失败都消耗 1 点耐久。「巧手」使耐久上限 +1。"
-		result.append(_item(item,"道具 · " + role,{ "使用次数":"%d 次" % item.maximum_uses},
-			{"用途":text,"常见位置":"、".join(item.stock_rooms)}))
+		var facts := {"使用次数":"%d 次" % item.maximum_uses}
+		if item.effect_fraction > 0: facts["基础效果"] = "%d%%" % roundi(item.effect_fraction * 100)
+		result.append(_item(item,"道具 · " + role,facts,{"用途":text,"常见位置":"、".join(item.stock_rooms)}))
 	for rarity in [Loot.Item.Rarity.UNCOMMON,Loot.Item.Rarity.RARE]:
 		var shard := Loot.shard(rarity)
 		var enemy := "无人机" if rarity == Loot.Item.Rarity.UNCOMMON else "拘束盒"
@@ -224,18 +233,36 @@ static func _items() -> Array:
 	result.append(_item(Loot.Needle,"道具 · 刺破",{"使用次数":"不限"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
 	var knife := Actor.make_magic_knife()
 	result.append(_item(knife,"道具 · 切割",{"使用次数":"%d 次" % knife.maximum_uses},
-		{"用途":"切割效果与锋利的小刀相同。","获取":"施放魔力刃后，在身边拾取。最多同时存在两把，被收走后消失。"}))
+		{"用途":"切割效果与锋利的小刀相同。强化魔力刃 1、2 级时，每把分别可用 3、4 次。","获取":"施放魔力刃后在身边拾取，最多同时存在两把，被收走后消失。强化 3 级改为直接切割。"}))
 	for rare in [false,true]:
 		var remote:=Loot.Remote.new(rare)
 		result.append(_item(remote,"道具",{"使用次数":"不限","冷却":TranslationServer.translate("%d 秒") % remote.COOLDOWN},{"用途":remote.inspection_note}))
 	for kind in [Loot.Item.Relic.ORB,Loot.Item.Relic.DAGGER]:
 		var passive := Loot.relic(kind)
-		result.append(_item(passive,"道具 · 随身",{"结算":"10 魔法币"},{"用途":passive.inspection_note}))
+		result.append(_item(passive,"道具 · 随身",{"结算":"%d 魔法币" % Build.Progress.Pool.RATES[2]},{"用途":passive.inspection_note}))
 	var garter := Loot.garter()
 	result.append(_item(garter,"道具 · 穿戴",{"部位":"大腿根","收纳":"2 格"},{"用途":"大腿根空着时可用手戴上腿环。取下或替换时，收纳的物品会掉在脚边。"}))
 	result.append(_item(Loot.Capsule,"道具 · 投掷",{"使用次数":"1 次"},{"用途":Loot.Capsule.inspection_note}))
 	result.append_array(keys)
 	return result
+
+static func _skills() -> Array:
+	var entries := []
+	for group in Skills.GROUPS.size():
+		for id: StringName in Skills.GROUPS[group]:
+			var facts := {"技能栏":"%d 栏" % Skills.COST[id] if Skills.COST[id] else "解锁后自动生效",
+				"累计录像带":"%d / %d / %d 盘" % Skills.thresholds(id)}
+			if id in Skills.STACKING: facts["升级方式"] = "保留低等级效果"
+			var sections := {}
+			if id == &"breath": sections["基础效果"] = "未堵嘴时，体力恢复 +25%。"
+			elif id == &"blade": sections["生效条件"] = "携带「魔力刃」时生效。"
+			elif id == &"miracle": sections["习得"] = SecurityGuide.IRON_REWARD + "首次解锁时立即变身。"
+			elif Skills.CONTEXT.has(id): sections["生效条件"] = Skills.CONTEXT[id]
+			for level in range(1,4):
+				sections["%d 级" % level] = Skills.rank_effect(id,level)
+			entries.append({"title":Skills.NAMES[id],"group":["普通技能","罕见技能","稀有技能"][group],
+				"icon":Strip.status_icon(Strip.first_skill + Strip.skill_ids.find(id)), "facts":facts,"sections":sections})
+	return entries
 
 static func _spells(touch: bool) -> Array:
 	var result := []
@@ -249,18 +276,24 @@ static func _spells(touch: bool) -> Array:
 			"法术栏":"%d 栏" % spell.slot_cost if spell.slot_cost else "不占用",
 			"移动施法":"瞬发" if spell in [Actor.MUSCLE, Build.DAZZLE, Build.BLINK] else "移速 %d%%" % roundi(Actor.Spell.CHANT_MOVE_FACTOR * 100)},
 			"sections":{"效果":hints[i], "习得":"开局自带。" if i < 3 else "在「天赋与法术」中选配。"}}
+		if spell == Actor.BOLT:
+			entry.sections["瞄准"] = "蓄力时可调整方向，范围为前方 180°。魔法弹精通 3 级可向任意方向瞄准。法力达到 5 点时可点按瞬发。"
+		elif spell == Build.BLADE:
+			entry.sections["强化魔力刃"] = "1、2 级时每把可切割 3、4 次。3 级消耗 %d 点魔力，直接获得 4 次切割，用完才能再次施放。" % (spell.mana_cost * 2)
+		elif spell == Build.BLINK:
+			entry.sections["闪烁匕首"] = "随身携带时冷却缩短到 15 秒。闪现就绪时受伤或被戴上拘束具，禁用 3 秒。再次命中会刷新禁用时间。"
 		result.append(entry)
 	result.append({"title":"魔力控物", "group":"基础能力", "icon":Face.symbol_texture(&"telekinesis"),
 		"facts":{"施法部位":"眼部","冷却":TranslationServer.translate("%d 秒") % Actor.CONTROL_COOLDOWN,"魔力消耗":"随距离增加","法术栏":"不占用"},
-		"sections":{"效果":"开启「控物」后，可将物品拖到道具栏，或把工具直接拖到部位或装备上。将随身工具拖到空墙缝即可安装。","使用条件":"眼部必须自由。距离越远，消耗的魔力越多。随身工具每次消耗 1 点魔力，使用背包内的工具额外消耗 5 点。"}})
+		"sections":{"效果":"开启「控物」后，可将物品拖到道具栏，或把工具直接拖到部位或装备上。将随身工具拖到空墙缝即可安装。","使用条件":"眼部必须自由。隔空取物每 0.6 米消耗 1 点魔力，不足按 1 点算。直接用随身工具消耗 1 点，背包内的工具额外消耗 5 点。腿环里的物品要先用手取出。"}})
 	return result
 
 const Id := Status.Id
 const EFFECTS := {
 	Id.NECK_PRESSURE:["体力","皮革项圈或铃铛项圈处于紧勒、贴身状态",Status.IMPACT[Id.NECK_PRESSURE] + "。可与假阳具口球的呼吸不畅同时生效。","切割至松脱，或取下项圈。"],
-	Id.BREATHLESS:["体力","戴着假阳具口球、布团、口栓内件或尚未松脱的口套",Status.IMPACT[Id.BREATHLESS] + "，多件不叠加。","口套松脱后不再影响呼吸。布团、假阳具口球和口栓内件需取下。"],
+	Id.BREATHLESS:["体力","戴着假阳具口球、布团、口栓内件、Ⅱ型全身拘束衣或尚未松脱的口套",Status.IMPACT[Id.BREATHLESS] + "，多件不叠加。","口套松脱后不再影响呼吸，其他装备需取下。"],
 	Id.GAG:["口部","口部被拘束",Status.IMPACT[Id.GAG] + "。","改用手部或足部栏。"],
-	Id.INTERFERENCE:["施法","口部被拘束","白布口塞干扰口部和手部施法。口衔、X形胶带堵嘴、布团、口栓、口球和开口器只干扰口部施法。","取下口部拘束具后恢复。"],
+	Id.INTERFERENCE:["施法","口部被拘束","Ⅱ型全身拘束衣封住口部施法。白布口塞干扰口部和手部施法。口衔、X形胶带堵嘴、布团、口栓、口球和开口器只干扰口部施法。","取下口部拘束具后恢复。"],
 	Id.LEG_LOW:["腿部","大腿被绑住",Status.IMPACT[Id.LEG_LOW] + "。","解开大腿上的拘束具。"],
 	Id.LEG_HIGH:["腿部","小腿被绑，或戴着皮革踝铐、踝短镣",Status.IMPACT[Id.LEG_HIGH] + "。","先解开小腿拘束具或踝铐。"],
 	Id.ANKLE:["足部","脚踝被并紧",Status.IMPACT[Id.ANKLE] + "。","皮革踝铐的挣扎耐久降到 100% 时，双脚就能分开。"],
@@ -274,17 +307,17 @@ const EFFECTS := {
 	Id.FINGERS:["手部","手指受限",Status.IMPACT[Id.FINGERS] + "。","先恢复手指活动，再检查手掌是否也受限。"],
 	Id.ARMS_BOUND:["手臂","前臂和手部同时受限",Status.IMPACT[Id.ARMS_BOUND] + "。","戴着单手套时，选带 ★ 的部位挣扎。"],
 	Id.BLINDFOLD:["眼部","戴着眼罩",Status.IMPACT[Id.BLINDFOLD] + "。","检查眼罩是否被马具口球固定。"],
-	Id.EXHAUSTED:["体力","体力耗尽",Status.IMPACT[Id.EXHAUSTED] + "。","等体力恢复后再行动。"],
+	Id.EXHAUSTED:["体力","体力耗尽",Status.IMPACT[Id.EXHAUSTED] + "。","体力超过上限的一半后恢复行动。"],
 	Id.SAGE:["魔法","装备 3 级「性爱魔法？」后达到高潮",Status.IMPACT[Id.SAGE] + "。上限 1 层。","施法仍需魔力、咏唱和冷却。法术生效后消耗。"],
-	Id.AROUSAL:["快感","快感超过 50%","力量和灵巧下降。未装备「性爱魔法？」时，施法成功率也会下降。","暂停会增加快感的动作，或施放净心咒。"],
-	Id.CLIMAX:["快感","快感达到上限","角色暂时无法行动，快感清零。高潮声会引来敌人，假阳具口球可将音量从大降至中。","留意赶来调查的敌人。"],
-	Id.AFTERGLOW:["快感","高潮结束","快感增量、体力上限、移速和体术伤害减半，体术攻击间隔 +50%。","余韵期间，坐着或躺着挪动同样的距离不会额外消耗体力。"],
+	Id.AROUSAL:["快感","快感超过 50%","力量和灵巧各降 1 点。快感达到上限的 60%、70%、80%、90% 时各再降 1 点。未装备「性爱魔法？」时，施法成功率也会下降。","暂停会增加快感的动作，或施放净心咒。"],
+	Id.CLIMAX:["快感","快感达到上限","基础持续 5 秒，期间无法行动。快感默认清零，选择「余温」后保留上限的 10% 或 20%。","高潮声会引来敌人，假阳具口球可将音量从大降至中。"],
+	Id.AFTERGLOW:["快感","高潮结束","基础持续 30 秒。超出快感上限的比例越高，高潮和余韵持续越久。快感增量、体力上限、移速和体术伤害减半，体术攻击间隔 +50%。","余韵期间，坐着或躺着挪动同样的距离不会额外消耗体力。"],
 	Id.CORNER:["环境","部位接触尖锐角落","接触部位挣扎时力量 +%d。" % Actor.CORNER_STRENGTH,"让目标部位贴近床角或有棱角的门把手。"],
 	Id.OIL:["道具","拘束具已润滑","接下来 3 次有效滑脱的伤害翻倍。","选中润滑过的拘束具，点状态图标查看剩余次数。"],
 	Id.BRACED:["环境","身体靠墙",Status.IMPACT[Id.BRACED] + "。","贴墙可清空摔倒值。"],
 	Id.SCREW:["环境","部位接触凸出的螺丝","接触部位挣扎时力量 +%d。" % Actor.SCREW_STRENGTH,"调整姿势，让目标部位接触低处的检修盖。"],
-	Id.TINGLE:["装备","佩戴乳环或震动乳环","乳头敏感度每点使快感自然消退速度降低 10%。","取下乳环后消失。"],
+	Id.TINGLE:["装备","佩戴普通乳环、铃铛乳环或震动乳环","乳头敏感度每点使快感自然消退速度降低 10%。","取下乳环后消失。"],
 	Id.OVERDRIVE:["陷阱","踩中震动陷阱","所有震动装备充满电，连续高档运行，不耗电，无法遥控。","持续 60 秒，中警戒 75 秒，高警戒 90 秒。再次触发时刷新，剩余时间较长则保留。"],
-	Id.MARK:["陷阱","踩中淫纹陷阱或选择「永久淫纹」","选择「永久淫纹」时整局生效。快感增量 ×1.5。陷阱效果持续 10 分钟，中警戒 12 分钟，高警戒 15 分钟。","再次触发时刷新，剩余时间较长则保留。倍率不叠加。"],
-	Id.THIN_HOOK:["环境","拉开拉链或借力滑脱","勾住拉链后站起，低位也可以沿车边挪动。肩带和肩绳正反面都能勾。仰躺时可用脚趾或脚掌勾住中、低位挂钩。能滑脱的部位勾住后更容易滑脱，滑脱伤害翻倍。勾住后，想松开就选「脱钩」，拉链保持关闭。","杂物间和休息室的墙上有中位或高位挂钩，走廊推车上有低位挂钩。"]
+	Id.MARK:["陷阱","踩中淫纹陷阱或选择「永久淫纹」","选择「永久淫纹」时整局生效。快感增量 ×1.5。陷阱基础时长为 10 分钟，中警戒 12 分钟，高警戒 15 分钟。「纹印残留」可延长时长。","再次触发时刷新，剩余时间较长则保留。倍率不叠加。"],
+	Id.THIN_HOOK:["环境","拉开拉链或借力滑脱","勾住拉链后站起，低位也可以沿车边挪动。肩带和肩绳正反面都能勾。仰躺时可用脚趾或脚掌勾住中、低位挂钩。借力时更容易滑脱，挣扎和滑脱伤害翻倍。想松开就选「脱钩」，拉链保持关闭。","杂物间和休息室的墙上有中位或高位挂钩，走廊推车上有低位挂钩。"]
 }

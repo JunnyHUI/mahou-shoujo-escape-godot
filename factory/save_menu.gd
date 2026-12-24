@@ -22,6 +22,8 @@ var occupancy := Style.label("",20,Style.Quiet)
 var message: Label
 var back := Button.new()
 var confirm := Button.new()
+var delete_mode := Button.new()
+var deletion := {}
 var pending := 0
 var blocked := ""
 var timeline := HBoxContainer.new()
@@ -144,6 +146,14 @@ func _ready() -> void:
 	message = Style.label(blocked,18,Style.Quiet)
 	message.size_flags_horizontal = SIZE_EXPAND_FILL
 	footer.add_child(message)
+	delete_mode.text = "删除"
+	delete_mode.toggle_mode = true
+	delete_mode.custom_minimum_size = Vector2(112,52)
+	Night.action(delete_mode)
+	delete_mode.add_theme_color_override("font_pressed_color",Color("#ffabab"))
+	Device.bind_menu_accept(delete_mode)
+	footer.add_child(delete_mode)
+	delete_mode.toggled.connect(_toggle_delete)
 	confirm.theme_type_variation = &"PrimaryAction"
 	confirm.hide()
 	back.text = "返回"
@@ -243,7 +253,7 @@ func _show_page(index: int, focus := -1, direction := 0) -> void:
 				if not rows[i].disabled and (focus<0 or absi(i%PAGE_SIZE-_column)<absi(focus%PAGE_SIZE-_column)):
 					focus = i
 		_stop_saved()
-		if blocked.is_empty() and (saving or _latest >= 0): message.text = ""
+		if not delete_mode.button_pressed and blocked.is_empty() and (saving or _latest >= 0): message.text = ""
 		_reverse = direction<0 if direction else index < page
 		if _turn: _turn.kill()
 		_turn = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -375,6 +385,13 @@ func _draw_slot(i: int) -> void:
 		button.draw_rect(Rect2(w-88+bar*6,212-h,4,h),color if bar <= rank else Style.Edge)
 	button.draw_string(font,Vector2(w-60,210),str(alert),HORIZONTAL_ALIGNMENT_RIGHT,38,18,color)
 
+func _toggle_delete(enabled: bool) -> void:
+	_stop_saved()
+	delete_mode.text = "取消删除" if enabled else "删除"
+	message.text = "选择要删除的存档" if enabled else blocked
+	_enable_rows()
+	_show_page(page)
+
 func _enable_rows() -> int:
 	var previous := _latest
 	history.clear()
@@ -385,7 +402,10 @@ func _enable_rows() -> int:
 		if not records[i].is_empty(): used += 1
 		elif _empty < 0: _empty = i
 		if records[i].has("data"): history.append(i)
-		rows[i].disabled = not blocked.is_empty() or (not saving and not records[i].has("data"))
+		if delete_mode.button_pressed:
+			rows[i].disabled = records[i].is_empty()
+		else:
+			rows[i].disabled = not blocked.is_empty() or (not saving and not records[i].has("data"))
 		rows[i].mouse_default_cursor_shape = CURSOR_ARROW if rows[i].disabled else CURSOR_POINTING_HAND
 	history.sort_custom(func(a: int,b: int):
 		var t: String = records[a].data.time
@@ -405,6 +425,8 @@ func _enable_rows() -> int:
 	vacant.visible = saving and _empty >= 0 and blocked.is_empty()
 	if recent.visible: recent.text = "最新　%02d" % (_latest+1)
 	if vacant.visible: vacant.text = "空档　%02d" % (_empty+1)
+	delete_mode.visible = used > 0
+	if delete_mode.button_pressed: vacant.hide()
 	occupancy.text = "%d / %d" % [used, Slots.COUNT]
 	return used
 
@@ -412,12 +434,18 @@ func _choose(slot: int) -> void:
 	if pending or _swiped: return
 	_stop_saved()
 	pending = slot
-	if saving and records[slot-1].is_empty():
+	if delete_mode.button_pressed:
+		if records[slot-1].is_empty():
+			pending = 0
+			return
+		deletion = Slots.deletion_revision(slot)
+	elif saving and records[slot-1].is_empty():
 		# A second instance may have filled an empty slot since the menu opened.
 		_set_slot(slot-1,Slots.read(slot))
-	if (saving and records[slot-1].is_empty()) or (not saving and not stage):
+	if not delete_mode.button_pressed and ((saving and records[slot-1].is_empty()) or (not saving and not stage)):
 		_apply()
 		return
+	delete_mode.hide()
 	recent.hide()
 	vacant.hide()
 	newer.disabled = true
@@ -431,13 +459,23 @@ func _choose(slot: int) -> void:
 	message.text = "覆盖当前存档？" if saving else "读取后，未保存的进度会丢失。"
 	back.text = "取消"
 	confirm.text = ("覆盖 " if saving else "读取 ") + "%02d" % slot
+	if delete_mode.button_pressed:
+		message.text = "删除 %02d 号存档及其备份？此操作无法撤销。" % slot
+		confirm.text = "删除 %02d" % slot
 	confirm.show()
 	Style.reveal(confirm)
 	back.grab_focus()
 
 func _apply() -> void:
+	if not pending: return
 	var slot := pending
 	var shown := records[slot-1]
+	if delete_mode.button_pressed:
+		var error := Slots.erase(slot,shown,deletion)
+		_set_slot(slot-1,Slots.read(slot))
+		if saved_slot == slot and records[slot-1].is_empty(): saved_slot = 0
+		_reset(error if not error.is_empty() else "已删除 %02d 号存档" % slot)
+		return
 	var saved := saving and Slots.write(slot,State.capture(stage),shown)
 	var current := Slots.read(slot)
 	_set_slot(slot-1,current)
@@ -455,6 +493,9 @@ func _apply() -> void:
 		_reset("读取失败")
 
 func _reset(text: String) -> void:
+	delete_mode.set_pressed_no_signal(false)
+	delete_mode.text = "删除"
+	deletion = {}
 	message.text = text
 	confirm.hide()
 	back.text = "返回"
@@ -469,7 +510,9 @@ func _reset(text: String) -> void:
 
 func _back() -> void:
 	if pending:
-		_reset("")
+		_reset(blocked)
+	elif delete_mode.button_pressed:
+		delete_mode.button_pressed = false
 	else:
 		set_process_input(false)
 		hide()

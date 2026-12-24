@@ -113,6 +113,9 @@ func run() -> void:
 		var panel = hud.console.portrait
 		panel.show_facing(body,Sleeve,panel.Facing.BACK)
 		check(panel.prayer_back.visible and panel.prayer_back.texture != null,"prayer portrait")
+		var rear: Rect2 = panel.prayer_back.get_rect()
+		check(is_equal_approx(rear.end.y,panel.size.y) and is_equal_approx(rear.get_center().x,panel.size.x*0.5),"prayer rear bottom center")
+		check(is_equal_approx(rear.size.aspect(),panel.prayer_back.texture.get_size().aspect()),"prayer rear keeps source aspect")
 		var full := State.capture(current_scene)
 		check(State.Slots._can_restore(full),"prayer save")
 		State._restore_actor(p,full.actor)

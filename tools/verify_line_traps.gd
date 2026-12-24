@@ -258,10 +258,16 @@ func check_terms() -> void:
 	check(not plates.decoy_trigger(center+Vector2(13.6,0)),"outside wider plate")
 	plates.contact_rng.seed=130
 	var unit=lines.encounter.units[0]
+	var nearby=lines.encounter.units[1]
 	unit.mode=unit.Mode.PATROL
 	unit.global_position=center+Vector2(40,0)
+	nearby.mode=nearby.Mode.PATROL
+	nearby.global_position=center
+	var same_zone=lines.encounter.support_zone(unit.global_position)==lines.encounter.support_zone(center)
 	check(plates.decoy_trigger(center+Vector2(13.5,0)) and not plates.spent.has(key),"protected plate")
-	check(unit.mode==unit.Mode.INVESTIGATE and unit.sound_origin==center,"trap dispatch")
+	check(nearby.mode==nearby.Mode.INVESTIGATE and nearby.sound_origin==center,"same-zone trap dispatch")
+	if same_zone or unit.elite or unit.iron: check(unit.mode==unit.Mode.INVESTIGATE and unit.sound_origin==center,"trap dispatch")
+	else: check(unit.mode==unit.Mode.PATROL,"no radio dispatch across patrol zones")
 	lines._trigger(wire,contact,true)
 	check(not wire.spent and wire.cooldown==0,"protected wire")
 	var beam=beams[0]

@@ -12,8 +12,9 @@ const RARE_THRESHOLDS := [1,3,6]
 const RARE := [&"toes",&"endurance",&"lucid",&"pyramid",&"contortion",&"luck",&"speaker",&"ecstasy",&"firearms"]
 const TOE_BONUS := [0,1,2,5]
 const SLIP_PER_DEX := [0.0,0.005,0.01,0.02]
-const COMMON := [&"home",&"swift",&"eye",&"sense",&"reserve",&"breath",&"blade",&"power",&"plumber"]
+const COMMON := [&"home",&"swift",&"eye",&"sense",&"reserve",&"breath",&"blade",&"power",&"plumber",&"bolt_mastery"]
 const UNCOMMON := [&"affinity",&"current",&"focus",&"stride",&"patience",&"wave",&"balance",&"projection"]
+const STACKING := [&"eye",&"sense",&"affinity",&"wave",&"toes",&"luck",&"projection",&"speaker",&"ecstasy",&"miracle"]
 const GROUPS := [COMMON,UNCOMMON,RARE + [&"miracle"]]
 const CONVERSION := [0.0,0.25,0.5,1.0]
 const FOCUS_RECOVERY := [1.0,0.3,0.6,0.6]
@@ -24,11 +25,13 @@ const NAMES := {
 	&"affinity":"魔力亲和", &"current":"电流相生", &"focus":"战斗专注", &"stride":"寒泥挪燕步", &"patience":"这里要忍住",
 	&"wave":"波动拳", &"balance":"平衡极佳",
 	&"toes":"足趾灵活", &"endurance":"耐绑王", &"lucid":"玲珑心", &"pyramid":"金字塔符文",
-	&"contortion":"缩骨术", &"luck":"小福星", &"projection":"替身术增强", &"speaker":"自带音响", &"plumber":"水管工", &"ecstasy":"性爱魔法？", &"firearms":"时代变了", &"miracle":"变身"
+	&"contortion":"缩骨术", &"luck":"小福星", &"projection":"替身术增强", &"speaker":"自带音响", &"plumber":"水管工", &"ecstasy":"性爱魔法？", &"firearms":"时代变了", &"miracle":"变身",
+	&"bolt_mastery":"魔法弹精通"
 }
-const COST := {&"home":1,&"swift":1,&"eye":2,&"sense":2,&"reserve":1,&"breath":2,&"blade":1,&"power":1,&"plumber":1,
+const COST := {&"home":1,&"swift":1,&"eye":2,&"sense":2,&"reserve":1,&"breath":2,&"blade":1,&"power":1,&"plumber":1,&"bolt_mastery":1,
 	&"affinity":2,&"current":3,&"focus":2,&"stride":1,&"patience":2,&"wave":1,&"balance":2,&"projection":2,
 	&"toes":2,&"endurance":2,&"lucid":2,&"pyramid":1,&"contortion":3,&"luck":1,&"speaker":1,&"ecstasy":4,&"firearms":3,&"miracle":0}
+const BOLT_BONUS := [0,1,2,2]
 const RANKS := {
 	&"miracle":["星辉满时变身 %d 秒，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。" % MIRACLE_SECONDS,"变身期间免疫新增拘束，瞬发法术，\n魔力消耗减半。","变身期间可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。"],
 	&"ecstasy":["快感不足一半时，越低越难施法。","高潮时损失的魔力减半。","高潮后获得「大贤者」，上限 1 层。\n下次施法不限部位，必定成功。"],
@@ -39,7 +42,6 @@ const RANKS := {
 	&"luck":["震动装备只使用特殊频率。","成功率高于 75% 的法术必定成功。","箱柜中稀有物品的出现几率 +5%。"],
 	&"wave":["可切换远程波动拳，冷却 2 秒。与炮弹相撞时一同消失。","近战命中时击退敌人。","强化每拳消耗 10 魔力，伤害 +50%，击退更远。挡下首发后伤害减半，挡下第 2 发后消失。"],
 	&"affinity":["吸收魔力漩涡的速度翻倍。","地图上多出 5 个魔力漩涡。","所有魔力恢复量 +20%。"],
-	&"stride":["加速跑、跳的额外体力消耗 −25%。","加速跑、跳的额外体力消耗 −50%。","加速跑、跳时不会摔倒，高潮除外。"],
 	&"eye":["背后的挂钩也会显示。","视野内的墙缝自动显现。","显示视野内敌人的随身物品。"],
 	&"sense":["感知术指向视野外最近的未知魔力漩涡。","感知术追踪视野外最近的敌人 10 秒。","感知术指向视野外最近的未知保险柜。"],
 	&"breath":["堵嘴时，呼吸法失效。","堵嘴时，体力恢复 +12.5%。","普通口球、口衔和白布口塞不影响恢复。假阳具口球使呼吸法失效。"],
@@ -67,7 +69,7 @@ static func progress(count: int, id := &"") -> String:
 
 # The skill page shows these conditions once above all three ranks.
 const CONTEXT := {
-	&"miracle":"击败铁男解锁或升级。解锁后自带，首次获得时立即变身。",
+	&"miracle":"每局首次击败铁男获得 1 盘「变身」录像带。首次解锁时立即变身。",
 	&"firearms":"魔法枪械替代近身打。法术最多占 3 栏。\n其余栏位转为弹量，至少 1 发。",
 	&"focus":"战斗中，体力恢复不会被打断。",
 	&"home":"仅在旧工具间和员工休息室生效。",
@@ -81,6 +83,9 @@ static func description(id: StringName, rank: int) -> String:
 static func rank_effect(id: StringName, rank: int) -> String:
 	match id:
 		&"firearms": return Firearm.effect(rank)
+		&"stride":
+			var saving := "加速跑、跳的额外体力消耗 −%d%%。" % roundi(100 * (1 - SPRINT_COST[rank]))
+			return saving + ("加速时不会摔倒，高潮除外。" if rank == 3 else "")
 		&"focus":
 			var rate := "体力恢复速度为平时的 %d%%。" % roundi(FOCUS_RECOVERY[rank]*100)
 			return rate + ("每场战斗自动闪避 1 次。" if rank == 3 else "")
@@ -95,6 +100,7 @@ static func rank_effect(id: StringName, rank: int) -> String:
 		&"swift": return "移动速度 +%d%%。" % (5*rank)
 		&"reserve": return "魔力储存上限 +%d。" % (20*rank)
 		&"power": return "基础力量 +%d。" % rank
+		&"bolt_mastery": return "魔法弹基础伤害 +%d。" % BOLT_BONUS[rank] + ("可向任意方向瞄准。" if rank == 3 else "")
 	return RANKS[id][rank-1]
 
 static func cost(loadout: Dictionary) -> int:

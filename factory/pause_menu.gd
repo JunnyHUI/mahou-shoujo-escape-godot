@@ -534,6 +534,7 @@ func _open_guide() -> void:
 	if not panel.visible: return
 	var guide = load("res://factory/field_guide.gd").new()
 	guide.return_label = "返回暂停菜单"
+	guide.preview_alert = hud.factory.get_node("PatrolEncounter").alert.value
 	guide.closed.connect(_restore_panel.bind(catalog))
 	panel.hide()
 	add_child(guide)

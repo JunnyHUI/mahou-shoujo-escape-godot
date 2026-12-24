@@ -295,16 +295,14 @@ func defeat_iron() -> int:
 	var history := _tape_awards.duplicate(true)
 	var row: Dictionary = history.get(run_id,{})
 	if row.has(&"miracle"): return 0
-	var rank := skill_level(&"miracle")
-	var count: int = Skills.RARE_THRESHOLDS[rank] - tapes.get(&"miracle",0) if rank < 3 else 1
 	var next := archive.duplicate(true)
 	var totals := tapes.duplicate()
-	Pool.add_tape(next,totals,&"miracle",count)
+	var extra := Pool.add_tape(next,totals,&"miracle",1)
 	next.coins += IRON_COINS
-	row[&"miracle"] = count
+	row[&"miracle"] = 1
 	history[run_id] = row
 	if not _commit(next,totals,credit,_awards,history): return -1
-	return rank+1
+	return 4 if extra else skill_level(&"miracle")
 
 func draw_prizes(count: int) -> Array:
 	if count not in [1,10] or archive.coins < count: return []

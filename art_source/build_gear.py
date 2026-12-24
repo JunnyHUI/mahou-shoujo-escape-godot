@@ -575,9 +575,9 @@ for i in [-1,1]:
         if i==1: box("milk",(i*.169,.107-.329*j,.211),(.023,.123,.008))
 save("remote")
 
-skills="home swift eye sense reserve breath blade power affinity current focus stride patience wave balance toes endurance lucid pyramid contortion luck projection speaker plumber ecstasy firearms".split()
+skills="home swift eye sense reserve breath blade power affinity current focus stride patience wave balance toes endurance lucid pyramid contortion luck projection speaker plumber ecstasy firearms bolt_mastery".split()
 for index,skill in enumerate(skills):
-    accent="ice" if index<8 or skill=="plumber" else ("jade" if index<15 or skill=="projection" else "gold")
+    accent="ice" if index<8 or skill in ("plumber","bolt_mastery") else ("jade" if index<15 or skill=="projection" else "gold")
     box("ink",(0,0,0),(2.31,1.325,.273))
     box("edge",(0,.54,0),(2.34,.261,.306))
     box(accent,(0,.012,.152),(.776,.77,.043))

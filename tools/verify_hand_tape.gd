@@ -52,20 +52,21 @@ func _pool() -> void:
 func _ground_count(item) -> int:
 	return current_scene.get_node("GroundItems").get_children().filter(func(drop): return drop.item == item).size()
 
-func _struggle_only(slot: StringName) -> void:
+func _tape_methods(slot: StringName) -> void:
 	var p = current_scene.player
 	var item: Binding = p.body.binding_at(slot)
 	check(item.level == 2 and item.durability == 58.0 and item.max_durability == 58.0 and not item.has_slip_track,
 			"tape: one level-two struggle track " + slot)
 	check(not p.body.add_lock(slot) and not p.body.take_off(slot), "tape: no lock or manual removal " + slot)
 	for method in Method.values():
-		if method == Pull: continue
+		if method in [Pull, Method.CUT]: continue
 		check(not item.allows(method, 10) and not p.escape.start(slot, method, Hand) and
 				not p.escape.start(slot, method, p.EscapeActions.WALL_SOURCE), "tape: reject %s method %d" % [slot, method])
-	for tool in [Loot.master_key(), Loot.tool(2), Loot.tool(3), Loot.tool(4)]:
+	for tool in [Loot.master_key(), Loot.tool(2), Loot.tool(3)]:
 		check(not tool.can_use_on(item), "tape: reject tool %d on %s" % [tool.use_method, slot])
-	for method in [Method.CUT, Method.OIL]:
-		p.body.apply_tool(slot, method, 1.0, true)
+	for cutter in [Loot.tool(0),Loot.tool(1),Loot.tool(4),Loot.tool(6),p.make_magic_knife()]:
+		check(cutter.can_use_on(item,slot), "tape: accept cutting tool on " + slot)
+	p.body.apply_tool(slot, Method.OIL, 1.0, true)
 	check(not p.escape.target and p.body.binding_at(slot) == item and item.durability == 58.0 and item.oiled_slips == 0,
 			"tape: no side effects from blocked action " + slot)
 
@@ -124,8 +125,8 @@ func _pair() -> void:
 	check(_ground_count(first) == 1 and _ground_count(second) == 0 and not inv.item_at(Other), "tape: exactly one displaced item")
 	check(not inv.slot_enabled(Other) and not inv.can_hold_handle(Other) and not p.transfer_item(Hand, Other) and
 			not inv.receive(Loot.tool(4), Other, p.held_height(Other), p.held_height(Other)), "tape: disabled hand rejects items")
-	_struggle_only(Left)
-	_struggle_only(Right)
+	_tape_methods(Left)
+	_tape_methods(Right)
 	current_scene.get_node("PatrolEncounter")._remember_loadout()
 	_finish_loose(Left)
 	check(inv.hand_capacity == 1 and inv.item_at(Hand) == second and body.binding_at(Right).durability == 58.0,
@@ -160,6 +161,9 @@ func _reject_invalid(saved: Dictionary) -> void:
 	bad = saved.duplicate(true)
 	bad.action.method = Method.SLIP
 	check(not Slots._can_restore(bad), "tape: invalid slip action")
+	bad.action.method = Method.CUT
+	bad.action.tool = 1
+	check(not Slots._can_restore(bad), "tape: cutting cannot resume as a struggle trial")
 	bad = saved.duplicate(true)
 	bad.action.slot = Right
 	bad.trial.slot = Right
@@ -194,7 +198,7 @@ func _interrupt() -> void:
 	check(inv.hand_capacity == 0 and not inv.slot_enabled(Hand) and not inv.slot_enabled(Other) and
 			not inv.item_at(Hand) and _ground_count(kept) == 1, "tape: outer drops last item once")
 	check(not p.escape.start(Right, Pull), "tape: no struggle through outer")
-	_struggle_only(Outer)
+	_tape_methods(Outer)
 	# Start a fitted round that can finish the wrap without changing its durability mid-QTE.
 	p.body.binding_at(Outer).receive_escape_damage(26.0, Pull, true)
 	trial.inspector._select(Outer)
@@ -221,8 +225,13 @@ func _layers() -> void:
 	check(not body.is_worn(Left) and not body.is_worn(Right), "tape: cannot wrap separately over occupied sites")
 	body.equip_binding(Outer)
 	var mana: float = p.mana
-	check(not control.use(Mouth, knife, &"palm") and not control.use(Mouth, knife, Outer) and
-			p.mana == mana and knife.uses_spent == 0, "tape: remote cut cannot target either layer or spend resources")
+	check(not control.use(Mouth, knife, &"palm") and p.mana == mana and knife.uses_spent == 0,
+			"tape: remote cut cannot target covered item or spend resources")
+	var wrap: Binding = body.binding_at(Outer)
+	check(control.use(Mouth, knife, Outer), "tape: remote knife targets exposed outer layer")
+	p.escape.advance(12.0)
+	check(is_equal_approx(wrap.max_durability,34.8) and wrap.durability==wrap.max_durability and
+			knife.uses_spent==1 and p.mana<mana, "tape: remote knife cuts the outer cap and spends once")
 	body.apply_tool(&"palm", Method.CUT, 1.0, true)
 	check(not p._valid_cast_lock(p.UNLOCK, &"fingers", cuffs) and not body.unlock(&"fingers") and
 			not body.take_off(&"palm") and not p.escape.start(&"palm", Pull), "tape: covered gear rejects magic, tools and manual actions")
@@ -230,8 +239,11 @@ func _layers() -> void:
 	var choices: Dictionary = body.arm_struggle_choices(p.struggle_strength_at)
 	check(body.covered_by_armbinder(Outer) and body.occupied_neighbors(&"armbinder") == [Outer] and
 			choices.has(Outer) and not choices.has(&"palm"), "tape: sleeve sees one outer hand target")
+	body.apply_tool(Outer, Method.CUT, 1.0)
+	check(body.binding_at(Outer)==wrap, "tape: sleeve protects outer wrap")
 	check(body.take_off(&"armbinder"), "tape: remove sleeve before exposing hands")
-	_finish_loose(Outer)
+	body.apply_tool(Outer, Method.CUT, 1.0)
+	check(not body.is_worn(Outer) and wrap.released_by(Method.CUT), "tape: sever only the exposed outer wrap")
 	check(body.binding_at(&"palm") == palm and palm.durability == remaining and body.binding_at(&"fingers") == cuffs and
 			p.inventory.hand_capacity == 0, "tape: expose original gear and preserve its restrictions")
 	check(body.unlock(&"fingers") and p.inventory.hand_capacity == 1 and body.take_off(&"palm") and p.inventory.hand_capacity == 2,
@@ -249,6 +261,39 @@ func _outer_alone() -> void:
 	check(body.upper_back_method == Binding.Upper.Back.JAPANESE and p.inventory.hand_capacity == 2,
 			"tape: both hands return while Japanese rear remains")
 	body.remove_upper_rope()
+
+func _cut_pair() -> void:
+	var p = current_scene.player
+	p.inventory.confiscate()
+	p.body.equip_binding(Left)
+	p.conjure_knife()
+	var knife = p.magic_knife
+	check(p.inventory.receive(knife,Hand,p.held_height(Hand),p.held_height(Hand)), "tape: hold magic knife in shared slot")
+	for drop in current_scene.get_node("GroundItems").get_children():
+		if drop.item == knife: drop.finish_remote_pickup()
+	var other: Binding = p.body.binding_at(Right)
+	check(p.escape.start(Left,Method.CUT,Hand), "tape: cut left wrap from shared slot")
+	p.escape.advance(.1)
+	var saved := State.capture(current_scene)
+	check(Slots._can_restore(saved), "tape: valid pending cut")
+	var bad := saved.duplicate(true)
+	bad.action.erase("tool")
+	check(not Slots._can_restore(bad), "tape: cut requires a tool")
+	bad = saved.duplicate(true)
+	bad.action.method = Pull
+	check(not Slots._can_restore(bad), "tape: struggle cannot use a blade")
+	check(knife.uses_spent==0 and other.durability==58.0,"tape: pending cut spends nothing")
+	if not await _reload(saved,"pending cut"): return
+	p = current_scene.player
+	p.escape.advance(12.0)
+	var cut: Binding = p.body.binding_at(Left)
+	check(is_equal_approx(cut.max_durability,46.4) and cut.durability==cut.max_durability and
+			p.inventory.item_at(Hand).uses_spent==1 and p.body.binding_at(Right).durability==58.0,
+			"tape: shared hand cuts at half power exactly once after loading")
+	p.body.apply_tool(Left,Method.CUT,1.0)
+	check(not p.body.is_worn(Left) and p.body.is_worn(Right) and p.inventory.hand_capacity==1,"tape: right wrap retains shared slot")
+	p.body.apply_tool(Right,Method.CUT,1.0)
+	check(not p.body.is_worn(Right) and p.inventory.hand_capacity==2,"tape: last cut restores both hands")
 
 func run() -> void:
 	_pool()
@@ -301,6 +346,8 @@ func run() -> void:
 	var patrol = current_scene.get_node("PatrolEncounter")
 	patrol._inspection_result()
 	check(p.body.is_worn(Left) and p.body.is_worn(Right), "tape: inspection replaces an entirely missing pair")
+	p.body.remove_sample_tape_pair()
+	await _cut_pair()
 	unload_current_scene()
 	await create_timer(0.5).timeout
 	print("HAND TAPE ", checks, " checks ", errors, " errors")

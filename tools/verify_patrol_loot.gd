@@ -156,6 +156,11 @@ func check_patrol() -> void:
 	ground.global_position = point - Vector2(32,0)
 	check(not guard._sees(ground.global_position) and guard.has_line_to(ground.global_position),"clear rear edge outside vision")
 	stage._scan_drops(0.25)
+	check(guard.pickup_target == ground and ground.item == loot and guard.cargo.is_empty(),"rear edge starts pickup")
+	guard._update_behavior(0.1)
+	stage._scan_drops(1.99)
+	check(guard.global_position == point and ground.item == loot and guard.cargo.is_empty(),"patrol waits two seconds")
+	stage._scan_drops(0.01)
 	check(guard.cargo == [loot] and not ground.item,"rear edge of drone circle included")
 	guard.cargo.erase(loot)
 	other.down_left = 0.0
@@ -169,6 +174,31 @@ func check_patrol() -> void:
 	check(ground.item == loot and guard.cargo.is_empty(),"sight alone cannot collect a drop")
 	ground.global_position = point + Vector2(26,0)
 	stage._scan_drops(0.25)
+	check(guard.pickup_target == ground and ground.item == loot,"visible item starts pickup in reach")
+	stage._scan_drops(0.4)
+	guard.down_left = 1.0
+	stage._scan_drops(0.25)
+	check(not guard.collecting() and ground.item == loot,"stun interrupts pickup")
+	guard.down_left = 0.0
+	stage._scan_drops(0.25)
+	check(guard.collecting() and guard.pickup_elapsed == 0.0,"stun clears progress")
+	ground.global_position = point - Vector2(40,0)
+	stage._scan_drops(0.25)
+	check(not guard.collecting() and ground.item == loot,"out of range interrupts pickup")
+	ground.global_position = point + Vector2(26,0)
+	stage._scan_drops(0.25)
+	guard.global_position = center - normal * 16
+	ground.global_position = center + normal * 15
+	stage._scan_drops(0.25)
+	check(not guard.collecting() and ground.item == loot,"wall interrupts pickup")
+	guard.global_position = point
+	ground.global_position = point + Vector2(26,0)
+	stage._scan_drops(0.25)
+	other.global_position = ground.global_position
+	stage._scan_drops(0.25)
+	check(guard.collecting() and not other.collecting(),"closer patrol cannot duplicate pickup")
+	other.global_position = point + Vector2(60,0)
+	stage._scan_drops(1.75)
 	check(guard.cargo == [loot] and not ground.item,"visible item collected in reach")
 	check(guard.mode == guard.Mode.PATROL and guard._distance == progress and guard.global_position == point,"pickup preserves route progress")
 	var card = grab(func(it):return it.key_for == stage.exit_gate.access_code)
@@ -180,6 +210,7 @@ func check_patrol() -> void:
 	check(guard.mode == guard.Mode.PATROL and drop.item == card,"distant card does not divert patrol or dispatch")
 	other.move_toward_point(point + Vector2(100,0),0.2,encounter.ESCORT_SPEED)
 	stage._scan_drops(0.25)
+	stage._scan_drops(2.0)
 	check(encounter._dispatch == other and other.mode == other.Mode.RETURN and other.cargo.has(card) and not drop.item,"collect in transit without cancelling dispatch")
 	encounter._dispatch = null
 	other.cargo.erase(card)
@@ -190,6 +221,8 @@ func check_patrol() -> void:
 		var pose = other.global_transform
 		drop = place(card,other.global_position - Vector2(18,0))
 		stage._scan_drops(0.25)
+		check(other.pickup_target == drop and drop.item == card,"pickup window in mode %d" % mode)
+		stage._scan_drops(2.0)
 		check(other.mode == mode and other.global_transform == pose and other.cargo.count(card) == 1 and not drop.item,"pickup preserves action %d" % mode)
 		if mode == other.Mode.ESCORT:
 			check(encounter._carrier == other,"pickup preserves escort")
@@ -208,10 +241,16 @@ func check_patrol() -> void:
 	drop.global_position = point - Vector2(40,0)
 	guard._update_behavior(1.0/60)
 	check(guard.global_position.x > point.x and drop.item == card,"no remote transfer")
+	drop.global_position = guard.global_position
+	stage._scan_drops(0.25)
+	stage._scan_drops(1.99)
+	check(guard.pickup_target == drop and drop.item == card,"card remains claimable just before completion")
 	var hand = stage.player.Inventory.Slot.LEFT_HAND
 	var height = stage.player.held_height(hand)
 	check(stage.player.inventory.receive(drop.item,hand,height,height),"player takes card")
 	drop.finish_remote_pickup()
+	stage._scan_drops(0.1)
+	check(not guard.collecting() and stage.player.inventory.item_at(hand) == card,"player keeps contested card")
 	guard._update_behavior(1.0/60)
 	check(not guard.cargo.has(card) and guard.mode == guard.Mode.PATROL,"player wins race")
 	for i in 60:
@@ -247,7 +286,7 @@ func check_patrol() -> void:
 	guard = encounter.units[0]
 	check(guard.cargo.size() == 3 and guard.cargo[1].opens_lock(&"restraint") and not guard.cargo[1].reusable,"restore master key and other cargo")
 	check(guard.mode in [guard.Mode.RETURN,guard.Mode.PATROL],"legacy pickup cancelled on reload")
-	for i in 160:
+	for i in 260:
 		guard._update_behavior(1.0/60)
 		stage._scan_drops(1.0/60)
 		if guard.cargo.size() == 4: break
@@ -269,6 +308,43 @@ func check_patrol() -> void:
 		check(node.settled and node.patrol_delay > 0.0,"loot landing and pickup window")
 	check_ownership()
 	stage.reset_after_custody()
+	check_ownership()
+
+func check_pickup_resume() -> void:
+	var guard = encounter.units[0]
+	var corner: Vector2 = stage.get_node("Floor").active_plan.junction
+	var point: Vector2 = stage.MapFloor.world(corner.x-94,corner.y)
+	guard.global_position = point
+	var ground = place(stage.Loot.master_key(),point + Vector2(24,0))
+	var second = place(stage.Loot.restraint_key(),point + Vector2(25,0))
+	stage._scan_drops(0.25)
+	stage._scan_drops(0.8)
+	check(guard.pickup_target == ground and second.item != null and ground.item != null,"one pickup per guard")
+	second.finish_remote_pickup()
+	var snapshot = stage.RunState.capture(stage)
+	check(slots._can_restore(snapshot),"save active pickup")
+	var bad = snapshot.duplicate(true)
+	bad.shift.units[0].collecting.elapsed = 2.0
+	check(not slots._can_restore(bad),"reject expired pickup")
+	bad = snapshot.duplicate(true)
+	bad.shift.units[1].collecting = bad.shift.units[0].collecting
+	check(not slots._can_restore(bad),"reject simultaneous claim")
+	check(slots.load_run(self,bytes_to_var(var_to_bytes(snapshot))),"reload during pickup")
+	await scene_changed
+	await physics_frame
+	bind_stage()
+	guard = encounter.units[0]
+	check(guard.collecting() and absf(guard.pickup_elapsed-0.8)<0.05,"resume pickup progress")
+	if not guard.collecting(): return
+	ground = guard.pickup_target
+	var item = ground.item
+	var p = stage.player
+	for slot in p.body._worn.keys(): p.body._remove_binding(slot)
+	p.apply_fitted_posture(p.Posture.SUPINE,ground.global_position)
+	p.inventory.select(p.Inventory.Slot.LEFT_HAND)
+	check(stage.try_interact(ground,&"interact"),"interact during pickup")
+	stage._scan_drops(2.0)
+	check(p.inventory._contents.has(item) and not guard.cargo.has(item) and not guard.collecting(),"player wins after reload")
 	check_ownership()
 
 func check_private_pockets() -> void:
@@ -319,6 +395,11 @@ func run() -> void:
 	await physics_frame
 	bind_stage()
 	check_private_pockets()
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	bind_stage()
+	await check_pickup_resume()
 	unload_current_scene()
 	if ResourceLoader.exists(slots.DEBUG_MAP):
 		change_scene_to_file(slots.DEBUG_MAP)

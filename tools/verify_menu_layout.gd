@@ -295,6 +295,17 @@ func run() -> void:
 		var book = menu.get_node("FieldGuide")
 		check(paused and not menu.panel.visible and book.back.text == "返回暂停菜单","pause: field guide overlays paused run")
 		check(root.get_visible_rect().encloses(book.back.get_global_rect()), "pause: guide back button on screen")
+		var alert = current_scene.get_node("PatrolEncounter").alert
+		var prior: int = alert.value
+		check(book.preview_alert == prior, "pause: guide starts at current alert")
+		tap(book.tabs[Guide.Page.TRAPS])
+		await _settle()
+		var controls: Array = book.reader.find_children("*","Button",true,false).filter(func(b):return b.accessibility_name.begins_with("警戒 "))
+		check(controls.size() == 4, "pause: pressure plate alert options")
+		if not controls.is_empty():
+			tap(controls.front() if prior >= 70 else controls.back())
+			await _settle()
+			check(book.preview_alert != prior and alert.value == prior and paused, "pause: preview never changes run alert")
 		tap(book.tabs[Guide.Page.ITEMS])
 		await _settle()
 		book.search.text = "锐利的针"

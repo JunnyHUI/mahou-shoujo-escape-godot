@@ -2,16 +2,24 @@ extends Button
 
 const Face := preload("res://factory/command_face.gd")
 const Style := Face.Style
+const Playfield := preload("res://factory/playfield.gd")
+const Sticks := preload("res://factory/touch_sticks.gd")
 
 signal swap_requested(source: Button, destination: Button)
 signal charge_started
 signal charge_released
+signal charge_aimed(axis: Vector2)
+signal charge_canceled
 
 const HOLD_SECONDS := 0.2
 var charge_slot := false
 var _waiting := false
 var _charging := false
 var _elapsed := 0.0
+var _charge_finger := -1
+var _aim_finger := -1
+var _touch_origin := Vector2.ZERO
+var _aim_origin := Vector2.ZERO
 var _targeted := false
 var aiming := false:
 	set(value):
@@ -26,6 +34,8 @@ var _named := false
 
 func _ready() -> void:
 	set_process(false)
+	set_process_input(false)
+	set_process_unhandled_input(false)
 	mouse_exited.connect(_clear_target)
 
 func fit_tile(tile: Vector2, split: bool) -> void:
@@ -51,20 +61,48 @@ func glyph_center() -> Vector2:
 	return (skin.get_offset() + (size - skin.get_minimum_size()) * .5).round()
 
 func _gui_input(event: InputEvent) -> void:
-	if not charge_slot or not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+	if not charge_slot: return
+	# Only the first finger generates mouse events. Use the real contact for either press order.
+	var touch := event is InputEventScreenTouch
+	if not touch and (not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
 	if event.pressed:
-		_waiting = not disabled
+		if disabled or _waiting or _charging: return
+		_waiting = true
 		_elapsed = 0.0
 		# The number corner remains a drag handle even after a long press.
-		set_process(_waiting and not Rect2(0, 0, 22, 22).has_point(event.position))
+		var can_charge := not Rect2(0, 0, 22, 22).has_point(event.position)
+		set_process(can_charge)
+		if touch:
+			_charge_finger = event.index
+			_touch_origin = get_global_transform_with_canvas() * event.position
+			set_process_input(can_charge)
+			set_process_unhandled_input(can_charge)
 	else:
+		if (event.index if touch else -1) != _charge_finger: return
 		if _waiting and not event.canceled and not disabled and Rect2(Vector2.ZERO, size).has_point(event.position):
 			charge_started.emit()
 			charge_released.emit()
+		elif _charging and event.canceled:
+			charge_canceled.emit()
 		elif _charging:
 			charge_released.emit()
 		_clear_press()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and event.index != _charge_finger and _aim_finger == -1:
+		if Playfield.rect(get_viewport_rect().size).has_point(event.position):
+			_aim_finger = event.index
+			_aim_origin = event.position
+			get_viewport().set_input_as_handled()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not event.pressed and event.index == _aim_finger:
+		_aim_finger = -1
+		charge_aimed.emit(Vector2.ZERO)
+	elif event is InputEventScreenDrag and event.index == (_aim_finger if _aim_finger >= 0 else _charge_finger):
+		var offset: Vector2 = event.position - (_aim_origin if _aim_finger >= 0 else _touch_origin)
+		charge_aimed.emit(offset.normalized() if offset.length() >= Sticks.MOVE_ENGAGE else Vector2.ZERO)
 
 func _process(delta: float) -> void:
 	_elapsed += delta
@@ -76,12 +114,18 @@ func _process(delta: float) -> void:
 			charge_started.emit()
 
 func _clear_press() -> void:
+	if _charge_finger >= 0:
+		_charge_finger = -1
+		_aim_finger = -1
+		set_process_input(false)
+		set_process_unhandled_input(false)
+		charge_aimed.emit(Vector2.ZERO)
 	set_process(false)
 	_waiting = false
 	_charging = false
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
-	if _charging or get_tree().paused:
+	if _charging or is_processing_input() or get_tree().paused:
 		return null
 	_clear_press()
 	var preview := Control.new()

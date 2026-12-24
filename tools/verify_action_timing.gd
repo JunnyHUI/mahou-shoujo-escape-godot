@@ -132,7 +132,12 @@ func check_bolts(p: Actor, magic) -> void:
 	p._advance_cooldowns(1.0)
 	p._start_cooldown(key,0.10)
 	magic._process(Tick)
-	press(KEY_2)
+	# The debug loadout can have more spells than numbered shortcuts.
+	if magic.bolt.get_index() >= magic.Keys.spell_codes.size():
+		magic.actions.move_child(magic.bolt,1)
+		magic._number_slots()
+	var bolt_key: Key = magic.Keys.spell_codes[magic.bolt.get_index()]
+	press(bolt_key)
 	key_tap(KEY_L)
 	p.advance_condition(0.12,true)
 	check(p.casting == p.BOLT and is_zero_approx(p.bolt_charge), "held digit keeps ownership and starts charging only at readiness")
@@ -141,7 +146,7 @@ func check_bolts(p: Actor, magic) -> void:
 	p.advance_condition(0.09,true)
 	magic._process(Tick)
 	check(is_equal_approx(meter.cast_fill,p.bolt_charge) and meter.cast_fill > 0 and meter.cast_fill < 1, "charge follows shot strength")
-	press(KEY_2,false)
+	press(bolt_key,false)
 	magic._process(Tick)
 	check(meter.cast_fill == 0 and meter.cooldown_fraction > 0 and meter.clock.visible, "release replaces charge with cooldown")
 	check(shots.size() == 2 and shots.back() > 0.0 and p.mana == before-cost*2, "held digit release fires the charged shot")
@@ -237,6 +242,27 @@ func check_bolts(p: Actor, magic) -> void:
 	p._advance_cooldowns(1.0)
 	p.press_bolt(&"")
 	check(fired.size()==2 and fired[1].is_equal_approx(Vector2.UP),"next shot uses facing again")
+	var damage_samples := []
+	p.bolt_fired.connect(func(_dir,_target,_charge,damage): damage_samples.append(damage))
+	var saved_skills := p.build.skills
+	var expected := [[4,8,12],[5,10,15],[6,12,18],[6,12,18]]
+	for rank in 4:
+		p.build.skills = {&"bolt_mastery":rank} if rank else {}
+		damage_samples.clear()
+		fired.clear()
+		for fraction in [0.0,0.5,1.0]:
+			p._advance_cooldowns(1.0)
+			p.press_bolt(&"bolt_button")
+			if fraction == 0.0: Input.action_press("move_south")
+			if fraction == 0.5: p.aim_touch_bolt(Vector2(-0.5,0.5))
+			p._advance_cast(p.cast_seconds(p.BOLT) * p.BOLT_CHARGE_CASTS * fraction)
+			Input.action_release("move_south")
+			p.release_bolt(&"bolt_button")
+		check(damage_samples == expected[rank], "bolt damage at rank %d: " % rank + str(damage_samples))
+		check(fired.size() == 3 and fired[0].is_equal_approx(Vector2.DOWN if rank == 3 else Vector2.UP), "bolt rear keyboard aim at rank %d" % rank)
+		check(fired.size() == 3 and fired[1].is_equal_approx(Vector2(-1,1).normalized() if rank == 3 else Vector2.LEFT), "bolt touch angle at rank %d" % rank)
+		check(fired.size() == 3 and fired[2].is_equal_approx(Vector2.UP), "bolt resets after aiming at rank %d" % rank)
+	p.build.skills = saved_skills
 
 func run() -> void:
 	root.size = Vector2i(1280,800)

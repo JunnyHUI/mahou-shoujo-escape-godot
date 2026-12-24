@@ -218,7 +218,10 @@ func run():
 	check(second!=knife_item and second.remaining_uses==2 and p.blade_full(),"restore independent floor knife")
 	var original = guard.cargo.duplicate()
 	guard.global_position = ground.global_position
-	guard.collect_drop(ground)
+	guard.begin_pickup(ground)
+	guard.advance_pickup(guard.PICKUP_SECONDS * 0.5)
+	check(second.usable() and ground.item == second,"blade stays usable during pickup")
+	guard.advance_pickup(guard.PICKUP_SECONDS * 0.5)
 	check(not second.usable() and not ground.item and guard.cargo==original,"patrol pickup dispels only the floor knife")
 	q.magic_hud._process(0)
 	check(not q.magic_hud.buttons[p.Talents.BLADE].disabled and p.magic_knife==knife_item,"pickup immediately frees capacity")

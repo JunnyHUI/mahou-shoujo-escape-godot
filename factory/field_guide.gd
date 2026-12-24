@@ -17,6 +17,7 @@ const Muted := Color("#99a7c9")
 const Rule := Color("#343b59")
 
 var start_in_help := false
+var preview_alert := 0
 var return_label := "返回主页"
 var page := Page.BINDINGS
 var tabs: Array[Button] = []
@@ -55,10 +56,10 @@ func _ready() -> void:
 	var masthead := Style.label("基地手册",34,Style.Paper,true)
 	_place(masthead,119,34,217,58)
 	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 12)
-	_place(nav,378,34,765,62)
+	nav.add_theme_constant_override("separation", 6)
+	_place(nav,319,34,886,62)
 	for i in Guide.PAGES.size():
-		var tab := _button(Guide.PAGES[i],112)
+		var tab := _button(Guide.PAGES[i],92)
 		tab.toggle_mode = true
 		tab.add_theme_font_size_override("font_size",23)
 		_flat_tab(tab)
@@ -239,7 +240,7 @@ func _catalog(category: Page) -> Array:
 		var entries := Guide.entries(category)
 		for entry in entries:
 			var fields := PackedStringArray([entry.group,entry.get("keywords","")])
-			for section: Dictionary in [entry.get("facts",{}),entry.sections]:
+			for section: Dictionary in [entry.get("facts",{}),entry.sections] + entry.get("bands",{}).values():
 				for key in section:
 					fields.append(str(key))
 					fields.append(str(section[key]))
@@ -436,7 +437,7 @@ func _exhibit(preferred: int) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",32)
 	reader.add_child(row)
-	var has_model := active.has("variants") or (active.has("item") and active.item.inspect_model != null)
+	var has_model := active.has("model") or active.has("variants") or (active.has("item") and active.item.inspect_model != null)
 	if has_model:
 		studio = Exhibit.new()
 		scroll.drag_surface = studio
@@ -488,8 +489,13 @@ func _exhibit(preferred: int) -> void:
 	if active.has("variants"):
 		_grade(preferred if preferred >= 0 else choice)
 	else:
-		_facts(active.facts)
-		if has_model:
+		if active.has("bands"):
+			_alert_choices(info)
+		else:
+			_facts(active.facts)
+		if active.has("model"):
+			studio.show_model(load(active.model),false,true)
+		elif has_model:
 			studio.show_model(active.item.inspect_model,active.item.display_upright,active.item.pixel_inspection)
 	_rule(reader)
 
@@ -501,6 +507,30 @@ func _draw_medallion(art: Control) -> void:
 	for i in 4:
 		var dir := Vector2.from_angle(i * PI / 2)
 		art.draw_line(center + dir*92,center + dir*108,Style.QualityInk[grade],2,true)
+
+func _alert_choices(info: Control) -> void:
+	var row := HBoxContainer.new()
+	info.add_child(row)
+	info.move_child(row,0)
+	row.add_child(Style.label("警戒",19,Muted))
+	var group := ButtonGroup.new()
+	var selected: int = active.bands.keys().front()
+	for threshold: int in active.bands:
+		if threshold <= preview_alert: selected = threshold
+		var button := _button(str(threshold),48)
+		button.add_theme_font_size_override("font_size",19)
+		button.toggle_mode = true
+		button.button_group = group
+		button.size_flags_horizontal = SIZE_EXPAND_FILL
+		button.accessibility_name = "警戒 %d" % threshold
+		_flat_tab(button)
+		row.add_child(button)
+		button.pressed.connect(func():
+			preview_alert = threshold
+			_facts(active.facts.merged(active.bands[threshold]))
+		)
+	group.get_buttons()[active.bands.keys().find(selected)].button_pressed = true
+	_facts(active.facts.merged(active.bands[selected]))
 
 func _model_choices(info: Control, labels: Array, selected: bool, select: Callable) -> void:
 	var row := HBoxContainer.new()

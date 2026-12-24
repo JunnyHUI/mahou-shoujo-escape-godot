@@ -45,7 +45,7 @@ var note: Label
 var compare: Button
 var summary: Label
 var inherited_effects: Label
-const Stacking := [&"eye",&"sense",&"affinity",&"wave",&"toes",&"luck",&"projection",&"speaker",&"ecstasy",&"miracle"]
+const Stacking := Skills.STACKING
 var empty: Label
 var used := 0
 
@@ -364,8 +364,9 @@ func _select(index: int) -> void:
 	detail_action.add_theme_color_override("font_color", Style.Gold if needed else Art.Jade)
 	goal.position.x = 899 if detail_action.visible else 1125
 	progress.size.x = 122 if detail_action.visible else 318
-	progress.text = "已满级" if level == 3 else ("" if level else "带出同名录像带　") + Skills.progress(count,id)
-	if id == &"miracle" and level < 3: progress.text = "击败铁男"
+	progress.text = Skills.progress(count,id)
+	if id == &"miracle" and level < 3: progress.text = "击败铁男　" + progress.text
+	elif not level: progress.text = "带出同名录像带　" + progress.text
 	progress.add_theme_color_override("font_color", Style.Mint if level == 3 else Style.Gold)
 	goal.text = ["→ 学会", "→ 2 级", "→ 3 级", ""][level]
 	progress.accessibility_name = progress.text + " " + goal.text
@@ -425,9 +426,7 @@ func _paint() -> void:
 	var goals := Skills.thresholds(id)
 	var start: int = goals[level - 1] if level else 0
 	var track := Rect2(755, 680, 274 if detail_action.visible else 500, 8)
-	if id == &"miracle":
-		_meter(track,level,3,Style.Mint if level==3 else Style.Gold)
-	elif level < 3:
+	if level < 3:
 		_meter(track, count - start, goals[level] - start, Style.Gold)
 	else:
 		_meter(track, 1, 1, Style.Mint)

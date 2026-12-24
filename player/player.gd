@@ -64,13 +64,14 @@ const UNLOCK: Spell = preload("res://player/unlock_spell.tres")
 const BOLT: Spell = preload("res://player/magic_bolt_spell.tres")
 # Charge lasts five quick casts at the same casting speed.
 const BOLT_CHARGE_CASTS := 5.0
-const BOLT_MIN_DAMAGE := 3
-const BOLT_MAX_DAMAGE := 9
+const BOLT_MIN_DAMAGE := 4
+const BOLT_FULL_MULTIPLIER := 3
 const BOLT_DEVIATION_PER_LEVEL := 0.15
 signal bolt_fired(direction: Vector2, target: Node2D, charge: float, damage: int)
 var bolt_charge := 0.0
 var bolt_front := Vector2.ZERO
 var bolt_aim := Vector2.ZERO
+var _bolt_touch_axis := Vector2.ZERO
 var _bolt_source: StringName
 var _pending_bolt := {}
 var bolt_pending: bool:
@@ -748,6 +749,10 @@ func bolt_press_window() -> bool:
 	var left := cooldown_left(BOLT)
 	return left > 0.0 and left <= Techniques.PRESS_WINDOW
 
+func bolt_damage(charge: float) -> int:
+	var base: int = BOLT_MIN_DAMAGE + Talents.Skills.BOLT_BONUS[build.skill(&"bolt_mastery")]
+	return roundi(lerpf(base, base * BOLT_FULL_MULTIPLIER, charge))
+
 func press_bolt(source: StringName, target: Node2D = null) -> void:
 	if (bolt_press_window() and not busy_for_spell() and not restraint_controls
 			and mana >= spell_cost(BOLT) and cast_method(BOLT) != Spell.Method.NONE):
@@ -843,9 +848,9 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 				target = null
 				if spell_rng.randf() < level * BOLT_DEVIATION_PER_LEVEL:
 					direction = direction.rotated(deg_to_rad(spell_rng.randf_range(-30.0, 30.0)))
-			var damage := roundi(lerpf(BOLT_MIN_DAMAGE, BOLT_MAX_DAMAGE, bolt_charge))
-			bolt_fired.emit(direction, target if is_instance_valid(target) else null, bolt_charge, damage)
+			bolt_fired.emit(direction, target if is_instance_valid(target) else null, bolt_charge, bolt_damage(bolt_charge))
 		_bolt_source = &""
+		_bolt_touch_axis = Vector2.ZERO
 		bolt_aim = Vector2.ZERO
 		bolt_front = Vector2.ZERO
 		bolt_charge = 0.0
@@ -915,11 +920,28 @@ func preserve_arm_cast() -> void:
 		_arm_method=cast_method(casting)
 		_arm_chance=cast_chance(casting,_arm_method)
 
+func aim_touch_bolt(axis: Vector2) -> void:
+	# A released shot can still be chanting. Keep its last direction until it fires.
+	if casting == BOLT and _bolt_source != &"bolt_button": return
+	_bolt_touch_axis = axis
+	if casting == BOLT and not axis.is_zero_approx():
+		_aim_bolt()
+
+func cancel_touch_bolt() -> void:
+	if _pending_bolt.get("source") == &"bolt_button":
+		clear_bolt_press()
+	if casting == BOLT and _bolt_source == &"bolt_button":
+		cancel_cast()
+
 func _aim_bolt() -> void:
 	if capture_arm or steering_decoy or restraint_controls: return
-	var input := movement_keys()
+	var input := _bolt_touch_axis
+	if input.is_zero_approx(): input = movement_keys()
 	if input.is_zero_approx(): input = movement_stick(true)
 	if input.is_zero_approx(): return
+	if build.skill(&"bolt_mastery") >= 3:
+		bolt_aim = input.normalized()
+		return
 	if bolt_front.is_zero_approx(): bolt_front = Vector2.UP.rotated(marker.global_rotation)
 	var angle := bolt_front.angle_to(input)
 	# Straight back has no preferred side. Keep the previous aim on that boundary.

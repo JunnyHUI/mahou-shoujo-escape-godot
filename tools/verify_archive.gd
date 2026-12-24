@@ -372,6 +372,10 @@ func common_choice() -> void:
 		if button.accessibility_name == Menu.Skills.NAMES[&"power"]: press(button)
 	await process_frame
 	check(available == Menu.Skills.COMMON.size() and menu.selected == &"power","common selection grid")
+	var mastery: Button = menu.tape_cards[&"bolt_mastery"]
+	check(mastery.get_rect().end.y < 648, "bolt mastery clears redemption panel")
+	for other in menu.tape_cards.values():
+		if other != mastery: check(not mastery.get_rect().intersects(other.get_rect()), "bolt mastery clears other tapes")
 	var plumber: Button = menu.tape_cards[&"plumber"]
 	check(plumber.get_rect().end.y < 648 and not plumber.get_rect().intersects(menu.tape_cards[&"power"].get_rect()),"common grid clears redemption panel")
 	press(plumber)

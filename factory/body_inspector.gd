@@ -1107,7 +1107,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		elif near_hook: notes.text = "勾住拉链后起身"
 		if not item and not body.can_wear_suit(): notes.text = "后背只能用直臂缚。"
 	elif body.covered_by_tape(selected):
-		notes.text = "先挣脱外层胶带。"
+		notes.text = "先去掉外层胶带。"
 	elif body.covered_by_armbinder(selected):
 		if selected in Binding.TAPE_SLOTS:
 			notes.text += "\n" + body.arm_cover_name() + "覆盖 · 无法借力"

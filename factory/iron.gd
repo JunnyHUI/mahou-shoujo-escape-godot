@@ -1,6 +1,7 @@
 extends "res://factory/patrol.gd"
 
 enum Act { FREE, CLAW, SWEEP, PULSE, WINDUP, CHARGE, HOLD, BREACH, JAB, LEAD, HAMMER, ANCHOR }
+const Openable := preload("res://factory/openable.gd")
 const Lanes := preload("res://factory/iron_lanes.gd")
 const MAX_HP := 330
 const HAMMER_RADIUS := 60.0
@@ -155,11 +156,11 @@ func push_back(motion: Vector2) -> void:
 	else:
 		super(motion.limit_length(5))
 
-func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, from_dazzle := false) -> void:
+func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, source := HitSource.DIRECT) -> void:
 	if health <= 0: return
 	peace = 0
 	if damage>0 and actor.invisible_left<=0 and down_left<=0 and not pursuing_decoy: tactics.hit_left = Tactics.STALL
-	if knock_down and not from_dazzle:
+	if knock_down and source!=HitSource.DAZZLE:
 		knock_down = interrupt_guard <= 0 and down_left <= 0
 		if knock_down:
 			duration = minf(duration,.6)
@@ -168,16 +169,19 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, from_dazz
 	if health <= damage or knock_down:
 		shield_left = 0
 		release()
-	super(damage,knock_down,duration,from_dazzle)
+	super(damage,knock_down,duration,source)
 	if health > 0 and phase_for_health() > phase:
 		phase = phase_for_health()
 		status_changed.emit()
-	if act == Act.HOLD:
-		hp = maxf(0,hp-damage)
-		if hp <= 0: break_free()
+	grip_damage(damage)
+
+func controlling() -> bool:
+	return act in [Act.CLAW,Act.JAB,Act.LEAD,Act.HOLD,Act.SWEEP,Act.HAMMER,Act.WINDUP,Act.CHARGE] or special.phase!=special.Phase.IDLE
 
 func release() -> void:
 	if actor.capture_arm == self:
+		if encounter.can_engage() and not actor.being_escorted:
+			encounter.support.grace = encounter.support.GRACE
 		_art.resolve(self,actor.global_position,false)
 		actor.capture_arm = null
 		controls.detach()
@@ -196,7 +200,9 @@ func break_free() -> void:
 	world.miracle.say("break")
 
 func grip_damage(amount: float) -> void:
-	take_hit(ceili(amount),false)
+	if act != Act.HOLD: return
+	hp = maxf(0,hp-ceili(amount))
+	if hp <= 0: break_free()
 
 func grab() -> void:
 	if actor.capture_arm or actor.being_escorted or actor.invisible_left > 0 or actor.body.miracle_rank: return
@@ -448,7 +454,7 @@ func _update_behavior(delta: float) -> void:
 			if lure_time >= [1.2,.6,.3][fooled]:
 				fooled = mini(2,fooled+1)
 				provoked_chase = true
-				pursuing_decoy = false
+				_target_decoy(false)
 				lure_time = 0
 				memory_left = minf(memory_left,2)
 		else: lure_time = 0
@@ -532,11 +538,11 @@ func _advance_charge(delta: float) -> void:
 		landed = actor.invisible_left <= 0 and not _dodged()
 		if landed:
 			_hit_player(22,true,aim*14)
+	elif obstacle in encounter.units:
+		obstacle.stagger(2.0,aim*18.0)
 	elif obstacle:
-		var door = obstacle if obstacle in world.openables else obstacle.get_parent()
-		if obstacle in encounter.units:
-			obstacle.take_hit(0,true,2)
-		elif door in world.openables and door!=encounter.exit_gate and door.has_method("break_panel"):
+		var door = obstacle if obstacle is Openable else obstacle.get_parent()
+		if door is Openable and door in world.openables and door!=encounter.exit_gate and door.has_method("break_panel"):
 			door.break_panel()
 		else:
 			heat = minf(100,heat+30)
@@ -565,6 +571,18 @@ func _hit_player(damage: float, knockdown: bool, shove := Vector2.ZERO) -> void:
 func _dodged() -> bool:
 	return actor.step.active or actor.dodge_attack()
 
+func _inside_strike(offset: Vector2) -> bool:
+	if act==Act.HAMMER: return offset.length_squared()<=HAMMER_RADIUS*HAMMER_RADIUS
+	return offset.length_squared()<=SWEEP_RADIUS*SWEEP_RADIUS and absf(aim.angle_to(offset))<=SWEEP_HALF
+
+func _strike_patrols() -> void:
+	for other in encounter.units:
+		if other==self or other.health<=0 or other.is_queued_for_deletion(): continue
+		var offset: Vector2 = other.global_position-global_position
+		if not _inside_strike(offset) or not has_line_to(other.global_position): continue
+		if act==Act.HAMMER: other.stagger(1.5)
+		else: other.stagger(1.0,offset.normalized()*12.0)
+
 func _resolve_strike(offset: Vector2) -> void:
 	var distance := offset.length()
 	var hit := false
@@ -587,8 +605,8 @@ func _resolve_strike(offset: Vector2) -> void:
 				actor.delay_active_spells(2)
 		Act.SWEEP,Act.HAMMER:
 			var slam := act==Act.HAMMER
-			var inside := distance<=HAMMER_RADIUS if slam else distance<=SWEEP_RADIUS and absf(aim.angle_to(offset))<=SWEEP_HALF
-			hit = inside and not _dodged()
+			_strike_patrols()
+			hit = _inside_strike(offset) and not _dodged()
 			_art.resolve(self,actor.global_position,hit)
 			if hit:
 				var damage := (25 if distance<=CORE_RADIUS else 10) if slam else 16
@@ -667,9 +685,6 @@ func _start_attack(move: Act, offset: Vector2) -> bool:
 	follow = false
 	echo_action = true
 	return true
-
-func _box_action(delta: float) -> void:
-	_animate_travel(delta,0)
 
 func description() -> String:
 	return super()+"\n阶段 %d · 热量 %d / 100" % [phase,roundi(heat)]+"\n捕缚强化  %d / 4" % upgrade

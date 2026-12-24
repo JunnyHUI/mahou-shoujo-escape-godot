@@ -29,6 +29,7 @@ const BURST_RADIUS := 48.0
 @onready var area_aim := preload("res://factory/area_aim.gd").new()
 @onready var throw_button: Button = $Overlay/Location/InventoryBar.throw_button
 var _aim_screen := Vector2.INF
+var _aim_finger := -1
 const INFO_RANGE := 20.0
 enum Detail { BED, WALL, DOOR, OPEN_DOOR, LOCKER, OPEN_LOCKER, KNOB, CREVICE, READER, DRONE, BOX, RACK, CRATE }
 const BED_INFO := ["单人床", "", Detail.BED]
@@ -86,6 +87,7 @@ var hold_target: Node2D:
 		player.steady_interaction(next != null)
 # A list click starts a timed interaction without a physical button to hold.
 var _hold_source: StringName = &""
+var _hold_finger := -1
 var _hold_slot := -1
 var _hold_relocates := false
 var _nudging := false
@@ -142,10 +144,7 @@ func _ready() -> void:
 	if locker: pickups.append(locker.shelf)
 	for fixture in $Equipment.get_children():
 		if fixture is WallCrevice:
-			crevices.append(fixture)
-			pickups.append(fixture)
-			fixture.dislodged.connect(_drop_from_crevice.bind(fixture))
-			fixture.contents_changed.connect(perception.item_placed.bind(fixture))
+			_register_crevice(fixture)
 	for ground: GroundPickup in $GroundItems.get_children():
 		ground.stock(ground.initial_item, player.support_height_at)
 		_register_ground(ground)
@@ -323,12 +322,15 @@ func _dazzle() -> void:
 	if immune: result += (" · " if hits else "") + "%d 个目标免疫" % immune
 	player.report_action("耀光 · " + (result if result else "未命中"), &"info", Actor.Talents.DAZZLE)
 
+func _burst_reaches(point: Vector2, target: Vector2) -> bool:
+	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point,target)
+
 func _burst(point: Vector2) -> void:
 	for arm in capture_arms:
-		if arm.global_position.distance_to(point)<=BURST_RADIUS:arm.take_hit(12)
+		if _burst_reaches(point,arm.global_position): arm.take_hit(12)
 	for unit: Patrol in $PatrolEncounter.enemies:
-		if unit.global_position.distance_to(point) <= BURST_RADIUS:
-			unit.take_hit(12, false)
+		if _burst_reaches(point,unit.global_position):
+			unit.take_hit(12, false, 0.0, Patrol.HitSource.AREA)
 	spell_fx.flash(Actor.Spell.Effect.BURST, point, BURST_RADIUS)
 
 func _held_capsule() -> ShockCapsule:
@@ -354,6 +356,7 @@ func _on_throw_toggled(active: bool) -> void:
 
 func _reset_preview() -> void:
 	_aim_screen = Vector2.INF
+	_aim_finger = -1
 	area_aim.hide()
 
 func _cancel_aim() -> void:
@@ -361,7 +364,7 @@ func _cancel_aim() -> void:
 	throw_button.button_pressed = false
 
 func _area_point(screen: Vector2) -> Vector2:
-	if not Playfield.rect(get_viewport_rect().size).has_point(screen) or get_viewport().gui_get_hovered_control():
+	if not Playfield.rect(get_viewport_rect().size).has_point(screen) or (_aim_finger < 0 and get_viewport().gui_get_hovered_control()):
 		return Vector2.INF
 	return get_canvas_transform().affine_inverse() * screen
 
@@ -388,9 +391,9 @@ func _update_area_preview() -> void:
 		var reach: float = ShockCapsule.THROW_REACH[player.body.arm_grade]
 		area_aim.present(player.global_position, at, reach, ShockCapsule.RADIUS, at.is_finite() and _throw_allowed(at))
 
-func _finish_area_drag(event: InputEventMouseButton) -> void:
-	_aim_screen = Vector2.INF
+func _finish_area_drag(event: InputEvent) -> void:
 	var point := _area_point(event.position)
+	_reset_preview()
 	if event.canceled or not point.is_finite():
 		_cancel_aim()
 	elif throw_button.button_pressed:
@@ -433,7 +436,7 @@ func _resolve_capsule(at: Vector2) -> void:
 	for unit: Patrol in $PatrolEncounter.enemies:
 		if unit.global_position.distance_to(at) <= ShockCapsule.RADIUS and $RoomSight.clear_between(at,unit.global_position):
 			if unit.health > 0: count += 1
-			unit.take_hit(0,true,ShockCapsule.SECONDS)
+			unit.take_hit(0,true,ShockCapsule.SECONDS,Patrol.HitSource.AREA)
 	var result := "击晕 %d 个目标" % count if count else "未命中"
 	player.report_action("震荡弹 · " + result, &"info", preload("res://items/shock_capsule.tres"), result)
 
@@ -622,13 +625,20 @@ func _door_info(door: Openable) -> Array:
 		return [door_names[door], hint, Detail.OPEN_DOOR if door.opened else Detail.DOOR, "刷卡门"]
 	var status := "已上锁 · " if door.has_lock else ""
 	if door is HingedDoor:
+		if door.breached: return [door_names[door], "门板已损坏", Detail.OPEN_DOOR, "转门"]
 		var state := "已打开" if door.opened else "向走廊开 · 右侧铰链"
 		return [door_names[door], status + state, Detail.KNOB, "转门"]
 	var i := int(door.opened)
 	return [door_names[door], status + DOOR_DETAILS[i], Detail.OPEN_DOOR if door.opened else Detail.DOOR, "推拉门"]
 
+func _register_crevice(site: WallCrevice) -> void:
+	crevices.append(site)
+	pickups.append(site)
+	site.dislodged.connect(_drop_from_crevice.bind(site))
+	site.contents_changed.connect(perception.item_placed.bind(site))
+
 func _drop_from_crevice(item: Actor.Item, source: WallCrevice) -> void:
-	_drop_item(item, false, source.global_position, WallCrevice.INWARD)
+	_drop_item(item, false, source.global_position, source.inward)
 
 func nearby_crevice() -> WallCrevice:
 	var closest: WallCrevice
@@ -818,7 +828,7 @@ func _blocked(reason: String) -> bool:
 	player.action_reported.emit(reason, &"blocked")
 	return false
 
-func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
+func try_interact(target: Node2D, source: StringName, nudge := false, finger := -1) -> bool:
 	if player.locked or player.restraint_controls or bed.transferring or player.posture_target >= 0 or _hold_slot >= 0:
 		if source == &"move_to_pointer": return false
 		return _blocked("动作进行中")
@@ -875,6 +885,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 	player.voluntary_action.emit()
 	hold_target = target
 	_hold_source = source
+	_hold_finger = finger
 	_hold_slot = slot
 	_nudging = nudge
 	_hold_item = _interaction_item(target, slot)
@@ -891,6 +902,7 @@ func _cancel_hold(completed := false) -> void:
 			player.action_reported.emit("操作中断", &"info")
 	hold_target = null
 	_hold_source = &""
+	_hold_finger = -1
 	_hold_slot = -1
 	_nudging = false
 	_hold_item = null
@@ -922,7 +934,7 @@ func _interrupt_actions() -> void:
 
 func _advance_hold(delta: float) -> void:
 	if (not is_instance_valid(hold_target) or bed.transferring or player.posture_target >= 0
-			or (_hold_source != &"" and not Input.is_action_pressed(_hold_source))
+			or (_hold_finger < 0 and _hold_source != &"" and not Input.is_action_pressed(_hold_source))
 			or interaction_slot(hold_target, _nudging) != _hold_slot
 			or (not _nudging and _relocates(hold_target, _hold_slot) != _hold_relocates)
 			or _interaction_item(hold_target, _hold_slot) != _hold_item):
@@ -1049,7 +1061,7 @@ func begin_door_pick(target: Openable, slot: int, saved := {}) -> void:
 		if result==PickTrial.Result.OPEN and not _unlock_fixture(target):return
 		player.inventory.use_held(slot)
 		player.report_action(message if result==PickTrial.Result.OPEN else "开锁失败", &"unlock" if result==PickTrial.Result.OPEN else &"blocked", tool)
-		player.action_resolved.emit(result==PickTrial.Result.OPEN), part, saved)
+		player.action_resolved.emit(result==PickTrial.Result.OPEN), part, saved, 3 if target in door_names or target.is_mechanical_safe else 0)
 	trial.door_index = openables.find(target)
 	trial.tool_slot = slot
 
@@ -1117,7 +1129,7 @@ func _notification(what: int) -> void:
 		_approach_left = 0.0
 		_tap_detail = -1
 		if is_node_ready(): _cancel_aim()
-		if not (player and player.menu_paused):
+		if _hold_finger >= 0 or not (player and player.menu_paused):
 			_cancel_hold()
 
 func _input(event: InputEvent) -> void:
@@ -1132,18 +1144,30 @@ func _input(event: InputEvent) -> void:
 			if event.is_action(action):
 				_tap_detail = -1
 				break
-	if _aim_screen.is_finite() and event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+	if event is InputEventScreenDrag or (event is InputEventScreenTouch and not event.pressed):
+		if event.index == _aim_finger:
+			if event is InputEventScreenDrag:
+				_aim_screen = event.position
+			else:
+				_finish_area_drag(event)
+			get_viewport().set_input_as_handled()
+			return
+		if event.index == _hold_finger and event is InputEventScreenTouch:
+			_cancel_hold()
+		if walk_stick.contacts.has(event.index):
+			walk_stick.touch(event)
+	if _aim_finger < 0 and _aim_screen.is_finite() and event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		if event is InputEventMouseMotion:
 			_aim_screen = event.position
 		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 			_finish_area_drag(event)
 			get_viewport().set_input_as_handled()
 			return
-	if event.device == InputEvent.DEVICE_ID_EMULATION and not walk_stick.contacts.is_empty():
+	if event.device == InputEvent.DEVICE_ID_EMULATION and walk_stick.contacts.has(-1):
 		if event is InputEventMouseMotion:
-			walk_stick.drag(0,event.position)
+			walk_stick.drag(-1,event.position)
 		elif event is InputEventMouseButton and not event.pressed:
-			walk_stick.end(0,event.canceled)
+			walk_stick.end(-1,event.canceled)
 	if event.is_action_released("cast_bolt"):
 		player.release_bolt(&"cast_bolt")
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed:
@@ -1164,7 +1188,7 @@ func _input(event: InputEvent) -> void:
 		elif event is InputEventMouseMotion and dragged:
 			_tap_detail = -1
 			player.pointer_steering = walk_stick.contacts.is_empty()
-	if _hold_source != &"" and event.is_action_released(_hold_source):
+	if _hold_finger < 0 and _hold_source != &"" and event.is_action_released(_hold_source):
 		_cancel_hold()
 	elif _hold_source == &"move_to_pointer" and hold_target is Openable and event is InputEventMouseMotion:
 		var inverse := get_canvas_transform().affine_inverse()
@@ -1177,16 +1201,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		aimed_spell = null
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventMouse and not Playfield.rect(get_viewport_rect().size).has_point(event.position):
+	var extra: bool = $InputDevice.extra_press(event)
+	if (event is InputEventMouse or extra) and not Playfield.rect(get_viewport_rect().size).has_point(event.position):
 		return
-	if event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
-		if event.device == InputEvent.DEVICE_ID_EMULATION and (throw_button.button_pressed or aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]):
+	if extra or (event is InputEventMouseButton and event.is_action_pressed("move_to_pointer")):
+		var aiming := _aim_screen.is_finite()
+		if not aiming and (extra or event.device == InputEvent.DEVICE_ID_EMULATION) and (throw_button.button_pressed or aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]):
+			_aim_finger = event.index if extra else -1
 			_aim_screen = event.position
 			get_viewport().set_input_as_handled()
 			return
-		if aimed_spell:
+		if not aiming and aimed_spell:
 			_cast_at(get_canvas_transform().affine_inverse() * event.position)
 			get_viewport().set_input_as_handled()
+			return
+		if extra or aiming:
+			if not player.movement_locked and not player.restraint_controls:
+				_begin_steering(event)
+				get_viewport().set_input_as_handled()
 			return
 	if $PatrolEncounter.is_towing() and event.is_action_pressed("move_to_pointer"):
 		_begin_steering(event)
@@ -1257,14 +1289,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_tap_screen = event.position
 			_tap_time = 0.0
 			if event.device == InputEvent.DEVICE_ID_EMULATION:
-				walk_stick.begin(0,event.position)
+				walk_stick.begin(-1,event.position)
 		else:
 			_begin_steering(event)
 		get_viewport().set_input_as_handled()
 
-func _begin_steering(event: InputEventMouseButton) -> void:
-	if event.device == InputEvent.DEVICE_ID_EMULATION:
-		walk_stick.begin(0,event.position)
+func _begin_steering(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		walk_stick.touch(event)
+	elif event.device == InputEvent.DEVICE_ID_EMULATION:
+		walk_stick.begin(-1,event.position)
 	else:
 		player.pointer_steering = true
 

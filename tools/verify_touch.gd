@@ -106,6 +106,16 @@ func check_grip(s,hud) -> void:
 	tap(hud.door_prompt)
 	check(not door.is_gripped(),"second release tap must not grab the handle again")
 	await process_frame
+	var prompt: Vector2 = hud.door_prompt.get_global_rect().get_center()
+	finger(3,at,true)
+	finger(0,prompt,true)
+	finger(0,prompt,false)
+	check(door.is_gripped() and not p.pointer_steering,"grip with second finger leaves the stick in control")
+	finger(3,at,false)
+	await process_frame
+	tap(hud.door_prompt)
+	check(not door.is_gripped(),"release second-finger grip")
+	await process_frame
 	# Same-contact dragging and a fresh stick stroke must never drive the door together.
 	var grab_at: Vector2 = hud.door_prompt.get_global_rect().get_center()
 	finger(0,grab_at,true)
@@ -144,10 +154,30 @@ func check_grip(s,hud) -> void:
 	s.add_child(box)
 	box.install_door()
 	s.openables.append(box.door)
+	for cell in s._cells_in(box.door.map_pointer_bounds().grow(2.0*box.door.HAND_REACH)):
+		cell.openables.append(box.door)
 	await physics_frame
 	p.marker.rotation = PI
 	p.apply_fitted_posture(p.Posture.SUPINE,box.door.interaction_point()+Vector2.DOWN*12)
-	check(box.door.grab(p) and p.inventory.handle_slot==p.Inventory.Slot.FEET,"hook drawer")
+	p.body.equip_binding(&"ankle")
+	await physics_frame
+	await process_frame
+	var drawer_prompt: Vector2 = hud.door_prompt.get_global_rect().get_center()
+	check(hud.prompt_target==box.door and s.needs_hold(box.door),"drawer requires timed grip")
+	finger(3,at,true)
+	finger(0,drawer_prompt,true)
+	finger(3,at,false)
+	s._advance_hold(0.1)
+	check(s.hold_target==box.door and s._held_seconds>=0.1,"lifting stick finger keeps timed grip running")
+	finger(0,drawer_prompt,false,true)
+	check(not s.hold_target and not box.door.is_gripped(),"canceled grip finger stops timed interaction")
+	finger(3,at,true)
+	finger(0,drawer_prompt,true)
+	s._advance_hold(6.0)
+	finger(0,drawer_prompt,false)
+	finger(3,at,false)
+	check(box.door.is_gripped() and p.inventory.handle_slot==p.Inventory.Slot.FEET,"hook drawer after timed grip")
+	p.body.take_off(&"ankle")
 	p.toggle_reverse_mode()
 	finger(0,at,true)
 	drag(0,at+Vector2.DOWN*90)
@@ -215,6 +245,130 @@ func check_map(s) -> void:
 	check(not paused and not map.visible, "tap closes reopened map")
 	await process_frame
 
+func check_touch_bolt(s, magic, field: Vector2) -> void:
+	var p = s.player
+	var slot = magic.bolt
+	var shots := []
+	p.bolt_fired.connect(func(direction, _target, _charge, _damage): shots.append(direction))
+	p.magic_proficiency = 10
+	p.marker.global_rotation = 0
+	p.mana = 80
+	await process_frame
+	await process_frame
+	var center: Vector2 = slot.get_global_rect().get_center()
+	finger(0,center,true)
+	drag(0,center+Vector2(6,3))
+	await create_timer(0.28).timeout
+	check(p.casting == p.BOLT and p.bolt_aim.is_zero_approx(), "bolt: hold ignores thumb jitter")
+	drag(0,center+Vector2(-60,-60))
+	check(p.bolt_aim.is_equal_approx(Vector2(-1,-1).normalized()), "bolt: slide off slot to aim")
+	finger(1,field,true)
+	drag(1,field+Vector2.RIGHT*80)
+	check(p.bolt_aim.is_equal_approx(Vector2.RIGHT) and s.walk_stick.contacts.is_empty(), "bolt: second contact aims without walking")
+	finger(1,field+Vector2.RIGHT*80,false)
+	check(p.casting == p.BOLT and shots.is_empty(), "bolt: steering finger cannot fire")
+	finger(0,center+Vector2(-60,-60),false)
+	check(shots.size()==1 and shots[0].is_equal_approx(Vector2.RIGHT), "bolt: release retains last aim and fires once")
+	p._advance_cooldowns(1.0)
+	magic._process(0.0)
+	finger(0,field,true)
+	drag(0,field+Vector2.UP*72)
+	finger(1,center,true)
+	await create_timer(0.28).timeout
+	check(p.casting == p.BOLT and p.bolt_aim.is_equal_approx(Vector2.UP), "bolt: walking finger may press first")
+	drag(1,center+Vector2.LEFT*60)
+	finger(1,center+Vector2.LEFT*60,false)
+	finger(0,field,false)
+	check(shots.size()==2 and shots[1].is_equal_approx(Vector2.LEFT), "bolt: manual aim beats held movement on release")
+	p._advance_cooldowns(1.0)
+	magic._process(0.0)
+	finger(0,center,true)
+	await create_timer(0.28).timeout
+	drag(0,center+Vector2.LEFT*70)
+	finger(0,center,false,true)
+	check(not p.casting and shots.size()==2 and p.bolt_aim.is_zero_approx(), "bolt: cancel clears aim without firing")
+	var handle: Vector2 = slot.get_global_rect().position + Vector2(8,8)
+	finger(0,handle,true)
+	var motion := InputEventScreenDrag.new()
+	motion.position = root.get_final_transform() * (handle+Vector2(60,0))
+	motion.relative = motion.position - root.get_final_transform() * handle
+	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+	check(root.gui_get_drag_data()==slot and not p.casting, "bolt: corner still rearranges spells")
+	finger(0,handle,false,true)
+	p.marker.global_rotation = 0
+	tap(slot)
+	check(shots.size()==3 and shots.back().is_equal_approx(Vector2.UP), "bolt: clean tap has no stale direction")
+	p._advance_cooldowns(1.0)
+	magic._process(0.0)
+	p.magic_proficiency = 0
+	await process_frame
+	await process_frame
+	center = slot.get_global_rect().get_center()
+	finger(0,center,true)
+	drag(0,center+Vector2.RIGHT*70)
+	await create_timer(0.28).timeout
+	check(p.casting == p.BOLT and not root.gui_is_dragging(), "bolt: early slide stays on spell")
+	finger(0,center+Vector2.RIGHT*70,false)
+	p.advance_condition(p.cast_seconds(p.BOLT)+0.1,true)
+	check(shots.size()==4 and shots.back().is_equal_approx(Vector2.RIGHT), "bolt: release during chant keeps the aimed direction")
+	var saved_skills: Dictionary = p.build.skills
+	p.build.skills = {&"bolt_mastery":3}
+	p.marker.global_rotation = 0
+	p._advance_cooldowns(1.0)
+	magic._process(0.0)
+	finger(0,center,true)
+	drag(0,center+Vector2.DOWN*70)
+	await create_timer(0.28).timeout
+	finger(0,center+Vector2.DOWN*70,false)
+	p.advance_condition(p.cast_seconds(p.BOLT)+0.1,true)
+	check(shots.size()==5 and shots.back().is_equal_approx(Vector2.DOWN), "bolt: mastery fires behind from a spell slot drag")
+	p.build.skills = saved_skills
+
+func check_moving_actions(s) -> void:
+	var p = s.player
+	var hud = s.get_node("Overlay/Location")
+	var attacks = hud.get_node("TechniqueBar")
+	var magic = hud.get_node("MagicHUD")
+	var field: Vector2 = p.get_global_transform_with_canvas().origin
+	var punch: Vector2 = attacks.punch.get_global_rect().get_center()
+	var hits := []
+	p.techniques.strike.connect(func(move,_a,_b,_c,_d): hits.append(move))
+	finger(2,punch,true)
+	finger(0,field,true)
+	drag(0,field+Vector2.LEFT*84)
+	await physics_frame
+	await process_frame
+	check(p.techniques.punch_held and hits==[attacks.Move.PUNCH] and p.movement_stick().is_equal_approx(Vector2.LEFT), "punch first then walk with finger zero")
+	finger(2,punch,false)
+	check(not p.techniques.punch_held and p.movement_stick().is_equal_approx(Vector2.LEFT), "letting go of punch preserves movement")
+	finger(0,field,false,true)
+	check(s.walk_stick.contacts.is_empty() and p.movement_stick().is_zero_approx(),"canceled second finger stops walking")
+	await create_timer(0.55).timeout
+	field = p.get_global_transform_with_canvas().origin
+	finger(0,field,true)
+	drag(0,field+Vector2.RIGHT*80)
+	var kick: Vector2 = attacks.kick.get_global_rect().get_center()
+	finger(1,kick,true)
+	finger(1,kick,false)
+	await physics_frame
+	await process_frame
+	check(hits==[attacks.Move.PUNCH,attacks.Move.KICK],"walking then kick hits once")
+	var spell: Vector2 = magic.buttons[p.Talents.BURST].get_global_rect().get_center()
+	finger(1,spell,true)
+	finger(1,spell,false)
+	check(s.aimed_spell==p.Talents.BURST, "arm burst while walking")
+	finger(1,field,true)
+	var to := field + Vector2(0,-70)
+	drag(1,to)
+	drag(0,field+Vector2.DOWN*80)
+	check(s._aim_screen.is_equal_approx(to) and p.movement_stick().is_equal_approx(Vector2.DOWN), "aim and movement have independent contacts")
+	finger(0,field,false)
+	check(s._aim_screen.is_equal_approx(to) and not p.casting, "lifting movement finger cannot cast")
+	finger(1,to,false)
+	check(p.casting==p.Talents.BURST and p.casting_location().is_equal_approx(s.get_canvas_transform().affine_inverse()*to), "aim finger casts burst at final point")
+	p.cancel_cast()
+
 func check_area_aim() -> void:
 	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
 	await scene_changed
@@ -239,6 +393,16 @@ func check_area_aim() -> void:
 	await process_frame
 	await process_frame
 	check(button.is_visible_in_tree() and not s.area_aim.visible,"throw button waits for press")
+	finger(0,origin,true)
+	var throw_at := button.get_global_rect().get_center()
+	finger(1,throw_at,true)
+	finger(1,throw_at,false)
+	finger(1,origin,true)
+	drag(1,at)
+	check(s._aim_screen.is_equal_approx(at),"secondary throw tracks the aiming finger")
+	finger(1,at,false,true)
+	check(s._held_capsule()==capsule and not button.button_pressed and not s.walk_stick.contacts.is_empty(),"canceling the throw preserves movement and item")
+	finger(0,origin,false)
 	tap(button)
 	check(button.button_pressed,"arm throw")
 	finger(0,origin,true)
@@ -249,6 +413,11 @@ func check_area_aim() -> void:
 	# Compare the displayed center to the touch, avoiding cancellation at large world coordinates.
 	var preview: Vector2 = s.area_aim.get_global_transform_with_canvas() * s.area_aim.target
 	check(s.area_aim.radius == capsule.RADIUS and preview.distance_to(at) < 0.01,"preview follows finger")
+	finger(1,origin,true)
+	drag(1,origin + Vector2.LEFT * 80)
+	check(p.movement_stick().is_equal_approx(Vector2.LEFT) and s._aim_screen.is_equal_approx(at),"start moving after aiming without stealing the preview")
+	finger(1,origin,false)
+	check(button.button_pressed and s._held_capsule()==capsule and p.movement_stick().is_zero_approx(),"lifting movement finger keeps throw armed")
 	finger(0,at,false,true)
 	check(not button.button_pressed and s._held_capsule()==capsule and not s.area_aim.visible,"system cancel preserves capsule")
 	tap(button)
@@ -327,7 +496,9 @@ func check_area_aim() -> void:
 	await physics_frame
 	await physics_frame
 	check(not s.area_aim.visible and not p.casting_location().is_finite(),"interrupt clears marker")
+	await check_touch_bolt(s,magic,origin)
 	await check_map(s)
+	await check_moving_actions(s)
 
 func _check_term_list(menu) -> void:
 	check(menu.review.disabled and menu.clear.disabled,"terms: empty draft")
@@ -632,7 +803,20 @@ func run() -> void:
 	drag(0,at+Vector2(0,72))
 	finger(0,at,false)
 	check(lock.hits==2 and lock.misses==0,"one flick")
-	lock.end(lock.Result.CANCEL)
+	var pause = hud.get_node("PauseMenu")
+	finger(0,at,true)
+	finger(1,lock.PAUSE_RECT.get_center(),true)
+	finger(1,lock.PAUSE_RECT.get_center(),false)
+	check(pause.paused_trial==lock and lock.stick.contacts.is_empty(),"second finger pauses lockpick without a strike")
+	if pause.paused_trial==lock: pause._resume()
+	finger(0,at,false)
+	check(lock.hits==2 and lock.misses==0,"resume ignores old lockpick contact")
+	finger(0,at,true)
+	finger(1,lock._close_center(),true)
+	finger(1,lock._close_center(),false)
+	finger(0,at,false)
+	check(not lock.finished.is_valid(),"second finger closes lockpick")
+	if lock.finished.is_valid(): lock.end(lock.Result.CANCEL)
 	await process_frame
 	await check_grip(s,hud)
 	await check_area_aim()

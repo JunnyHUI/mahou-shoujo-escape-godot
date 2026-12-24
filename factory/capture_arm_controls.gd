@@ -1,5 +1,6 @@
 extends Control
 
+const Keys := preload("res://factory/key_bindings.gd")
 const Board := preload("res://factory/struggle_board.gd")
 const Round := Board.Round
 const Sticks := preload("res://factory/touch_sticks.gd")
@@ -25,7 +26,7 @@ func _ready() -> void:
 	button.size = Vector2(158,44)
 	button.focus_mode = FOCUS_NONE
 	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	button.add_theme_font_size_override("font_size",19)
+	button.clip_text = true
 	button.add_theme_stylebox_override("normal",Style.box(Color("#2b4057"),Style.Mint,4,2))
 	button.add_theme_stylebox_override("hover",Style.box(Color("#385775"),Style.Mint,4,2))
 	button.pressed.connect(_toggle)
@@ -39,12 +40,19 @@ func _ready() -> void:
 
 func _sync_controls() -> void:
 	board.set_controls(device.using_touch)
+	_sync_button()
+
+func _sync_button() -> void:
+	var action := "停止" if game else "挣扎"
+	button.text = action if device.using_touch or device.using_gamepad else action + "　" + Keys.label(&"arm_struggle")
+	button.add_theme_font_size_override("font_size",Keys.fit_key(button.get_theme_font("font"),button.text,142,19))
 
 func attach(source, data := {}) -> void:
 	arm = source
 	actor = arm.actor
 	show()
-	button.text="挣扎"
+	_sync_button()
+	button.disabled = _blocked()
 	if data.has("round"):
 		_start(0)
 		for key in Round.SAVE_FIELDS: game.set(key,data.round[key])
@@ -75,10 +83,12 @@ func _layout() -> void:
 	board.global_position = origin
 	sticks.global_position = Vector2.ZERO
 
+func _blocked() -> bool:
+	return actor.locked or actor.escape.target != null or actor.restraint_controls or actor.stamina <= 0 or actor.qte_interrupt_left > 0
+
 func _toggle() -> void:
 	if game: _stop()
-	elif not actor.locked and not actor.escape.target and actor.stamina>0:
-		_start(randi())
+	elif not _blocked(): _start(randi())
 
 func _start(seed_value: int) -> void:
 	used=false
@@ -87,7 +97,7 @@ func _start(seed_value: int) -> void:
 	game.zone_scored.connect(_score)
 	board.round_state=game
 	board.show()
-	button.text="停止"
+	_sync_button()
 
 func _stop() -> void:
 	if not game:return
@@ -97,7 +107,7 @@ func _stop() -> void:
 	board.hide()
 	mouse.clear()
 	sticks.clear()
-	button.text="挣扎"
+	_sync_button()
 
 func _score() -> void:
 	board.score_pulse(game.ends,-1 if game.phase==Round.Phase.FINISHED else 1-game.active_side)
@@ -108,7 +118,7 @@ func _score() -> void:
 func advance(delta: float) -> void:
 	_layout()
 	queue_redraw()
-	button.disabled = actor.locked or actor.escape.target!=null or actor.restraint_controls or actor.stamina<=0 or actor.qte_interrupt_left>0
+	button.disabled = _blocked()
 	if not game:return
 	if button.disabled:
 		_stop()
@@ -134,6 +144,12 @@ func _notification(what: int) -> void:
 		mouse.clear()
 
 func _input(event: InputEvent) -> void:
+	if not arm: return
+	if event is InputEventKey and event.pressed and not event.echo and Keys.matches(event, &"arm_struggle"):
+		if is_visible_in_tree() and actor.capture_arm == arm:
+			_toggle()
+			get_viewport().set_input_as_handled()
+		return
 	if not game:return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if event is InputEventScreenTouch and event.pressed:

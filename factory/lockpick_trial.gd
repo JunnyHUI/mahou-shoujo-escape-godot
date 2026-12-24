@@ -53,7 +53,7 @@ var touch_mode := OS.has_feature("mobile")
 var pad_mode := false
 var rng := RandomNumberGenerator.new()
 
-static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback: Callable, part: StringName = &"", saved := {}) -> Control:
+static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback: Callable, part: StringName = &"", saved := {}, required_hits := 0) -> Control:
 	var trial := new()
 	trial.name = "LockpickTrial"
 	trial._actor = actor
@@ -64,7 +64,7 @@ static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback:
 		if lock is Binding:
 			trial.layout(lock.difficulty, lock.action_dexterity(dex))
 		else:
-			trial.layout(lock.pick_difficulty, dex)
+			trial.layout(lock.pick_difficulty, dex, required_hits)
 		trial.preparation = 0.25 * maxf(1.0, factor)
 		trial.ready_in = trial.preparation
 	else:
@@ -160,9 +160,9 @@ func _input_hint(touch: bool, pad: bool) -> void:
 func _place_face() -> void:
 	face.position = (size * 0.5 + Vector2(-40, -9)).round()
 
-func layout(difficulty: int, dexterity: int) -> void:
+func layout(difficulty: int, dexterity: int, required_hits := 0) -> void:
 	level = clampi(difficulty, 1, LENGTHS.size())
-	var count := level + 1
+	var count := required_hits if required_hits > 0 else level + 1
 	var available := 1.0 - 2.0 * MARGIN - (count - 1) * GAP
 	var length := minf(LENGTHS[level - 1] + 0.004 * maxi(dexterity, 0), available / count)
 	# Sort the free offsets, then add the guaranteed width and gap for each slot.
@@ -200,29 +200,32 @@ func _close_center() -> Vector2:
 func _input(event: InputEvent) -> void:
 	if not finished.is_valid(): return
 	get_viewport().set_input_as_handled()
-	if event is InputEventScreenTouch or event is InputEventScreenDrag:
-		_input_hint(true, false)
-		if event is InputEventScreenTouch and event.pressed:
-			if PAUSE_RECT.has_point(event.position) or event.position.distance_to(_close_center()) <= 30.0: return
-		if not _actor or _actor.qte_input_left <= 0.0: stick.touch(event)
-		return
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION: return
+	var touch := event is InputEventScreenTouch or event is InputEventScreenDrag
 	var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed
+	var press: bool = click or (event is InputEventScreenTouch and event.pressed)
 	var pad: bool = event is InputEventJoypadButton and event.pressed
-	if pad or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.25):
+	if touch:
+		_input_hint(true, false)
+	elif pad or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.25):
 		_input_hint(false, true)
-	elif (click and event.device != InputEvent.DEVICE_ID_EMULATION) or (event is InputEventKey and event.pressed):
+	elif click or (event is InputEventKey and event.pressed):
 		_input_hint(false, false)
-	if (event is InputEventKey and event.pressed and not event.echo and Keys.matches(event,&"trial_pause")) or (pad and event.button_index == JOY_BUTTON_START) or (click and PAUSE_RECT.has_point(event.position)):
+	if (event is InputEventKey and event.pressed and not event.echo and Keys.matches(event,&"trial_pause")) or (pad and event.button_index == JOY_BUTTON_START) or (press and PAUSE_RECT.has_point(event.position)):
+		stick.clear()
 		_motor_audio(false)
 		layer.hide()
 		get_node("../../Overlay/Location/PauseMenu").pause_trial(self)
 		return
 	if outcome >= 0: return
-	if event.is_action_pressed("ui_cancel") or (pad and event.button_index == JOY_BUTTON_B) or (click and event.position.distance_to(_close_center()) <= 30.0):
+	if event.is_action_pressed("ui_cancel") or (pad and event.button_index == JOY_BUTTON_B) or (press and event.position.distance_to(_close_center()) <= 30.0):
 		end(Result.CANCEL)
 		return
+	if touch:
+		if not _actor or _actor.qte_input_left <= 0.0: stick.touch(event)
+		return
 	var key: bool = event is InputEventKey and event.pressed and not event.echo and (Keys.matches(event,&"pick_hit") or Keys.code_of(event) in [KEY_ENTER,KEY_KP_ENTER])
-	if (click and event.device != InputEvent.DEVICE_ID_EMULATION) or key or (pad and event.button_index == JOY_BUTTON_A):
+	if click or key or (pad and event.button_index == JOY_BUTTON_A):
 		strike()
 
 func strike() -> void:

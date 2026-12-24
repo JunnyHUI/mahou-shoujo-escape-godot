@@ -498,6 +498,8 @@ func check_mixed_traffic(enc) -> void:
 	check(boss.act == boss.Act.WINDUP, "charge on clear lane")
 	boss.release()
 
+	# Both escorts can pursue alongside Iron only from alert 70.
+	enc.change_alert(70-enc.alert.value)
 	for side in [1,-1]:
 		actor.global_position = door.to_global(Vector2(-3,side*63))
 		var starts := [Vector2(-3,-30),Vector2(-13,-49),Vector2(7,-49)]
@@ -645,6 +647,8 @@ func run() -> void:
 		actor.body._remove_binding(slot)
 	for other in enc.enemies:
 		other.set_physics_process(false)
+		# Frozen patrols must not occupy a doorway during a solo crossing.
+		other.global_position = Vector2(-400,-400)
 	var south: HingedDoor
 	for kind in [Patrol.Kind.DRONE, Patrol.Kind.BOX]:
 		var unit: Patrol = enc._create_unit(kind)

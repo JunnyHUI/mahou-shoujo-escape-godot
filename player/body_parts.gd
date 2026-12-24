@@ -540,12 +540,12 @@ func wearing_prayer_sleeve() -> bool:
 	return sleeve != null and sleeve.kind == Binding.Kind.PRAYER_ARMBINDER
 
 func _prepare_sleeve(item: Binding) -> void:
-	# The two rear methods share all slots. Preserve wear on each surviving piece.
-	if item.kind == Binding.Kind.PRAYER_BAG and upper_rope:
-		upper_rope.back = Upper.Back.PRAYER
-	elif item.kind == Binding.Kind.PRAYER_ARMBINDER:
+	if item.kind == Binding.Kind.PRAYER_ARMBINDER:
 		for point in ARM_COVERAGE:
 			_erase_equipment(point, &"")
+	elif upper_rope:
+		# Both sleeve poses accept every rear rope site. Keep the surviving pieces and their wear.
+		upper_rope.back = Binding.sleeve_back(item.kind)
 	_move_shoulder_ropes(true)
 
 func can_wear_armbinder(kind := Binding.Kind.ARMBINDER) -> bool:
@@ -859,6 +859,7 @@ func inspection_snapshot() -> Dictionary[StringName, Binding]:
 
 # The inspection consumes this snapshot and records a fresh one after punishment.
 func restore_missing(snapshot: Dictionary[StringName, Binding]) -> void:
+	if miracle_rank >= 2: return
 	var restored: Array[StringName] = []
 	# Restore hand layers from the inside out, then the sleeve before its straps.
 	var points := snapshot.keys()
@@ -905,7 +906,6 @@ func restore_missing(snapshot: Dictionary[StringName, Binding]) -> void:
 		if point == &"wrist" and saved.kind != Binding.Kind.HANDCUFFS and is_worn(Upper.WRIST_SLOT): continue
 		if saved.kind == Binding.Kind.ANKLE_STOCKS and is_worn(Binding.SUIT_FRONT): continue
 		if saved.kind == Binding.Kind.PRAYER_ARMBINDER and upper_rope: continue
-		if saved.is_sleeve and not can_wear_armbinder(saved.kind): continue
 		if saved.kind == Binding.Kind.JACKET_BAND:
 			if is_worn(Binding.JACKET_WRIST) and not jacket_wrist(): continue
 		elif point in BAND_SITES or saved.kind == Binding.Kind.SHOULDER_STRAP:
@@ -933,7 +933,11 @@ func restore_missing(snapshot: Dictionary[StringName, Binding]) -> void:
 				saved.liner = current
 			else:
 				_erase_equipment(target)
-		if saved.is_sleeve: _prepare_sleeve(saved)
+		if saved.is_sleeve:
+			_prepare_sleeve(saved)
+		elif target == Binding.SUIT_FRONT and not wearing_stocks and not can_wear_suit():
+			# A suit can also have been issued without a sleeve.
+			upper_rope.back = Upper.Back.STRAIGHT
 		if _install_binding(target, saved):
 			restored.append(point)
 	if restored.is_empty():

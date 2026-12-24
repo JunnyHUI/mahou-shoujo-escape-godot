@@ -46,13 +46,67 @@ func run() -> void:
 	menu = Menu.new()
 	menu.saving = true
 	menu.stage = current_scene
-	root.add_child(menu)
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	current_scene.add_child(layer)
+	layer.add_child(menu)
 	menu._show_page(5,23)
 	await create_timer(.4).timeout
 	check(not menu.rows[23].disabled,"slot 24 accepts manual saves")
 	menu.rows[23].pressed.emit()
 	check(menu.saved_slot==24 and menu.history.has(23) and menu.occupancy.text=="1 / 24","slot 24 saved and counted")
 	var digest := FileAccess.get_sha256(Slots.path(24))
+	var sample: Dictionary = Slots.read(24).data
+	check(Slots.write(23,sample) and Slots.write(23,sample),"prepare backup pair")
+	menu._set_slot(22,Slots.read(23))
+	menu._enable_rows()
+	await create_timer(.2).timeout
+	tap(menu.delete_mode)
+	await process_frame
+	tap(menu.rows[22])
+	await create_timer(.25).timeout
+	check(menu.pending==23 and menu.back.has_focus(),"delete defaults to cancel")
+	tap(menu.back)
+	check(not menu.pending and Slots.read(23).has("data"),"cancel preserves slot")
+	var load_picker := Menu.new()
+	menu.hide()
+	layer.add_child(load_picker)
+	load_picker._show_page(5)
+	await create_timer(.4).timeout
+	tap(load_picker.delete_mode)
+	await process_frame
+	tap(load_picker.rows[22])
+	await create_timer(.25).timeout
+	check(load_picker.pending==23 and load_picker.rows[21].disabled,"title delete does not load")
+	var damaged := FileAccess.open(Slots.path(23),FileAccess.WRITE)
+	damaged.store_8(1)
+	damaged.close()
+	tap(load_picker.confirm)
+	check(load_picker.records[22].get("backup",false),"stale delete protects backup")
+	await create_timer(.2).timeout
+	tap(load_picker.delete_mode)
+	await process_frame
+	tap(load_picker.rows[22])
+	await create_timer(.25).timeout
+	tap(load_picker.confirm)
+	check(not FileAccess.file_exists(Slots.path(23)) and not FileAccess.file_exists(Slots.path(23)+".bak"),"remove primary and fallback")
+	check(load_picker.occupancy.text=="1 / 24" and load_picker.history==[23] and load_picker.page==5,"refresh without jumping")
+	check(FileAccess.get_sha256(Slots.path(24))==digest,"adjacent slot intact")
+	load_picker.queue_free()
+	menu.show()
+	menu._set_slot(22,Slots.read(23))
+	menu._enable_rows()
+	await create_timer(.25).timeout
+	tap(menu.delete_mode)
+	await process_frame
+	tap(menu.rows[23])
+	await create_timer(.25).timeout
+	tap(menu.confirm)
+	check(menu.saved_slot==0 and menu.history.is_empty() and not menu.delete_mode.visible and Slots.read(24).is_empty(),"deleting last save resets pause state")
+	await create_timer(.25).timeout
+	tap(menu.rows[23])
+	check(menu.saved_slot==24 and Slots.read(24).has("data"),"reuse deleted slot")
+	digest = FileAccess.get_sha256(Slots.path(24))
 	menu.queue_free()
 	change_scene_to_file("res://factory/title_screen.tscn")
 	await scene_changed

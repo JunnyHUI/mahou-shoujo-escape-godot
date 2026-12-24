@@ -58,6 +58,7 @@ const BELL_PULL := {3:0.3, 4:0.5}
 enum Family { OTHER, LEATHER, CUFF, COLLAR, ROPE }
 enum State { TIGHT, FITTED, LOOSE, FAILING }
 enum Method { STRUGGLE, SLIP, UNTIE, CUT, OIL, KEY, PICK }
+const TAPE_METHODS := [Method.STRUGGLE, Method.CUT]
 const CHEST_ROPE_METHODS := [Method.CUT, Method.UNTIE]
 const STATE_NAMES := ["紧勒", "贴身", "松脱", "即将失效"]
 const LIGHT_GAGS := [Kind.BIT_GAG, Kind.CLOTH_GAG, Kind.X_GAG]
@@ -523,7 +524,7 @@ func slip_damage_factor() -> float:
 	return 1.0 + SLIP_PROGRESS_BONUS * slip_progress()
 
 func released_by(method: Method) -> bool:
-	if is_tape: return method == Method.STRUGGLE and durability <= 0.0
+	if is_tape: return method in TAPE_METHODS and durability <= 0.0
 	if is_chest_rope: return method == Method.CUT and durability <= 0.0
 	if is_shackle:
 		return false
@@ -623,7 +624,8 @@ static func slip_threshold(dexterity: int) -> float:
 	return SLIP_BASE_THRESHOLD + SLIP_THRESHOLD_PER_DEX * maxi(0, dexterity)
 
 func allows(method: Method, dexterity := 0) -> bool:
-	if is_tape or kind == Kind.PLUG_CORE: return method == Method.STRUGGLE
+	if is_tape: return method in TAPE_METHODS
+	if kind == Kind.PLUG_CORE: return method == Method.STRUGGLE
 	if is_chest_rope: return method in CHEST_ROPE_METHODS
 	if kind in PULL_KINDS: return method in [Method.STRUGGLE, Method.UNTIE]
 	if kind == Kind.WAND: return false

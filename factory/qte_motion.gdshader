@@ -64,7 +64,7 @@ void fragment() {
 			COLOR = motion_tint * textureGrad(TEXTURE, UV - iris_offset(p) / atlas, dx, dy);
 		}
 	}
-	if (hide_upper_band || hide_wrist_band) {
+	if ((hide_upper_band || hide_wrist_band) && textureSize(leather, 0).x > 1) {
 		// Torso and glove are separate atlas islands. Leave filtering margins on both patches.
 		vec2 px = UV / TEXTURE_PIXEL_SIZE;
 		vec2 patch_size = vec2(textureSize(leather, 0));

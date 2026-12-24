@@ -40,6 +40,7 @@ func _inspect(label: String, expected: int, phase := 0.0) -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var frame := view.get_texture().get_image()
+	check(frame.get_pixel(32, 2050-1536).a8 < 5, "shackle strip must keep transparent sides " + label)
 	var area := Rect2i(214, 1930-1536, 373, 178) if expected == 5 else Rect2i(232, 2056-1536, 186, 98)
 	var silver := 0
 	var red := 0
@@ -59,6 +60,18 @@ func _inspect(label: String, expected: int, phase := 0.0) -> void:
 	check(red < 6, "no leather cuff " + label)
 	if not OS.get_cmdline_user_args().is_empty():
 		check(frame.save_png(OS.get_cmdline_user_args()[0].path_join(label + ".png")) == OK, "capture " + label)
+
+func _check_shackle_sources() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var mat := panel.leg_material
+	var missing := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	missing.fill(Color("8080ff"))
+	var placeholder := ImageTexture.create_from_image(missing)
+	for slot in [&"heel_plates", &"metal_plates"]:
+		var original = mat.get_shader_parameter(slot)
+		mat.set_shader_parameter(slot, placeholder)
+		await _inspect("missing_" + str(slot), 7)
+		mat.set_shader_parameter(slot, original)
 
 func _remove(site: StringName) -> void:
 	body.unlock(site)
@@ -100,6 +113,8 @@ func run() -> void:
 				check(panel.leg_material.get_shader_parameter(&"cuff_pose") == 5, "restore chain after " + point)
 			_remove(&"ankle")
 			body.equip_binding(&"ankle", Binding.Kind.ANKLE_SHACKLES)
+			if not heels and family == Binding.Family.LEATHER:
+				await _check_shackle_sources()
 			await _inspect(label + "_linked", 7)
 			body.equip_binding(&"sole")
 			await _inspect(label + "_linked_sole", 7, 3.08)

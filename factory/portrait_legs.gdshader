@@ -1,5 +1,8 @@
 shader_type canvas_item;
+#define LEG_MOTION_ATLAS
 #include "res://factory/standing_motion.gdshaderinc"
+uniform sampler2D metal_plates : source_color, PLATE_FILTER, repeat_disable;
+uniform sampler2D heel_plates : source_color, PLATE_FILTER, repeat_disable;
 
 uniform sampler2D equipped_legs : source_color, PLATE_FILTER, repeat_disable;
 uniform sampler2D rope_legs : source_color, PLATE_FILTER, repeat_disable;
@@ -7,11 +10,7 @@ uniform bool rope_upper = false;
 uniform bool fitted_waist = false;
 uniform sampler2D foot_plate : source_color, PLATE_FILTER, repeat_disable;
 uniform sampler2D ankle_cuffs : source_color, PLATE_FILTER, repeat_disable;
-#ifndef PORTRAIT_COMPAT
-uniform sampler2D spread_calf_field : filter_linear, repeat_disable;
-#endif
 uniform float calf_shift = 0.0;
-uniform sampler2D heel_plates : source_color, PLATE_FILTER, repeat_disable;
 uniform bool wearing_heels = false;
 uniform int cuff_pose = 0;
 uniform int cuff_level = 0;
@@ -42,7 +41,7 @@ void vertex() {
 #ifndef PORTRAIT_COMPAT
 	if (spread_legs() && p.y >= 1468.0) {
 		vec2 field_uv = (p - vec2(0.0, 1468.0)) / vec2(662.0, 942.0);
-		vec4 field = (textureLod(spread_calf_field, field_uv, 0.0) * 255.0 - 128.0) / 4.0;
+		vec4 field = (motion_sample(field_uv, vec2(84.0, 120.0), 304.0) * 255.0 - 128.0) / 4.0;
 		VERTEX += field.xy * max(calf_shift, 0.0) + field.zw * max(-calf_shift, 0.0);
 	}
 #endif
@@ -87,6 +86,9 @@ void fragment() {
 		gear_uv.y += 10.5 / height;
 	}
 	float row = gear_uv.y * height;
+	// A missing atlas can be bound as a single opaque texel. Keep the underlying art.
+	bool cuffs_ready = textureSize(ankle_cuffs, 0).x > 1;
+	bool rope_ready = textureSize(rope_legs, 0).x > 1;
 	// Match the two mesh rows of UpperRope.front_frame without double-blending hair.
 	if (rope_upper && row >= 408.0 && row < 936.0) {
 		COLOR.a = 0.0;
@@ -101,9 +103,9 @@ void fragment() {
 	vec2 rope_uv = vec2(gear_uv.x / 3.0, row / 1792.0);
 	vec2 rope_dx = dFdx(rope_uv);
 	vec2 rope_dy = dFdy(rope_uv);
-	// Third shoe column holds the four metal bands.
+	// The dedicated shackle atlas holds four 320px strips.
 	float atlas_height = float(textureSize(heel_plates, 0).y);
-	vec2 metal_uv = vec2((gear_uv.x + 2.0) / 3.0, (row - 1888.0) / atlas_height);
+	vec2 metal_uv = vec2(gear_uv.x, (row - 1888.0) / 1280.0);
 	vec2 metal_dx = dFdx(metal_uv);
 	vec2 metal_dy = dFdy(metal_uv);
 	float leg_y = (row - (height - leg_height)) / leg_height;
@@ -118,14 +120,20 @@ void fragment() {
 		if (cuff_pose >= 5 && row >= start && row < CUTS[5]) {
 			// Spread, spread in heels, short without visible chain, single connector.
 			int band = cuff_pose == 5 ? int(wearing_heels) : cuff_pose - 4;
-			metal_uv.y += float(band) * 320.0 / atlas_height;
-			COLOR = SAMPLE_PLATE(heel_plates, metal_uv, metal_dx, metal_dy) * tint;
+			metal_uv.y += float(band) * 0.25;
+			if (textureSize(metal_plates, 0).x > 1) {
+				COLOR = SAMPLE_PLATE(metal_plates, metal_uv, metal_dx, metal_dy) * tint;
+			} else if (atlas_height == 1984.0) {
+				// Older shoe sheets also carry the same strips in their third column.
+				vec2 scale = vec2(1.0 / 3.0, 1280.0 / atlas_height);
+				COLOR = SAMPLE_PLATE(heel_plates, (metal_uv + vec2(2.0, 0.0)) * scale, metal_dx * scale, metal_dy * scale) * tint;
+			}
 		} else if (((cuff_pose == 4 || cuff_pose == 5) && row >= 1768.0) ||
 			(slot == 7 && (worn_slots & (1 << 7)) != 0 && (rope_slots & (1 << 7)) == 0)) {
 			float foot_height = float(textureSize(foot_plate, 0).y);
 			vec2 foot_scale = vec2(1.0, height / foot_height);
 			vec2 foot_uv = vec2(gear_uv.x, (row - (height - foot_height)) / foot_height);
-			COLOR = SAMPLE_PLATE(foot_plate, foot_uv, gear_dx * foot_scale, gear_dy * foot_scale) * tint;
+			if (foot_height > 1.0) COLOR = SAMPLE_PLATE(foot_plate, foot_uv, gear_dx * foot_scale, gear_dy * foot_scale) * tint;
 		} else if (spread_legs() && row >= CUTS[1]) {
 			float atlas_y = row - 1456.0;
 			const int above_knee = 1 << 2;
@@ -136,23 +144,23 @@ void fragment() {
 				atlas_y = row - 1560.0 + ((advanced_slots & below_knee) != 0 ? 1232.0 : 992.0);
 			}
 			int band_slot = row < 1576.0 ? above_knee : below_knee;
-			if (row < 1768.0 && (rope_slots & band_slot) != 0) {
+			if (row < 1768.0 && rope_ready && (rope_slots & band_slot) != 0) {
 				float knee_y = row < 1576.0 ? row - 1456.0 + 1280.0 : row - 1560.0 + 1456.0;
 				COLOR = rope_pixel(gear_uv.x, knee_y, band_slot, rope_dx, rope_dy) * tint;
-			} else if (row < 1768.0 && (navy_slots & band_slot) != 0) {
+			} else if (row < 1768.0 && cuffs_ready && (navy_slots & band_slot) != 0) {
 				COLOR = SAMPLE_PLATE(ankle_cuffs, vec2((gear_uv.x + 1.0) * 0.5, atlas_y / float(textureSize(ankle_cuffs, 0).y)), cuff_dx, cuff_dy) * tint;
-			} else {
+			} else if (cuffs_ready) {
 				vec4 cuff = cuff_pixel(gear_uv.x, atlas_y, cuff_dx, cuff_dy) * tint;
 				// The open stance starts on bare thigh before the upper knee strap.
 				COLOR = mix(COLOR, cuff, smoothstep(CUTS[1], CUTS[1] + 44.0, row));
 			}
-		} else if (cuff_pose == 2 && slot == 5) {
+		} else if (cuffs_ready && cuff_pose == 2 && slot == 5) {
 			COLOR = cuff_pixel(gear_uv.x, row - 1960.0 + 1472.0, cuff_dx, cuff_dy) * tint;
-		} else if (cuff_pose == 3 && row >= CUTS[4] && row < 2192.0) {
+		} else if (cuffs_ready && cuff_pose == 3 && row >= CUTS[4] && row < 2192.0) {
 			COLOR = cuff_pixel(gear_uv.x, row - 1960.0 + 2128.0, cuff_dx, cuff_dy) * tint;
 		} else if ((rope_slots & (1 << slot)) != 0) {
-			COLOR = rope_pixel(gear_uv.x, row - 1168.0, 1 << slot, rope_dx, rope_dy) * tint;
-		} else if ((worn_slots & (1 << slot)) != 0) {
+			if (rope_ready) COLOR = rope_pixel(gear_uv.x, row - 1168.0, 1 << slot, rope_dx, rope_dy) * tint;
+		} else if (leg_height > 1.0 && (worn_slots & (1 << slot)) != 0) {
 			float column = (navy_slots & (1 << slot)) != 0 ? 2.0 : ((advanced_slots & (1 << slot)) != 0 ? 1.0 : 0.0);
 			vec2 plate_uv = vec2((gear_uv.x + column) / 3.0, leg_y);
 			COLOR = SAMPLE_PLATE(equipped_legs, plate_uv, gear_dx * leg_scale, gear_dy * leg_scale) * tint;
@@ -160,7 +168,7 @@ void fragment() {
 	}
 	// The silver spread plate already replaces the leather hardware on the shoes.
 	float seam = cuff_pose == 1 ? 1948.0 : (cuff_pose == 5 ? 2180.0 : 2168.0);
-	if (wearing_heels && row >= seam) {
+	if (wearing_heels && atlas_height == 1984.0 && row >= seam) {
 		const int sole = 1 << 6;
 		int band = cuff_pose == 1 || cuff_pose == 5 ? 0 : 1;
 		if ((worn_slots & sole) != 0 && (rope_slots & sole) == 0) {
@@ -176,7 +184,7 @@ void fragment() {
 		} else if (band >= 2 && (navy_slots & sole) != 0) {
 			shoe = SAMPLE_PLATE(heel_plates, heel_uv + vec2(1.0 / 3.0, 0.0), heel_dx, heel_dy);
 		}
-		if ((rope_slots & sole) != 0 && row >= 2216.0 && row < 2312.0) {
+		if (rope_ready && (rope_slots & sole) != 0 && row >= 2216.0 && row < 2312.0) {
 			shoe = rope_pixel(gear_uv.x, row - 2200.0 + 1664.0, sole, rope_dx, rope_dy);
 		}
 		COLOR = mix(COLOR, shoe * tint, cuff_pose == 5 ? 1.0 : smoothstep(seam, seam + 22.0, row));

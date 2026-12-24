@@ -133,11 +133,28 @@ var recent_motion := Vector2.ZERO
 var pointer_active := false
 var direction_active := false
 
+static var leg_motion_fields: ImageTexture
+
+# Pack immutable vertex displacement data once, keeping the leg shader below ten samplers.
+static func _leg_motion_fields() -> ImageTexture:
+	if not leg_motion_fields:
+		var atlas := Image.create(128, 524, false, Image.FORMAT_RGBA8)
+		var y := 0
+		for field in [TurnField, SpreadCalfField, ChestField]:
+			var data: Image = field.get_image()
+			data.convert(Image.FORMAT_RGBA8)
+			atlas.blit_rect(data, Rect2i(Vector2i.ZERO, data.get_size()), Vector2i(0, y))
+			y += data.get_height()
+		leg_motion_fields = ImageTexture.create_from_image(atlas)
+	return leg_motion_fields
+
 func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP if framed else Control.MOUSE_FILTER_IGNORE
 	leg_material.shader = StandingLayer.shader_for(preload("res://factory/portrait_legs.gdshader"))
-	leg_material.set_shader_parameter("spread_calf_field", SpreadCalfField)
+	leg_material.set_shader_parameter("metal_plates", AnkleShackles)
+	if not StandingLayer.Options.portrait_compat:
+		leg_material.set_shader_parameter("motion_fields", _leg_motion_fields())
 	leg_material.set_shader_parameter("equipped_legs", StandingLayer.Options.fabric("res://factory/art/standing_legs.png"))
 	leg_material.set_shader_parameter("ankle_cuffs", StandingLayer.Options.fabric("res://factory/art/standing_cuffs.png"))
 	leg_material.set_shader_parameter("heel_plates", StandingLayer.Options.fabric("res://factory/art/standing_shoes.png"))
@@ -158,8 +175,9 @@ func _ready() -> void:
 	for mat: ShaderMaterial in front_materials:
 		mat.set_shader_parameter(&"pose_field", PoseField)
 		mat.set_shader_parameter(&"gaze_field", GazeField)
-		mat.set_shader_parameter(&"chest_field", ChestField)
-		mat.set_shader_parameter(&"turn_field", TurnField)
+		if mat != leg_material:
+			mat.set_shader_parameter(&"chest_field", ChestField)
+			mat.set_shader_parameter(&"turn_field", TurnField)
 	figure.surface.material = leg_material
 	figure.texture = BaseArt
 	figure.texture_filter = figure.surface.texture_filter
@@ -273,12 +291,14 @@ func show_facing(body: Body, point: StringName, facing := Facing.AUTO, back_targ
 		prayer_back.material = bands
 		prayer_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		prayer_back.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		prayer_back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		prayer_back.stretch_mode = TextureRect.STRETCH_SCALE
 		add_child(prayer_back)
-		prayer_back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		resized.connect(_fit_prayer_back)
 	if prayer_back:
 		prayer_back.visible = prayer
-		if prayer: prayer_back.texture = StandingLayer.Options.fabric("res://factory/art/prayer_armbinder.png")
+		if prayer:
+			prayer_back.texture = StandingLayer.Options.fabric("res://factory/art/prayer_armbinder.png")
+			_fit_prayer_back()
 	var enabled := back == &"armbinder" and not prayer
 	if enabled and not armbinder_motion:
 		armbinder_motion = _back_motion(armbinder_clip,
@@ -319,6 +339,12 @@ func _fit_rope_back() -> void:
 	var factor := minf((size.y - margin) / (image_size.y + pose.crown), size.x / pose.span)
 	rope_back.size = image_size * factor
 	rope_back.position = Vector2(size.x * 0.5 - pose.center * factor, size.y - rope_back.size.y)
+
+func _fit_prayer_back() -> void:
+	var image_size := prayer_back.texture.get_size()
+	var factor := minf(size.x / image_size.x, size.y / image_size.y)
+	prayer_back.size = image_size * factor
+	prayer_back.position = (size - prayer_back.size) * Vector2(0.5, 1.0)
 
 func _fit_suit_back() -> void:
 	# The illustration ends at the thighs. Anchor the cut edge to the panel bottom.

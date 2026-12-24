@@ -35,7 +35,7 @@ const CAST := ["_paid_mana","_arm_method","_arm_chance","cast_progress","_cast_l
 const TECHNIQUES := ["rounds","reloading","burst_index","reset_left","ranged","empowered","swing_ranged","swing_strong","wave_left","punch_left","kick_left","kick_duration","swing","swing_left","swing_angle","swing_reach","hand_side"]
 const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration","after_left","_next_after","calm_left","calm_rate"]
 const WEAR := ["worn_fit","navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
-const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
+const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","direct_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
 	"spotted_for","memory_left","last_seen","noise_epoch","sound_origin","_look_time","_blocked_time","hunt_route","hunt_stop","hunt_lap","hunt_anchor","attack_wait","_box_remote",
 	"down_left","down_duration","_tilt","_distance","flight_height"] + preload("res://factory/patrol.gd").DAZZLE_FIELDS
 const SHIFT := ["special_wait","_quiet_seconds","_noise_cooldown","_noise_epoch","_passed_last_check","_cards_issued","_dispatch_origin","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
@@ -737,7 +737,6 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 	for i in w.doors.size():
 		var door = stage.openables[i]
 		var row: Dictionary = w.doors[i]
-		door.breached = row.get("breached",false)
 		door.has_lock = row.lock
 		if door is ReaderDoor:
 			door.restore_reader(row.reader,stage.player)
@@ -746,14 +745,15 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 			door.set_block_signals(true)
 			door.opened = row.open
 			door.set_block_signals(false)
+		if door is Hinge:
+			var broken: bool = row.get("breached",false)
+			if door.angle != row.offset or door.breached != broken:
+				door.set_leaf_state(row.offset, broken)
+			continue
+		door.breached = row.get("breached",false)
 		if _door_offset(door) == row.offset:
 			continue
-		if door is Hinge:
-			door.angle = row.offset
-			door._leaf.transform = door._panel_transform(door.angle)
-			door._leaf.force_update_transform()
-			door.panel_moved.emit()
-		elif door is Track:
+		if door is Track:
 			door.progress = row.offset
 			door.panel_moved.emit()
 		else:
@@ -812,6 +812,7 @@ static func _shift(stage,book: Items) -> Dictionary:
 	for mount in e.turrets:
 		data.turrets.append(_take(mount, mount.SAVE_FIELDS))
 	data.destroyed = e.destroyed
+	if e.iron_unit: data.iron_support = e.support.snapshot(units)
 	data.security = _take(e.security,e.security.SAVE_FIELDS)
 	data.loadout = _bindings(e._last_loadout,data)
 	for door in e._passages:
@@ -833,6 +834,8 @@ static func _shift(stage,book: Items) -> Dictionary:
 			row.pending = true
 		row.route = unit.circuit
 		row.cargo = book.list(unit.cargo)
+		if unit.collecting():
+			row.collecting = {"item":book.id(unit.pickup_target.item), "elapsed":unit.pickup_elapsed}
 		data.units.append(row)
 	for node in stage.get_children():
 		if node is Bolt and node._impact_left == 0.0 and not node.is_queued_for_deletion():
@@ -922,6 +925,11 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 				e.security.disabled(unit)
 				unit.bonus_claimed = true
 		unit.cargo.assign(book.resolve(row.get("cargo",[])))
+		if row.has("collecting"):
+			for ground in stage.get_node("GroundItems").get_children():
+				if ground.item == book.pool[row.collecting.item] and not ground.is_queued_for_deletion():
+					unit.begin_pickup(ground,row.collecting.elapsed)
+					break
 		# A patrol could carry a seized blade in older saves.
 		for index in range(unit.cargo.size()-1,-1,-1):
 			if stage.player.dispel_magic_knife(unit.cargo[index]):
@@ -940,6 +948,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			e._dispatch = unit
 		if i == data.visitor:
 			e._visitor = unit
+	if data.has("iron_support"): e.support.restore(data.iron_support,e.units)
 	if data.has("escort"):
 		# Arrival can already have committed the alert increase and confiscation.
 		var escort: Dictionary = data.escort

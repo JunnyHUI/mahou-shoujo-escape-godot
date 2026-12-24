@@ -101,8 +101,8 @@ func spells(p):
 	p.advance_condition(9.5,true)
 	check(not p.recast_block(calm).is_empty() and p.cooldown_left(calm)==0,"calm active only")
 	p.advance_condition(0.75,true)
-	check(is_equal_approx(p.cooldown_left(calm),29.75),"calm cooldown uses only elapsed time after expiration")
-	p.advance_condition(29.75,true)
+	check(is_equal_approx(p.cooldown_left(calm),14.75),"calm cooldown uses only elapsed time after expiration")
+	p.advance_condition(14.75,true)
 	check(p.recast_block(calm).is_empty(),"calm available after cooldown")
 
 func teleport(p):

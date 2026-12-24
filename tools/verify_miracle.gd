@@ -177,8 +177,10 @@ func run() -> void:
 	b.aim = Vector2(-16,6)
 	b._art._turn_to_target(b,1.0)
 	var held_angle: int = b._art.turn
-	b.grip_damage(24.0)
-	check(not p.capture_arm and b.fault>0,"break")
+	b.take_hit(1,false)
+	check(b.health==b.MAX_HP-1 and b.hp==23,"direct hit damages iron and grip while held")
+	b.grip_damage(23.0)
+	check(not p.capture_arm and b.fault>0 and b.health==b.MAX_HP-1,"breaking grip does not damage iron")
 	b._art._turn_to_target(b,1.0)
 	check(b._art.turn==held_angle,"retraction follows the last grip position")
 	b._art.advance(b._art.Duration)
@@ -255,9 +257,22 @@ func run() -> void:
 	check(voice.playing and voice.stream.resource_path.ends_with("/miracle/fade.wav"),"ordinary fade without gear")
 	check(p.build.skill(&"miracle")==1 and s.miracle.button.visible,"innate skill after first transformation")
 	check(not p.build.set_skill(&"miracle",false) and p.build.Skills.cost(p.build.skills)==0,"innate skill cannot be unequipped or consume slots")
-	for rank in [2,3]:
-		p.build.progress.run_id = "test"+str(rank)
-		check(p.build.progress.defeat_iron()==rank and p.build.skill(&"miracle")==rank,"automatic rank "+str(rank))
+	check(Slots.load_run(self,bytes_to_var(pre_kill)),"restore boss encounter for next run")
+	await scene_changed
+	await physics_frame
+	s = current_scene
+	p = s.player
+	profile = p.build.progress
+	profile.run_id = "test2"
+	s.get_node("PatrolEncounter").iron_unit.take_hit(999,false)
+	check(profile.tapes[&"miracle"]==2 and p.build.skill(&"miracle")==1 and not p.miracle_time,"second tape advances progress without transforming")
+	for count in range(3,7):
+		profile.run_id = "test"+str(count)
+		var rank := 3 if count==6 else 2
+		check(profile.defeat_iron()==rank and p.build.skill(&"miracle")==rank,"learned rank at tape "+str(count))
+		var saved := Progress.new()
+		saved.run_id = profile.run_id
+		check(saved.tapes[&"miracle"]==count and saved.archive.coins==before+10*count and saved.defeat_iron()==0,"one tape and payout per run after reload "+str(count))
 	check(not p.build.skills.has(&"miracle"),"no equipped entry after loading")
 	check(p.Talents.new().skill(&"miracle")==3,"fresh build inherits transformation")
 	p.body.equip_binding(&"wrist")
@@ -276,8 +291,9 @@ func run() -> void:
 	check(not p.body.miracle_rank and not p.finale_time and Engine.time_scale==1,"end")
 	s.reset_after_custody()
 	check(not s.cell_gate.breached,"repair")
-	p.build.progress.run_id = "test4"
-	check(p.build.progress.defeat_iron()==4 and p.build.skill(&"miracle")==3,"max rank reward")
+	profile.run_id = "test7"
+	var shards: int = profile.archive.shards[2]
+	check(profile.defeat_iron()==4 and profile.archive.shards[2]==shards+1 and profile.tapes[&"miracle"]==6,"max rank reward")
 	unload_current_scene()
 	await process_frame
 	for trigger in ["alert","card"]:

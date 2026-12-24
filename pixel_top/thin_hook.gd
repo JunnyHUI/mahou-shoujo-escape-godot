@@ -360,6 +360,11 @@ static func wall_sites(floor_node, blocked: Array[Rect2], rooms := ROOMS, half_w
 		var vertical := wall.size.y > wall.size.x
 		var tangent := Vector2.DOWN if vertical else Vector2.RIGHT
 		var normal := Vector2.RIGHT if vertical else Vector2.DOWN
+		# Limit the obstacle scan to the reach of either face of this wall.
+		var strip := wall.grow(maxf(26.0, half_width))
+		var nearby: Array[Rect2] = []
+		for rect in blocked:
+			if strip.intersects(rect, true): nearby.append(rect)
 		var half_span := wall.size.dot(tangent) * 0.5
 		var offset := -half_span + 16.0
 		while offset <= half_span - 16.0:
@@ -372,7 +377,7 @@ static func wall_sites(floor_node, blocked: Array[Rect2], rooms := ROOMS, half_w
 					continue
 				var access := Rect2(mount, Vector2.ZERO).expand(mount + facing * 25.0)
 				access = access.grow_individual(tangent.x * half_width, tangent.y * half_width, tangent.x * half_width, tangent.y * half_width)
-				if blocked.any(func(rect: Rect2): return rect.intersects(access, true)):
+				if nearby.any(func(rect: Rect2): return rect.intersects(access, true)):
 					continue
 				sites[room].append([mount, facing])
 			offset += 3.0

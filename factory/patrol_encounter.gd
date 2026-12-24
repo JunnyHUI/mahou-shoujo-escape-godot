@@ -55,6 +55,7 @@ signal cargo_released(unit: Patrol)
 var alert := Alert.new()
 const Security := preload("res://factory/security.gd")
 var security := Security.new(self)
+var support := preload("res://factory/iron_support.gd").new(self)
 var _factory_shift := false
 var _scheduled_patrols := false
 var _return_point: Vector2
@@ -431,6 +432,7 @@ func safe_opened(box: Node) -> void:
 		actor.report_action("保险柜开启 · " + notice, &"enemy", preload("res://factory/art/alert_dial.svg"))
 
 func disabled_enemy(unit: Patrol) -> void:
+	support.disabled(unit)
 	# Resolve existing cargo before the alert increase can issue elite cards.
 	enemy_disabled.emit(unit)
 	var notice := change_alert(3 if unit.kind == Patrol.Kind.DRONE else 5)
@@ -611,16 +613,15 @@ func collect_in_passage(ground: GroundPickup) -> void:
 	var distance := INF
 	var at := ground.global_position
 	for unit: Patrol in units:
-		if unit.health <= 0 or unit.down_left > 0 or unit.is_queued_for_deletion():
+		if unit.collecting():
+			if unit.pickup_target == ground: return
 			continue
 		var d := unit.global_position.distance_squared_to(at)
-		if d >= distance: continue
-		var reach := minf(32.0,unit.attack_radius)
-		if d <= reach * reach and unit.has_line_to(at):
+		if d < distance and unit.can_collect(ground):
 			distance = d
 			nearest = unit
 	if nearest:
-		nearest.collect_drop(ground)
+		nearest.begin_pickup(ground)
 
 func _nearest_box(point: Vector2, for_inspection := false, zone := -1) -> Patrol:
 	var nearest: Patrol
@@ -1075,6 +1076,7 @@ func intercept_wave(start: Vector2, end: Vector2, delta: float) -> Vector2:
 
 func _physics_process(delta: float) -> void:
 	special_wait = maxf(0.0,special_wait-delta)
+	support.advance(delta)
 	if _reserve.size() > alert.security_stage: _withdraw_reserves()
 	if _factory_shift:
 		_check_iron()

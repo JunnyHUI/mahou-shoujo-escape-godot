@@ -3,6 +3,7 @@ extends CharacterBody2D
 const Terms := preload("res://factory/terms.gd")
 
 const Item := preload("res://items/item.gd")
+const GroundPickup := preload("res://factory/ground_pickup.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Geometry := preload("res://factory/sight_geometry.gd")
 const Sight := preload("res://factory/sight.gd")
@@ -12,6 +13,7 @@ const Actor := preload("res://player/player.gd")
 const DroneArt := preload("res://factory/art/patrol_drone.png")
 const BoxArt := preload("res://factory/art/patrol_box.png")
 enum Kind { DRONE, BOX, TURRET }
+enum HitSource { DIRECT, AREA, DAZZLE }
 # Mode indices are persisted in saves.
 enum Mode { PATROL, CHASE, RETURN, ESCORT, INVESTIGATE, LEGACY_COLLECT, SEARCH }
 signal status_changed
@@ -20,6 +22,7 @@ const DOWN_SECONDS := 2.5
 const HIT_FLASH := 0.16
 const SHUTDOWN_FLASH := 0.36
 const SPOT_SECONDS := 0.8
+const PICKUP_SECONDS := 2.0
 const LOST_SECONDS := 2.0
 const INVESTIGATION_DISTANCE := 20.0
 const LOOK_SECONDS := 1.2
@@ -28,8 +31,8 @@ const REPATH_SECONDS := 0.8
 const DRONE_INTERVAL := 2.5
 const DRONE_HIT_DAMAGE := 14.0
 const DRONE_BIND_BELOW := 0.5
-const BOX_DAMAGE_PER_SECOND := 9.0
-const BOX_INTERVAL := 0.45
+const BOX_INTERVAL := 0.75
+const BOX_DAMAGE_PER_SECOND := 4.05 / BOX_INTERVAL
 
 @export var kind := Kind.DRONE
 @export_enum("中:2", "高:4") var flight_height: int = Item.Height.HIGH:
@@ -66,6 +69,8 @@ var reported_sighting := false
 var health: int
 var mode := Mode.PATROL
 var cargo: Array[Item] = []
+var pickup_target: GroundPickup
+var pickup_elapsed := 0.0
 # Cargo is append-only until defeat. A scan reveals only the current prefix.
 var sensed_cargo := 0
 var spotted_for := 0.0
@@ -98,7 +103,12 @@ var encounter: Node
 @onready var actor: Actor = $"../../Player"
 var special := preload("res://factory/patrol_move.gd").new()
 var recoil := Vector2.ZERO
-var provoked_chase := false
+# Area hits still draw attention, but only a direct hit can bypass Iron's limit.
+var direct_chase := false
+var provoked_chase := false:
+	set(value):
+		provoked_chase = value
+		if not value: direct_chase = false
 const DAZZLE_SECONDS := [3.0, 1.5, 0.5, 0.0]
 const DAZZLE_WINDOW := 15.0
 const DAZZLE_FIELDS := ["dazzle_rank", "dazzle_left", "dazzle_stun"]
@@ -211,7 +221,7 @@ func dazzle() -> bool:
 	if seconds == 0.0:
 		status_changed.emit()
 		return false
-	take_hit(0, true, seconds, true)
+	take_hit(0, true, seconds, HitSource.DAZZLE)
 	return true
 
 func resistance_text() -> String:
@@ -219,7 +229,7 @@ func resistance_text() -> String:
 	var effect := "免疫" if dazzle_rank == 3 else "眩晕 %.1f 秒" % DAZZLE_SECONDS[dazzle_rank]
 	return " · 耀光%s" % effect
 
-func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, from_dazzle := false) -> void:
+func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, source := HitSource.DIRECT) -> void:
 	if health <= 0 or damage < 0 or (damage == 0 and not knock_down):
 		return
 	if damage > 0:
@@ -236,17 +246,19 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, from_dazz
 		down_left = 0.0
 		_sync_collision()
 		if encounter: encounter.disabled_enemy(self)
-	elif knock_down and duration >= down_left:
-		dazzle_stun = from_dazzle
-		down_duration = duration
-		down_left = duration
+	elif knock_down:
+		_apply_stun(duration,source==HitSource.DAZZLE)
 	var provoked := health > 0 and encounter != null and kind != Kind.TURRET
 	if provoked:
 		encounter.interrupt_custody(self)
 	if provoked and encounter.can_engage():
-		pursuing_decoy = false
-		provoked_chase = actor.invisible_left <= 0.0
-		begin_chase()
+		var direct := damage>0 and source==HitSource.DIRECT
+		# Check room for retaliation before dropping an existing decoy target.
+		if direct or not encounter.support.waiting(self,true):
+			_target_decoy(false)
+			provoked_chase = actor.invisible_left<=0.0
+			if direct and provoked_chase: direct_chase = true
+			begin_chase()
 	elif knock_down or health == 0:
 		disengage()
 	if down_left > 0.0 or health == 0:
@@ -317,10 +329,33 @@ func apply_alert(tier: int) -> void:
 	stock_limit = limit
 	status_changed.emit()
 
+func _apply_stun(duration: float, dazzle_hit: bool) -> void:
+	if duration<down_left: return
+	dazzle_stun = dazzle_hit
+	down_duration = duration
+	down_left = duration
+
+# A collision with a wall or another machine is not a player attack.
+func stagger(duration: float, shove := Vector2.ZERO) -> void:
+	if health<=0 or iron or kind==Kind.TURRET: return
+	special.cancel(self)
+	_apply_stun(duration,false)
+	if not shove.is_zero_approx(): push_back(shove)
+	_sync_beam()
+	queue_redraw()
+	status_changed.emit()
+
+func _advance_recoil(delta: float) -> void:
+	var motion := recoil * minf(1.0,delta*22.0)
+	recoil = Vector2.ZERO if move_and_collide(motion) else recoil-motion
+
 func push_back(motion: Vector2) -> void:
 	if health <= 0 or kind == Kind.TURRET: return
-	if kind == Kind.DRONE: special.cancel(self)
+	if kind == Kind.DRONE or special.phase == special.Phase.MELEE: special.cancel(self)
 	recoil = motion
+	_leave_route()
+
+func _leave_route() -> void:
 	paths.invalidate()
 	if mode == Mode.PATROL:
 		mode = Mode.RETURN
@@ -378,14 +413,14 @@ func _physics_process(delta: float) -> void:
 		if health > 0 and down_left <= 0.0:
 			_drive_phase = fposmod(_drive_phase + delta * (4.0 + _drive * 2.0), TAU * 5.0)
 	if down_left > 0.0:
+		if recoil.length_squared()>0.01: _advance_recoil(delta)
 		down_left = maxf(0.0, down_left - delta)
 		_tilt = minf(move_toward(_tilt, 1.0, delta / 0.12), minf(1.0, down_left / 0.18))
 		if down_left == 0.0:
 			status_changed.emit()
 	elif health > 0:
 		if recoil.length_squared() > 0.01:
-			var motion := recoil * minf(1.0,delta*22.0)
-			recoil = Vector2.ZERO if move_and_collide(motion) else recoil-motion
+			_advance_recoil(delta)
 		else:
 			if special.phase != special.Phase.IDLE:
 				special.advance(self,delta)
@@ -446,7 +481,26 @@ func remove_cargo_at(index: int) -> void:
 	cargo.remove_at(index)
 	if index < sensed_cargo: sensed_cargo -= 1
 
-func collect_drop(ground: Node2D) -> void:
+func collecting() -> bool:
+	return is_instance_valid(pickup_target) and pickup_target.item != null and not pickup_target.is_queued_for_deletion()
+
+func can_collect(ground: GroundPickup) -> bool:
+	var reach := minf(32.0, attack_radius)
+	return health > 0 and down_left <= 0.0 and not is_queued_for_deletion() \
+			and global_position.distance_squared_to(ground.global_position) <= reach * reach and has_line_to(ground.global_position)
+
+func begin_pickup(ground: GroundPickup, elapsed := 0.0) -> void:
+	pickup_target = ground
+	pickup_elapsed = elapsed
+
+func advance_pickup(delta: float) -> void:
+	if not collecting() or not can_collect(pickup_target):
+		pickup_target = null
+		return
+	pickup_elapsed += delta
+	if pickup_elapsed < PICKUP_SECONDS - 0.00001: return
+	var ground := pickup_target
+	pickup_target = null
 	echo_action = true
 	if not actor.dispel_magic_knife(ground.item):
 		cargo.append(ground.item)
@@ -455,15 +509,23 @@ func collect_drop(ground: Node2D) -> void:
 func tracking_seconds() -> float:
 	return (8.0 if iron else LOST_SECONDS) + Terms.factor("search")
 
+func _target_decoy(value: bool) -> void:
+	if pursuing_decoy==value: return
+	pursuing_decoy = value
+	if mode==Mode.CHASE: encounter.support.refresh()
+
 func begin_chase(announce := true) -> void:
 	if not pursuing_decoy and actor.invisible_left > 0.0:
 		return
+	if not iron and encounter.support.waiting(self): return
 	last_seen = encounter.decoy.global_position if pursuing_decoy and encounter.decoy else actor.global_position
 	memory_left = tracking_seconds()
 	if not pursuing_decoy: actor.sync_focus(true)
 	if mode == Mode.CHASE:
 		return
 	mode = Mode.CHASE
+	if iron: encounter.support.refresh()
+	else: encounter.support.join(self)
 	if kind == Kind.DRONE: special.cooldown = maxf(special.cooldown,0.6)
 	attack_wait = 0.0
 	if kind == Kind.DRONE:
@@ -511,11 +573,24 @@ func _update_behavior(delta: float) -> void:
 		return
 	var lure: Node2D = encounter.decoy if encounter and not provoked_chase else null
 	var lure_seen := lure != null and _sees(lure.global_position)
-	pursuing_decoy = lure_seen or (pursuing_decoy and lure != null and not sees_actor())
+	_target_decoy(lure_seen or (pursuing_decoy and lure != null and not sees_actor()))
 	var target: Vector2 = lure.global_position if pursuing_decoy else actor.global_position
 	var offset := target - global_position
 	var available: bool = encounter != null and encounter.can_engage()
 	var seen := available and (lure_seen if pursuing_decoy else sees_actor())
+	if not iron and available and encounter.support.waiting(self):
+		if mode==Mode.CHASE: disengage()
+		spotted_for = 0.0
+		if seen:
+			rotation = offset.angle()
+			var step := Vector2.ZERO
+			var gap := minf(encounter.support.STANDOFF,view_distance-5.0)-offset.length()
+			if gap>0:
+				step = -offset.normalized()*minf(speed*delta,gap)
+				_leave_route()
+				move_and_collide(step)
+			_animate_travel(delta,step.length())
+			return
 	if mode != Mode.CHASE:
 		spotted_for = minf(SPOT_SECONDS, spotted_for + delta) if seen else 0.0
 		if spotted_for >= SPOT_SECONDS - 0.00001:
@@ -562,13 +637,10 @@ func _update_behavior(delta: float) -> void:
 					_animate_travel(delta, 0.0)
 					return
 				actor.sync_focus(true)
-				if kind == Kind.BOX:
-					_box_action(delta)
-				else:
+				if iron or attack_wait > 0.00001 or (kind == Kind.DRONE and not stock):
 					_animate_travel(delta, 0.0)
-					if attack_wait <= 0.00001:
-						attack_wait = attack_interval
-						_drone_action()
+				else:
+					special.begin_melee(self,delta)
 			elif destination == global_position:
 				# Watch the last sighting while queued, even after backing up.
 				rotation = global_position.angle_to_point(last_seen)
@@ -617,7 +689,7 @@ func _drone_action() -> void:
 	if stock == 0 or actor.dodge_attack() or _remote_attack():
 		return
 	# Decide once per action. A hit that crosses the threshold cannot also bind.
-	if actor.stamina < actor.stamina_limit * DRONE_BIND_BELOW:
+	if encounter.support.grace<=0 and actor.stamina < actor.stamina_limit * DRONE_BIND_BELOW:
 		if encounter.alert.add_random(actor.body, encounter.rng, true) != &"":
 			show_contact(true)
 			stock -= 1
@@ -837,6 +909,10 @@ func _hunt(delta: float) -> void:
 		hunt_stop = 0
 
 func _patrol(delta: float) -> void:
+	# Only idle patrols stop. Sight, pursuit and escort keep priority.
+	if collecting():
+		_animate_travel(delta, 0.0)
+		return
 	var next := fposmod(_distance + speed * delta, _route.get_baked_length())
 	if not _hall_circuit:
 		var ahead := fposmod(next + 36.0, _route.get_baked_length())
@@ -963,11 +1039,19 @@ func _draw() -> void:
 	var offset := Vector2(1.8 * tilt, 0) + (_strike_axis * thrust * (5.5 if flying else 3.6) + _impact_axis * hit * 2.4).rotated(-global_rotation)
 	var roll := tilt * 0.74 + hit * sin(hit * 9.0) * 0.23
 	var scale_y := 1.0 - 0.52 * tilt
+	var charge := special.windup(flying)
+	offset.x -= charge * (4.0 if flying else 2.0)
+	scale_y += charge * 0.12
+	if special.phase == special.Phase.RECOVER:
+		var brake := sin(PI*special.left/special.duration)
+		offset.x -= brake * (3.0 if flying else 1.6)
+		roll -= brake * 0.12
 	var lift := Vector2(0.4, 0.6)
 	if flying:
 		var height := 1.0 if flight_height == Item.Height.HIGH else 0.56
 		lift += Vector2(1.8, 3.2) * height * (1.0 - tilt)
 		var hover := (sin(_drive_phase) * 0.86 - height + thrust * 2.0) * (1.0 - tilt)
+		hover -= 2.6*charge
 		if special.phase == special.Phase.AIM: hover -= 4.0*(1.0-special.left/special.duration)
 		offset += Vector2.DOWN.rotated(-global_rotation) * hover
 		scale_y -= _drive * 0.08
@@ -1000,6 +1084,13 @@ func _draw() -> void:
 	_draw_status(size.y * 0.5 + 0.8)
 
 func _draw_status(y: float) -> void:
+	if health > 0 and down_left <= 0.0 and collecting():
+		var top := -32.0 if iron else -23.0
+		var face := Style.stack_face(pickup_target.item)
+		draw_circle(Vector2(-14,top+1.5), 5.6, Color("#152334"))
+		face.icon.draw_rect(get_canvas_item(), Rect2(-18.5,top-3,9,9), false)
+		draw_rect(Rect2(-9,top,20,3), Color("#152334"))
+		draw_rect(Rect2(-8.5,top+0.5,19*pickup_elapsed/PICKUP_SECONDS,2), Color("#81edcf"))
 	var hp_track := Rect2(-9, y, 18, 2.4)
 	if elite:
 		var badge := hp_track.position + Vector2(-3.6, 1.2)

@@ -64,7 +64,7 @@ func run():
 	a._physics_process(10.0)
 	check(a.dazzle() and a.down_left==3,"full stun restored")
 	var seen := {}
-	check(stage.layout_revision==Loot.SPRING_REVISION and stage.layout_revision>stage.MapFloor.DUCT_REVISION,"new map revision")
+	check(stage.layout_revision==stage.MapFloor.CREVICE_REVISION and stage.layout_revision>Loot.SPRING_REVISION and Loot.SPRING_REVISION>stage.MapFloor.DUCT_REVISION,"new map revision")
 	var ordinary := 0
 	for box in stage.containers:
 		if box.passcode.is_empty(): ordinary += 1

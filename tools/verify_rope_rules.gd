@@ -450,6 +450,49 @@ func _bag_fittings() -> void:
 	check(partial.binding_at(&"mid_upper_arm") == front and front.durability == 17, "bag: front wear retained")
 	partial.free()
 
+func _inspection_suit_only() -> void:
+	var body := _body(Family.ROPE)
+	body.equip_binding(Binding.SUIT_FRONT,Kind.LATEX_SUIT)
+	var snapshot := body.inspection_snapshot()
+	body.open_zipper(Binding.SUIT_FRONT)
+	body.equip_upper_rope(Upper.Front.JAPANESE,Upper.Back.PRAYER)
+	body.miracle_rank = 2
+	body.restore_missing(snapshot)
+	check(not body.is_worn(Binding.SUIT_FRONT) and body.upper_rope.back == Upper.Back.PRAYER, "inspection: blocked fitting preserves rear")
+	body.miracle_rank = 0
+	body.restore_missing(snapshot)
+	check(body.is_worn(Binding.SUIT_FRONT) and not body.is_worn(&"armbinder") and body.upper_back_method == Upper.Back.STRAIGHT, "inspection: suit alone adjusts rear without adding a sleeve")
+	body.free()
+
+func _inspection_rear(rear: int, sleeve_kind: int) -> void:
+	change_scene_to_file(Slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var body: Body = current_scene.player.body
+	var patrol = current_scene.get_node("PatrolEncounter")
+	patrol.rng.seed = 5
+	body.primary_family = Family.ROPE
+	var expected := Binding.sleeve_back(sleeve_kind)
+	var context := "inspection %s -> %s: " % [Upper.BACK_LABELS[rear], Binding.Kind.keys()[sleeve_kind]]
+	check(body.equip_upper_rope(Upper.Front.BOX,expected,3), context+"initial rope")
+	body.equip_binding(&"armbinder",sleeve_kind)
+	body.equip_binding(Binding.SUIT_FRONT,Kind.LATEX_SUIT)
+	patrol._remember_loadout()
+	check(body.is_worn(&"armbinder") and body.open_zipper(Binding.SUIT_FRONT), context+"open suit")
+	check(body._remove_binding(&"armbinder") and body.remove_upper_rope(), context+"remove sleeve and ropes")
+	check(body.equip_upper_rope(Upper.Front.BOX,rear,3), context+"change rear between visits")
+	var front := body.binding_at(&"mid_upper_arm")
+	var wrist := body.binding_at(Upper.WRIST_SLOT)
+	patrol._inspection_result()
+	var sleeve := body.binding_at(&"armbinder")
+	check(sleeve != null and sleeve.kind == sleeve_kind and body.is_worn(Binding.SUIT_FRONT), context+"restore sleeve under suit")
+	check(body.upper_back_method == expected and Upper.BACK_SLOTS.all(body.is_worn), context+"compatible rear")
+	check(body.binding_at(&"mid_upper_arm") == front and body.binding_at(Upper.WRIST_SLOT) == wrist, context+"retain existing pieces")
+	check(body._worn.has_all(Upper.INNER_SHOULDERS.values()) and body.binding_at(&"shoulder_left").kind == Kind.SHOULDER_STRAP, context+"separate inner ropes and outer straps")
+	check(patrol._last_loadout.has(&"armbinder") and Slots._can_restore(State.capture(current_scene)), context+"save new inspection baseline")
+	unload_current_scene()
+	await process_frame
+
 func _layered_custody(bag: bool) -> void:
 	change_scene_to_file(Slots.DEBUG_MAP)
 	await scene_changed
@@ -524,6 +567,10 @@ func _layered_custody(bag: bool) -> void:
 func run() -> void:
 	_ring_upgrade()
 	_bag_fittings()
+	_inspection_suit_only()
+	await _inspection_rear(Upper.Back.PRAYER, Kind.REINFORCED_ARMBINDER)
+	await _inspection_rear(Upper.Back.JAPANESE, Kind.ARMBINDER)
+	await _inspection_rear(Upper.Back.JAPANESE, Kind.PRAYER_BAG)
 	await _layered_custody(false)
 	await _layered_custody(true)
 	_tools()

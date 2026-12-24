@@ -6,8 +6,16 @@
 #define SAMPLE_PLATE(tex, coords, dx, dy) textureGrad(tex, coords, dx, dy)
 uniform sampler2D pose_field : filter_linear, repeat_disable;
 uniform sampler2D gaze_field : filter_linear, repeat_disable;
+#ifdef LEG_MOTION_ATLAS
+uniform sampler2D motion_fields : filter_linear, repeat_disable;
+vec4 motion_sample(vec2 uv, vec2 extent, float top) {
+	vec2 pixel = clamp(uv * extent, vec2(0.5), extent - 0.5);
+	return textureLod(motion_fields, (pixel + vec2(0.0, top)) / vec2(128.0, 524.0), 0.0);
+}
+#else
 uniform sampler2D chest_field : filter_linear, repeat_disable;
 uniform sampler2D turn_field : filter_linear, repeat_disable;
+#endif
 #endif
 uniform float torso_turn = 0.0;
 uniform bool bound_figure = true;
@@ -57,11 +65,19 @@ vec2 suit_position(vec2 p) {
 vec2 base_position(vec2 p) {
 	vec4 shift = (textureLod(pose_field, p / vec2(662.0, 2410.0), 0.0) * 255.0 - 128.0) / 7.0;
 	vec2 result = p + shift.xy * idle_pose.x + shift.zw * idle_pose.y;
+#ifdef LEG_MOTION_ATLAS
+	vec4 turn = (motion_sample(p / vec2(662.0, 2410.0), vec2(84.0, 304.0), 0.0) * 255.0 - 128.0) / 7.0;
+#else
 	vec4 turn = (textureLod(turn_field, p / vec2(662.0, 2410.0), 0.0) * 255.0 - 128.0) / 7.0;
+#endif
 	float hips = 0.325 * torso_turn + 1.125 * sign(torso_turn) * max(abs(torso_turn) - 0.4, 0.0);
 	result += turn.xy * torso_turn + turn.zw * hips;
 	vec2 chest_uv = (p - vec2(80.0, 500.0)) / vec2(512.0, 400.0);
+#ifdef LEG_MOTION_ATLAS
+	vec2 weights = motion_sample(chest_uv, vec2(128.0, 100.0), 424.0).rg;
+#else
 	vec2 weights = textureLod(chest_field, clamp(chest_uv, vec2(0.0), vec2(1.0)), 0.0).rg;
+#endif
 	result += chest_offset * (bound_figure ? weights.g : weights.r);
 	return result;
 }

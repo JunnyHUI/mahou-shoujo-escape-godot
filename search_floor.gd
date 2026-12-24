@@ -4,6 +4,7 @@ const SERVICE_SITES := [[148,395],[1030,402],[880,650],[1273,178]]
 const JOINT := Vector2(720,336)
 const RANDOM_REVISION := 7
 const DUCT_REVISION := 20
+const CREVICE_REVISION := 22
 const RandomLayout := preload("res://factory/random_layout.gd")
 const MONITOR_REVISION := 6
 static var original:Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://layout.json"))

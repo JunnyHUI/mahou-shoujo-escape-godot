@@ -10,6 +10,12 @@ signal contents_changed
 var height: Item.Height
 var wall_aligned_bounds := false
 var _glint := 0.0
+var inward: Vector2:
+	get: return INWARD.rotated(global_rotation).round()
+
+func approach_bounds() -> Rect2:
+	var reach := Actor.Footprint.CONTACT_REACH
+	return Rect2(global_position + inward * reach, Vector2.ZERO).grow(reach)
 
 func _enter_tree() -> void:
 	super()
@@ -51,7 +57,7 @@ func _draw() -> void:
 
 func in_range(actor: Actor, radius: float = Actor.Footprint.CONTACT_REACH) -> bool:
 	var offset := actor.global_position - global_position
-	return offset.dot(INWARD) >= 0.0 and offset.length_squared() <= radius * radius
+	return offset.dot(inward) >= 0.0 and offset.length_squared() <= radius * radius
 
 func contains_pointer(point: Vector2) -> bool:
 	if wall_aligned_bounds:

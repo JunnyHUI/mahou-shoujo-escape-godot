@@ -180,3 +180,39 @@ zh	en	ja
 保存失败	Save failed	保存失敗
 警戒 %d%s　　危险值 %d　　%d 条	Alert %d%s    Danger %d    Rules %d	警戒 %d%s　危険度 %d　規則 %d
  · 硬核	 · Hardcore	・ハードコア
+敌人	Enemies	敵
+陷阱	Traps	罠
+魔法弹精通	Magic Bolt Mastery	魔法弾マスター
+魔法弹基础伤害 +1。	Magic Bolt base damage +1.	魔法弾の基礎ダメージ +1。
+魔法弹基础伤害 +2。	Magic Bolt base damage +2.	魔法弾の基礎ダメージ +2。
+魔法弹基础伤害 +2。可向任意方向瞄准。	Magic Bolt base damage +2. Aim in any direction.	魔法弾の基礎ダメージ +2。全方向に照準可能。
+每局首次击败铁男获得 1 盘「变身」录像带。首次解锁时立即变身。	Your first victory over Iron Man each run grants a Transformation tape. Transform immediately on first unlock.	各プレイで初めて鉄男を倒すと「変身」のビデオを1本獲得。初回解放時はその場で変身する。
+机械臂挣扎	Escape the claw	アームからの脱出
+挣扎	Struggle	もがく
+停止	Stop	中止
+门板已损坏	Broken door	扉が壊れている
+先去掉外层胶带。	Remove the outer tape first.	先に外側のテープを剥がす。
+巡逻单位	Patrols	巡回ユニット
+精英巡卫	Elite patrols	精鋭巡回ユニット
+固定防御	Fixed defenses	固定防衛設備
+重型守卫	Heavy guards	重装警備
+拘束盒	Restraint Box	拘束ボックス
+精英无人机	Elite Drone	精鋭ドローン
+精英拘束盒	Elite Restraint Box	精鋭拘束ボックス
+拘束具炮台	Restraint Turret	拘束具砲台
+铁男	Iron Man	鉄男
+协战	Backup	援護
+避让	Evasion	回避
+铁男交战时，周围 5 米内最多有 1 台巡卫参战，高警戒起增至 2 台。击毁后 8 秒才会补位。直接击伤外围巡卫会招致反击，范围技能不会。	One patrol within 5 m can assist Iron Man, or two at high alert. A replacement can join 8 s after a patrol falls. Other patrols retaliate against direct hits only.	鉄男の戦闘中は半径5m以内の巡回ユニットが1体まで、高警戒以上では2体まで加勢する。撃破後は補充まで8秒。周囲の巡回ユニットは直接攻撃にのみ反撃する。
+铁男的冲锋、横扫和重砸也会击倒巡卫。挣脱机械臂后，巡卫在 1.5 秒内无法俯冲、牵引或追加拘束。	Iron Man’s charge, sweep and slam also knock down patrols. For 1.5 s after you break free, patrols cannot dive, pull or add restraints.	鉄男の突進、薙ぎ払い、叩きつけは巡回ユニットも転倒させる。アームから脱出後1.5秒間は急降下、牽引、追加拘束を受けない。
+地板压板	Pressure plate	感圧板
+地板陷阱	Floor traps	床の罠
+通道陷阱	Passage traps	通路の罠
+绊线	Tripwire	トリップワイヤー
+红外线	Infrared beam	赤外線
+捕获机械臂	Capture arm	捕獲アーム
+抓捕装置	Capture devices	捕獲装置
+安检门	Security gate	検査ゲート
+门禁装置	Access control	入退室管理
+可选机关	Optional devices	追加装置
+可选规则	Optional rules	追加ルール

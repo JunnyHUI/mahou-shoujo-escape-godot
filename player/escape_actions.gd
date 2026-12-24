@@ -101,7 +101,7 @@ func hand_reaches(point: StringName) -> bool:
 		return false
 	if body.arm_grade <= 1:
 		return true
-	if point in [&"wrist", Body.Upper.WRIST_SLOT, &"palm", &"fingers"]:
+	if body.hand_point(point):
 		return true
 	# Physical reach doesn't require a free item slot. Tool use checks the slot separately.
 	if point in Body.FOOT_POINTS:

@@ -59,6 +59,7 @@ func _console_options(menu) -> void:
 	await _click(menu.resume)
 
 func _guide_grades() -> void:
+	await _click(current_scene.get_node("Menu/More"))
 	await _click(current_scene.get_node("Menu/Catalog"))
 	var guide := current_scene.get_node("FieldGuide") as FieldGuide
 	var names := {Binding.Kind.ROPE: "拘束绳", Binding.Kind.FINE_ROPE: "细拘束绳", Binding.Kind.UPPER_ROPE: "上身绳缚"}
@@ -117,8 +118,8 @@ func _guide_grades() -> void:
 		if graphics: await RenderingServer.frame_post_draw
 		var facts: Dictionary = guide.active.facts
 		check(guide.grades.is_empty() and guide.studio.source == load(FieldGuide.ModelPaths[kind]) and
-				facts["等级"] == "2 级" and facts["初始耐久"] == "58" and facts["解除方式"] == "挣扎" and
-				not facts.has("滑脱耐久"), "guide: tape model, fixed level and struggle only")
+				facts["等级"] == "2 级" and facts["初始耐久"] == "58" and facts["解除方式"] == "挣扎、切割" and
+				not facts.has("滑脱耐久"), "guide: tape model, fixed level and struggle and cutting")
 	await _click(guide.back)
 	await process_frame
 

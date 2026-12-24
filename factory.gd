@@ -36,7 +36,7 @@ var custody_count := 0
 var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
-var layout_revision := Loot.SPRING_REVISION
+var layout_revision := MapFloor.CREVICE_REVISION
 var needle_home:Vector2
 var _pickup_scan := 0.0
 var prior_duct: Array
@@ -367,7 +367,7 @@ func _blink_to(at: Vector2) -> bool:
 	return true
 
 func _relocate_player(at: Vector2) -> void:
-	if is_instance_valid(player.tow_source): player.tow_source.special.cancel(player.tow_source)
+	if is_instance_valid(player.tow_source): player.tow_source.special.finish_hook(player.tow_source)
 	player._interrupt_movement()
 	if player.capture_arm:player.capture_arm.release()
 	if player.zipper_hook: player.zipper_hook.release()
@@ -467,7 +467,9 @@ func _drop_iron(unit:Patrol)->void:
 				mission._update_goal()
 				break
 	_drop_cargo(unit)
-	var rank:=player.build.progress.defeat_iron()
+	var profile:=player.build.progress
+	var previous:=profile.skill_level(&"miracle")
+	var rank:=profile.defeat_iron()
 	if rank<0:
 		player.action_reported.emit("铁男奖励保存失败",&"enemy")
 	elif rank==0:
@@ -475,8 +477,12 @@ func _drop_iron(unit:Patrol)->void:
 		if player.miracle_time<=0 and player.build.skill(&"miracle")>0:
 			miracle.transform_now(false)
 	else:
-		player.action_reported.emit(("%s  %d 级" % [Progress.Skills.NAMES[&"miracle"],rank] if rank<=3 else "稀有碎片 +1")+"  ·  魔法币 +%d" % Progress.IRON_COINS,&"info")
-		if rank==1:miracle.transform_now(true)
+		var reward:="稀有碎片 +1"
+		if rank<=3:
+			var value:="%d 级" % rank if rank>previous else Progress.Skills.progress(profile.tapes[&"miracle"],&"miracle")
+			reward=Progress.Skills.NAMES[&"miracle"]+"  "+value
+		player.action_reported.emit(reward+"  ·  魔法币 +%d" % Progress.IRON_COINS,&"info")
+		if previous==0:miracle.transform_now(true)
 		else:miracle.refresh()
 
 func _drop_enemy_loot(unit:Patrol)->void:
@@ -510,6 +516,8 @@ func _drop_cargo(unit:Patrol)->void:
 
 func _scan_drops(delta:float)->void:
 	if $GroundItems.get_child_count()==0:return
+	for unit:Patrol in $PatrolEncounter.units:
+		if is_instance_valid(unit.pickup_target):unit.advance_pickup(delta)
 	_pickup_scan-=delta
 	if _pickup_scan>0:return
 	_pickup_scan=0.2
@@ -531,7 +539,7 @@ func _seize(entire_map:bool,keep:Array[int]=[])->Array[Actor.Item]:
 		if not entire_map:
 			var at:=pickup.global_position
 			if at.distance_to(player.global_position)>INSPECTION_REACH:continue
-			if pickup is WallCrevice:at+=WallCrevice.INWARD
+			if pickup is WallCrevice:at+=pickup.inward
 			if not $RoomSight.clear_between(player.global_position,at):continue
 		seized.append(pickup.item)
 		if pickup is GroundPickup:pickup.set_physics_process(false)
@@ -583,7 +591,8 @@ func reset_after_custody()->void:
 		boss.panel=null
 		boss.upgrade=0
 		if boss != $PatrolEncounter._carrier: boss.disengage()
-	for door in openables:door.breached=false
+	for door in openables:
+		if not door is HingedDoor:door.breached=false
 	Terms.counters.clear()
 	player.spell_cooldowns.erase("terms_fatigue")
 	if player.capture_arm:player.capture_arm.release()
@@ -639,6 +648,8 @@ func _close_after_custody()->void:
 		# Keep the cell pending even if the escort is interrupted before leaving.
 		if door==cell_gate and $PatrolEncounter._carrier:continue
 		if new_doors.has(door) and $PatrolEncounter._occupied_doorway(door):continue
+		if door is HingedDoor and door.breached:
+			if $PatrolEncounter._player_crossing(door) or not door.repair_panel():continue
 		var closed:=door.secure_after_escort(player) if door.starts_locked else door.close_for_enemy(player)
 		if closed:_pending_closures.remove_at(index)
 
@@ -659,13 +670,15 @@ func _scatter_environment(plan:Dictionary)->FloorAccess:
 	for vent in ducts:
 		blocked.append(vent.survey_bounds().grow(Actor.Footprint.CONTACT_REACH))
 	for site in crevices:
-		var approach := site.global_position + WallCrevice.INWARD * Actor.Footprint.CONTACT_REACH
-		blocked.append(Rect2(approach,Vector2.ZERO).grow(Actor.Footprint.CONTACT_REACH))
+		blocked.append(site.approach_bounds())
 	for door:Openable in $Doors.get_children():
 		blocked.append(Rect2(door.position-Vector2(23,23),Vector2(46,46)))
 	for site:Array in $Floor.service_sites():
 		blocked.append(Rect2(MapFloor.world(site[0],site[1])-Vector2(14,8),Vector2(28,16)))
-	_scatter_hooks(blocked)
+	var hook_sites := ThinHook.wall_sites($Floor, blocked)
+	if layout_revision >= MapFloor.CREVICE_REVISION:
+		_scatter_crevices(plan,access,hook_sites)
+	_scatter_hooks(blocked,hook_sites)
 	if layout_revision >= MapFloor.RANDOM_REVISION:
 		_scatter_ducts(plan,blocked)
 	# Expand each obstacle once. Keep candidate order stable for seeded placement.
@@ -743,6 +756,53 @@ func _spring_landing(spring: ManaSpring, access: FloorAccess) -> Vector2:
 		if best.is_finite(): break
 	return best
 
+func _scatter_crevices(plan: Dictionary, access: FloorAccess, hook_sites: Dictionary) -> void:
+	# Append after the original five so installed tools keep their saved indices.
+	var fixed := ["员工休息室", "清洁杂物间"]
+	var hall := MapFloor.RandomLayout.HALL
+	var rooms: Array = plan.wall_layouts.keys().filter(func(room): return room not in ["旧工具间", "零件库", "机体装配间"])
+	var blocked := access.blocked.duplicate()
+	for group in plan.turret_candidates:
+		for p: Vector2 in group:
+			blocked.append(Rect2(MapFloor.world(p.x,p.y),Vector2.ZERO).grow(16))
+	# Keep the extra corridor sites away from the usable sides of low cart hooks.
+	for prop in scenery:
+		if prop is Fixture and prop.kind == "cart":
+			blocked.append(prop.survey_bounds().abs().grow(2.0 * Actor.Footprint.CONTACT_REACH))
+	var sites := ThinHook.wall_sites($Floor, blocked, rooms + [hall], 11.0)
+	var reachable := func(spot): return access.contains(spot[0] + spot[1] * 14.0)
+	# Compact rooms can have just one clear stretch. Reserve space for both fixtures.
+	var apart := func(a,b): return a[0].distance_squared_to(b[0]) >= 18.0 * 18.0
+	for room in sites:
+		sites[room] = sites[room].filter(reachable)
+		if not hook_sites.has(room): continue
+		var hooks: Array = hook_sites[room].filter(reachable)
+		sites[room] = sites[room].filter(func(spot): return hooks.any(apart.bind(spot)))
+	var choices := rooms.filter(func(room): return room not in fixed and not sites[room].is_empty())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed ^ 0x43524143
+	for i in 2:
+		fixed.append(choices.pop_at(rng.randi_range(0,choices.size()-1)))
+	for room in fixed + [hall,hall,hall]:
+		var options: Array = sites[room]
+		if room == hall:
+			options = options.filter(func(candidate):
+				return not crevices.any(func(other): return other.position.distance_squared_to(candidate[0]) < 150.0 * 150.0)
+			)
+		if options.is_empty():
+			push_error("No accessible wall for crevice in " + room)
+			continue
+		var spot: Array = options[rng.randi_range(0,options.size()-1)]
+		if hook_sites.has(room):
+			hook_sites[room] = hook_sites[room].filter(reachable).filter(apart.bind(spot))
+		var site := WallCrevice.new()
+		site.position = spot[0]
+		site.rotation = WallCrevice.INWARD.angle_to(spot[1])
+		site.wall_aligned_bounds = true
+		$Equipment.add_child(site)
+		_register_crevice(site)
+		access.blocked.append(site.approach_bounds())
+
 func _scatter_ducts(plan: Dictionary, blocked: Array[Rect2]) -> void:
 	var rooms: Array = plan.wall_layouts.keys()
 	var legacy := layout_revision < MapFloor.DUCT_REVISION
@@ -798,8 +858,7 @@ func _roll_duct_routes(rooms: Array, sites: Dictionary, rng: RandomNumberGenerat
 	routes.insert(3,escape)
 	return routes
 
-func _scatter_hooks(blocked: Array[Rect2]) -> void:
-	var sites := ThinHook.wall_sites($Floor, blocked)
+func _scatter_hooks(blocked: Array[Rect2], sites: Dictionary) -> void:
 	for room: String in ThinHook.ROOMS:
 		if sites[room].is_empty():
 			push_error("No accessible wall for thin hook in " + room)
@@ -926,7 +985,7 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 		var automatic:bool=reader and subject.automatic_at(player.global_position)
 		var state:=&"open" if subject.opened else (&"card" if reader and not automatic else (&"locked" if subject.has_lock else &"closed"))
 		info.append({"title":info[0],"tier":0,"kind":"reader" if reader else ("hinge" if subject is HingedDoor else "slide"),
-			"height":0 if automatic else (Actor.Item.Height.HIGH if reader else Actor.Item.Height.MEDIUM),"height_label":"感应高度" if reader else "把手高度","state":state,"hint":info[1],"items":[]})
+			"height":0 if automatic or subject.breached else (Actor.Item.Height.HIGH if reader else Actor.Item.Height.MEDIUM),"height_label":"感应高度" if reader else "把手高度","state":state,"hint":info[1],"items":[]})
 	if subject is Rect2 and info[2]==Detail.WALL and subject in cell_walls:
 		return ["工具间墙壁",info[1],Detail.WALL]
 	return info

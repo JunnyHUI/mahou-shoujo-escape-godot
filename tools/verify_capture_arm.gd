@@ -86,6 +86,29 @@ func hold_side(side: int, down: bool, touch: bool, use_drag := false):
 	finger(0,at,down)
 	if down and use_drag:drag(0,at+Vector2(64 if side else -64,0))
 
+func check_arm_shortcut():
+	var ui = a.controls
+	var event := InputEventKey.new()
+	event.physical_keycode = ui.Keys.bindings[&"arm_struggle"]
+	event.pressed = true
+	p.qte_interrupt_left = 0.2
+	root.push_input(event)
+	check(not ui.game,"interrupt blocks shortcut")
+	p.qte_interrupt_left = 0.0
+	root.push_input(event)
+	check(ui.game != null and ui.Keys.label(&"arm_struggle") in ui.button.text,"keyboard starts arm struggle and shows key")
+	event.echo = true
+	root.push_input(event)
+	check(ui.game != null,"holding shortcut cannot toggle twice")
+	event.echo = false
+	event.pressed = false
+	root.push_input(event)
+	event.pressed = true
+	root.push_input(event)
+	check(not ui.game and not ui.board.visible,"second press stops arm struggle")
+	event.pressed = false
+	root.push_input(event)
+
 func run():
 	var dims := OS.get_cmdline_user_args()
 	var touch := dims.size()==2
@@ -175,6 +198,7 @@ func run():
 	check(p.capture_arm==a,"no cloak release")
 	p.invisible_left=0
 	var before:float=p.stamina
+	if not touch: check_arm_shortcut()
 	tap(a.controls.button)
 	await tick(2)
 	if a.controls.game:await check_touch_controls(a.controls)
@@ -226,7 +250,7 @@ func run():
 	p.marker.rotation=PI/2
 	check(p.cast_spell(p.BOLT)==p.Spell.Result.STARTED,"cast while held")
 	await tick(65)
-	check(is_equal_approx(a.hp,hp-3.0) and p.mana<80,"auto-lock backwards shot")
+	check(is_equal_approx(a.hp,hp-p.BOLT_MIN_DAMAGE) and p.mana<80,"auto-lock backwards shot")
 	var total=p.body.restraint_total()
 	a.left=.01
 	await tick(2)

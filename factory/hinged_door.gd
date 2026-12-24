@@ -39,6 +39,8 @@ func panel_pose() -> Transform2D:
 	return global_transform * _panel_transform(angle)
 
 func sight_leaf() -> PackedVector2Array:
+	if breached:
+		return global_transform * SightShapes.rectangle(Rect2(hinge - Vector2.ONE, Vector2.ONE * 2))
 	return panel_pose() * SightShapes.rectangle(Rect2(-leaf_size * 0.5, leaf_size))
 
 func sight_solids() -> Array[PackedVector2Array]:
@@ -59,6 +61,7 @@ func map_pointer_bounds() -> Rect2:
 	return (global_transform * sweep).grow(HANDLE_HIT_RADIUS)
 
 func survey_bounds() -> Rect2:
+	if breached: return SightShapes.bounds(sight_leaf())
 	var bounds := panel_pose() * Rect2(-leaf_size * 0.5, leaf_size)
 	if double_sided_handle:
 		bounds = bounds.merge(Rect2(interaction_point(-1) - Vector2(2.7,2.7), Vector2(5.4,5.4)))
@@ -77,18 +80,21 @@ func face_normal() -> Vector2:
 	return Vector2(sin(angle), cos(angle)).rotated(global_rotation)
 
 func contains_pointer(point: Vector2) -> bool:
+	if breached: return survey_bounds().has_point(point)
 	if super(point) or points_at_handle(point):
 		return true
 	var local := _panel_transform(angle).affine_inverse() * to_local(point)
 	return absf(local.x) <= leaf_size.x * 0.5 + 1.5 and absf(local.y) <= leaf_size.y * 0.5 + 2.0
 
 func blocks_seat(point: Vector2, radius: float) -> bool:
+	if breached: return false
 	# Check the whole swing, including a wedge before the door has tried to close.
 	var offset := to_local(point) - hinge
 	var sweep := wrapf(offset.angle_to(Vector2.LEFT), MAX_ANGLE * 0.5 - PI, MAX_ANGLE * 0.5 + PI)
 	return panel_distance(point, clampf(sweep, 0.0, MAX_ANGLE)) < radius
 
 func panel_distance(point: Vector2, at_angle := angle) -> float:
+	if breached: return point.distance_to(to_global(hinge))
 	var local := _panel_transform(at_angle).affine_inverse() * to_local(point)
 	var half_size := leaf_size * 0.5
 	return local.distance_to(local.clamp(-half_size, half_size))
@@ -101,15 +107,32 @@ func _start_pull() -> void:
 
 func break_panel() -> void:
 	release_grip()
-	breached = true
 	has_lock = false
-	angle = MAX_ANGLE
-	_leaf.transform = _panel_transform(angle)
-	_leaf.force_update_transform()
+	set_leaf_state(MAX_ANGLE, true)
 	opened = true
 	lock_changed.emit()
+
+func set_leaf_state(at_angle: float, broken: bool) -> void:
+	# Keep the saved angle, but never pin a player behind a broken leaf.
+	if breached != broken:
+		breached = broken
+		has_handle = not broken
+		_leaf.collision_layer = 0 if broken else collision_layer
+		_leaf.collision_mask = 0 if broken else 1
+	angle = at_angle
+	_leaf.transform = _panel_transform(angle)
+	_leaf.force_update_transform()
 	panel_moved.emit()
 	queue_redraw()
+
+func repair_panel() -> bool:
+	# Refit directly in the frame only once the threshold is clear.
+	_query.exclude = [get_rid(), _leaf.get_rid()]
+	_query.transform = global_transform * _panel_transform(0.0)
+	if not get_world_2d().direct_space_state.intersect_shape(_query, 1).is_empty(): return false
+	set_leaf_state(0.0, false)
+	opened = false
+	return true
 
 func is_closed() -> bool:
 	return is_zero_approx(angle)
@@ -152,7 +175,7 @@ func drag_destination(displacement: Vector2) -> Vector2:
 	return pivot + (_holder.global_position - pivot).rotated(angle - ahead)
 
 func push_amount(motion: Vector2, actor: Actor) -> float:
-	if has_lock or _holder or motion.is_zero_approx() or to_local(actor.global_position).distance_to(hinge) > leaf_size.x + 14.0 + motion.length():
+	if breached or has_lock or _holder or motion.is_zero_approx() or to_local(actor.global_position).distance_to(hinge) > leaf_size.x + 14.0 + motion.length():
 		return 0.0
 	var hit := actor.move_and_collide(motion, true)
 	if not hit or hit.get_collider() != _leaf:
@@ -218,6 +241,10 @@ func _turn_to(target: float, escortee: Actor = null, enemy_access := false) -> v
 	queue_redraw()
 
 func _draw() -> void:
+	if breached:
+		draw_circle(hinge, 1.3, Color("#364251"))
+		draw_circle(hinge, 0.65, Color("#a6b2b4"))
+		return
 	var panel := Rect2(-leaf_size.x, -leaf_size.y * 0.5, leaf_size.x, leaf_size.y)
 	if casts_floor_shadow:
 		Shadow.paint(self, panel, 0.9, hinge, -angle)

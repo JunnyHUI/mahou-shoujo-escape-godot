@@ -52,7 +52,7 @@ func _tool_error(item: Actor.Item, point: StringName) -> String:
 	if not binding: return "该部位没有装备"
 	if actor.body.covered_by_suit(point): return "先脱下拘束衣"
 	if actor.body.covered_by_armbinder(point): return "被" + actor.body.arm_cover_name() + "覆盖"
-	if actor.body.covered_by_tape(point): return "先挣脱外层胶带"
+	if actor.body.covered_by_tape(point): return "先去掉外层胶带"
 	if not item.can_use_on(binding, point): return "工具不适用"
 	return ""
 

@@ -26,12 +26,14 @@ func run() -> void:
 		var reserved := Keys.defaults.duplicate()
 		reserved[&"map"] = code
 		check(not manager.save_layout(reserved), "map rejects navigation key %d" % code)
-	var legacy := {"map":KEY_HOME, "interact":KEY_M, "punch":KEY_X}
+	var legacy := {"map":KEY_HOME, "interact":KEY_M, "punch":KEY_X, "kick":KEY_SPACE}
 	check(Options.store_option("keyboard", "bindings", legacy), "legacy fixture")
 	manager.reload_keys()
 	check(Keys.valid(Keys.bindings) and Keys.bindings[&"interact"] == KEY_M and Keys.bindings[&"map"] not in Keys.MapCommands, "repair map only when M is taken")
 	check(Keys.bindings[&"punch"] == KEY_X and Keys.bindings[&"interrupt"] != KEY_X,"preserve legacy X")
+	check(Keys.bindings[&"kick"] == KEY_SPACE and Keys.bindings[&"arm_struggle"] != KEY_SPACE,"preserve legacy Space")
 	check(manager.save_layout(Keys.defaults), "clear legacy fixture")
+	check(Keys.bindings[&"arm_struggle"] == KEY_SPACE and Keys.conflict(Keys.defaults, &"arm_struggle", KEY_A) == &"move_west", "arm shortcut shares pick key but not movement")
 	var font := preload("res://factory/art/fonts/body.otf")
 	for key in [KEY_KP_ADD, KEY_KP_SUBTRACT, KEY_KP_MULTIPLY, KEY_KP_DIVIDE, KEY_KP_PERIOD]:
 		var caption := Keys.key_name(key)

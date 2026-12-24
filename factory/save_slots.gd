@@ -369,14 +369,17 @@ static func _can_restore(data: Dictionary) -> bool:
 	for id in knives:
 		if not id is int or id < 1 or id > items.records.size() or knives.count(id) != 1: return false
 	var cargo := {}
+	var collecting := {}
 	var boss_found := false
 	var destroyed = data.shift.get("destroyed",0)
 	if not destroyed is int or destroyed < 0: return false
 	var pulling := false
+	if data.shift.has("iron_support") and not preload("res://factory/iron_support.gd").valid(data.shift.iron_support,data.shift.units): return false
 	var wait = data.shift.timers.get("special_wait",0.0)
 	if not wait is float or not is_finite(wait) or wait < 0.0 or wait > 2.0: return false
 	for unit in data.shift.units:
 		if not unit is Dictionary or not Turret.valid_dazzle(unit) or not unit.get("cargo",[]) is Array: return false
+		if not unit.get("direct_chase",false) is bool or (unit.get("direct_chase",false) and unit.get("provoked_chase")!=true): return false
 		if unit.has("iron"):
 			if boss_found or unit.kind != Turret.Kind.BOX or not preload("res://factory/iron.gd").valid_state(unit.iron,w.doors.size()): return false
 			boss_found = true
@@ -403,6 +406,13 @@ static func _can_restore(data: Dictionary) -> bool:
 			if unit.repair_left > Security.repair_seconds(kind,0,completed): return false
 			if unit.boot_left > 3.0 or unit.retire_left > 120.0: return false
 			if (unit.boot_left > 0.0 or unit.repair_left > 0.0) and unit.get("health",0) > 0: return false
+		if unit.has("collecting"):
+			var request = unit.collecting
+			if not request is Dictionary or not request.get("item") is int or not request.get("elapsed") is float: return false
+			if not (request.elapsed >= 0.0 and request.elapsed < Turret.PICKUP_SECONDS): return false
+			if request.item < 1 or request.item > items.records.size() or collecting.has(request.item): return false
+			if not items.ground is Array or not items.ground.any(func(drop): return drop is Array and drop.size() == 2 and drop[0] == request.item): return false
+			collecting[request.item] = true
 		var seen = unit.get("sensed_cargo",0)
 		if not seen is int or seen < 0 or seen > unit.get("cargo",[]).size(): return false
 		for id in unit.get("cargo",[]):
@@ -457,8 +467,10 @@ static func _can_restore(data: Dictionary) -> bool:
 		if action.has("suit_hand_site"):
 			if action.slot != Binding.SUIT_FRONT or a.wear[action.slot].kind != Binding.Kind.LATEX_SUIT_II or action.suit_hand_site not in Binding.SUIT_HANDS or not action.has("tool") or action.get("method") != Binding.Method.CUT: return false
 		if Binding.covered_by_tape(a.wear,action.slot): return false
-		if action.slot in Binding.TAPE_SLOTS and (action.get("method") != Binding.Method.STRUGGLE or action.has("tool") or a.wear.has(Binding.SUIT_FRONT)):
-			return false
+		if action.slot in Binding.TAPE_SLOTS:
+			if a.wear.has(Binding.SUIT_FRONT) or action.get("method") not in Binding.TAPE_METHODS: return false
+			if action.has("tool") != (action.method == Binding.Method.CUT): return false
+			if action.method == Binding.Method.CUT and data.has("trial"): return false
 		if revision >= CHEST_REVISION and action.slot in Binding.CHEST_SLOTS and action.slot == chest_rope_slot(a.wear):
 			if action.get("method") not in Binding.CHEST_ROPE_METHODS or action.has("tool") != (action.method == Binding.Method.CUT):
 				return false
@@ -562,6 +574,28 @@ static func read(slot: int) -> Dictionary:
 static func same_revision(a: Dictionary, b: Dictionary) -> bool:
 	# Two saves from the same run can share a timestamp.
 	return a.get("digest") == b.get("digest") and a.get("backup") == b.get("backup") and a.get("error") == b.get("error")
+
+static func deletion_revision(slot: int) -> Dictionary:
+	var revision := {}
+	for file in [path(slot),path(slot)+".bak"]:
+		if FileAccess.file_exists(file):
+			var hash := FileAccess.get_sha256(file)
+			if hash.is_empty(): return {}
+			revision[file] = hash
+	return revision
+
+static func erase(slot: int, expected: Dictionary, revision: Dictionary) -> String:
+	if slot < 1 or slot > COUNT or expected.is_empty() or revision.is_empty():
+		return "无法删除存档"
+	if not same_revision(expected,read(slot)) or revision != deletion_revision(slot):
+		return "存档已更新，请重新选择"
+	# Remove the fallback first. If interrupted, keep the playable copy until last.
+	var files := [path(slot),path(slot)+".bak"]
+	if not expected.has("backup"): files.reverse()
+	for file in files:
+		if revision.has(file) and DirAccess.remove_absolute(file) != OK:
+			return "删除失败，请检查存档目录权限"
+	return ""
 
 static func write(slot: int, data: Dictionary, expected = null) -> bool:
 	if data.is_empty(): return false

@@ -121,6 +121,13 @@ func test_keypad(box):
 	check(not p._valid_cast_lock(p.UNLOCK,&"",door) and not p._valid_cast_lock(p.Talents.REMOTE,&"",door), "no magic")
 	check(not s.try_interact(door,&"mouth_nudge",true) and not paused, "shortcut blocked")
 	check(not door.unlock() and not Loot.master_key().opens_lock(door.lock_kind) and not Loot.Wire.opens_lock(door.lock_kind), "no mechanical bypass")
+	var hand = p.Inventory.Slot.LEFT_HAND
+	var wire = Loot.Wire.duplicate()
+	var held = p.inventory.item_at(hand)
+	p.inventory._contents[hand] = wire
+	s.begin_door_pick(door,hand)
+	check(not paused and not get_first_node_in_group(&"active_lockpick") and door.has_lock and wire.uses_spent==0,"keypad rejects lockpick trial")
+	p.inventory._contents[hand] = held
 	check(s.interaction_slot(door)==p.Inventory.Slot.LEFT_HAND, "hand")
 	p.body.equip_binding(&"fingers",p.body.Binding.Kind.FINGER_CUFFS)
 	check(s.interaction_slot(door)==p.Inventory.Slot.FEET, "toes only")
@@ -273,6 +280,44 @@ func check_card_owners():
 	check(not bin.loot.has(card) and e._reserve[0].cargo.has(card), "stored card returned to box elite")
 	check_elites()
 
+func test_fixture_pick(door):
+	clear_body()
+	var s = current_scene
+	var p = s.player
+	p.apply_fitted_posture(p.Posture.STANDING,p.global_position)
+	var hand = p.Inventory.Slot.LEFT_HAND
+	var wire = Loot.Wire.duplicate()
+	p.inventory._contents[hand] = wire
+	p.inventory.select(hand)
+	await approach(door)
+	check(s.interaction_slot(door) == hand,"fixture lock reachable with wire")
+	check(s.try_interact(door,&""),"start fixture lock interaction")
+	s._advance_hold(0.3)
+	var trial = get_first_node_in_group(&"active_lockpick")
+	check(trial != null and trial.zones.size() == 3 and trial.face.total == 3,"three distinct pins for "+door.pick_label)
+	if not trial: return
+	if trial.zones.size() != 3:
+		trial.end(trial.Result.CANCEL)
+		return
+	check(trial.level==door.pick_difficulty,"pin width retains fixture difficulty")
+	trial.ready_in = 0.0
+	for index in [2,0]:
+		trial.phase = (trial.zones[index].x + trial.zones[index].y)*0.5
+		trial.strike()
+	check(trial.hits == 2 and trial.outcome == -1 and door.has_lock and wire.uses_spent == 0,"two hits do not open or spend")
+	trial.strike()
+	check(trial.hits == 2 and trial.misses == 1 and door.has_lock,"duplicate zone cannot finish")
+	await reload_run()
+	trial = get_first_node_in_group(&"active_lockpick")
+	check(trial != null and trial.hits == 2 and trial.zones.size() == 3,"restore two pins")
+	if not trial: return
+	door = current_scene.openables[trial.door_index]
+	wire = current_scene.player.inventory.item_at(hand)
+	trial.phase = (trial.zones[1].x + trial.zones[1].y)*0.5
+	trial.strike()
+	trial._process(0.6)
+	check(not door.has_lock and wire.uses_spent == 1 and not paused,"third distinct hit opens and spends once")
+
 func run():
 	for n in 100:
 		var a := Vaults.code(n,Vaults.ROOMS[0])
@@ -291,6 +336,9 @@ func run():
 	safe_door.opened = false
 	safe_door.opened = true
 	check(patrol.alert.value == 11, "reopening the same safe adds no alert")
+	safe_door.opened = false
+	await test_fixture_pick(safe_door)
+	await test_fixture_pick(current_scene.new_doors.keys().filter(func(d):return d.has_lock and Loot.Wire.opens_lock(d.lock_kind)).front())
 	await start(30)
 	var initial = current_scene.vault_seed
 	var enc = current_scene.get_node("PatrolEncounter")

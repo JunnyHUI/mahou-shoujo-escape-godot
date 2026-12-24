@@ -54,7 +54,7 @@ func check_geometry(plan: Dictionary) -> void:
 	check(doors.size()==17 and plan.branches.size()==4,"room count")
 	for room in plan.branches:
 		check(doors[room]==1,"branch access "+room)
-	check(plan.crevices.size()==4 and plan.circuits.size()==12,"wall and patrol counts")
+	check(plan.crevices.size()==4 and plan.circuits.size()==12,"base crevice and patrol counts")
 	var visited := {}
 	for path in plan.circuits:
 		for i in path.size():
@@ -65,6 +65,56 @@ func check_geometry(plan: Dictionary) -> void:
 				check(not Rect2(f[0],f[1],f[2],f[3]).grow(7).intersects(Rect2(path[i-1],path[i]-path[i-1]).abs(),true),"patrol blocked")
 	check(visited.size()==2 and visited.has_all(["监控室","档案室"]),"only priority rooms on regular circuits")
 	digest.update(var_to_bytes([plan.floors,plan.walls,plan.doors,plan.cover,plan.circuits,plan.crevices]))
+
+func check_crevices(stage) -> void:
+	var floor_node = stage.get_node("Floor")
+	var actor = stage.player
+	var start: Vector2 = actor.global_position
+	var counts := {}
+	var extra: Array = stage.crevices.slice(5)
+	for site in stage.crevices:
+		var at: Vector2 = site.global_position + site.inward * 14.0
+		var room: String = floor_node.location_at(at)
+		counts[room] = counts.get(room,0) + 1
+		if site not in extra: continue
+		check(room == "环廊" or room in floor_node.active_plan.wall_layouts,"valid crevice location")
+		check(not actor.test_move(Transform2D(0,at),Vector2.ZERO,null,0.08,true),"blocked crevice in "+room)
+		for hook in actor.hook_sources:
+			check(not site.survey_bounds().intersects(hook.survey_bounds()),"hook overlaps crevice in "+room)
+		check(site.contains_pointer(site.global_position-site.inward*5),"wall hitbox in "+room)
+		stage._relocate_player(at)
+		check(stage.nearby_crevice()==site,"usable crevice in "+room)
+		actor.global_position = site.global_position - site.inward*14
+		check(not site.in_range(actor),"wrong side of crevice in "+room)
+	stage._relocate_player(start)
+	check(stage.crevices.size()==12 and counts.size()==8 and counts.get("环廊")==5,"seven distinct rooms and five corridor crevices")
+	for room in ["旧工具间","零件库","机体装配间","员工休息室","清洁杂物间"]:
+		check(counts.get(room)==1,"one guaranteed crevice in "+room)
+
+func check_crevice_save(revision: int, count: int) -> void:
+	var stage = load(Slots.DEBUG_MAP).instantiate()
+	stage.layout_revision = revision
+	# A central wall hook used to leave no space in the compact break room.
+	seed(25)
+	root.add_child(stage)
+	current_scene = stage
+	await physics_frame
+	if revision == FloorPlan.CREVICE_REVISION: check_crevices(stage)
+	var slot = stage.player.inventory.Slot.MOUTH
+	check(stage.crevices.size()==count and stage.crevices.back().install_from_slot(stage.player,slot),"install before save")
+	var before: Array = stage.crevices.map(func(site): return [site.position,site.inward,site.height])
+	var snapshot = stage.RunState.capture(stage)
+	if not Slots.load_run(self,bytes_to_var(var_to_bytes(snapshot))):
+		check(false,"load crevice save")
+		return
+	await scene_changed
+	await physics_frame
+	await physics_frame
+	var restored = current_scene.crevices
+	check(before == restored.map(func(site): return [site.position,site.inward,site.height]),"restore crevice positions and heights")
+	check(restored.back().item != null,"restore installed card")
+	unload_current_scene()
+	await process_frame
 
 func check_plates(floor_node):
 	var placed: Array[Rect2] = []
@@ -123,6 +173,7 @@ func check_branch_spawns() -> void:
 		current_scene = stage
 		await physics_frame
 		await physics_frame
+		check_crevices(stage)
 		var enc = stage.get_node("PatrolEncounter")
 		if layout_seed == 94:
 			var post: Dictionary = enc._posts[4]
@@ -162,6 +213,7 @@ func run() -> void:
 		var floor_node = stage.get_node("Floor")
 		var plan: Dictionary = floor_node.active_plan
 		check_plates(floor_node)
+		check_crevices(stage)
 		var encounter = stage.get_node("PatrolEncounter")
 		var sites: PackedVector2Array = encounter._mount_sites
 		var start: Vector2 = encounter._doors_by_room["旧工具间"][0].global_position
@@ -219,6 +271,8 @@ func run() -> void:
 	check(escaped.size()==4,"four interactive exit directions")
 	print("ESCAPED ",escaped.keys())
 	print("LIVE 10 maps ",digest.finish().hex_encode()," partners ",partners.keys()," failures ",failures)
+	await check_crevice_save(FloorPlan.CREVICE_REVISION-1,5)
+	await check_crevice_save(FloorPlan.CREVICE_REVISION,12)
 	await check_branch_spawns()
 	await check_corner_spring()
 	print("CORNER failures ",failures)

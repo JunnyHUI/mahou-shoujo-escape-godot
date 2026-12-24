@@ -48,7 +48,7 @@ void fragment() {
 	// Two dye columns over the original red. Each tape patch includes its own
 	// repainted wrist edge, but the tape itself stays silver in all grades.
 	float x = p.x - 192.0;
-	if (x >= 0.0 && x < 640.0) {
+	if (x >= 0.0 && x < 640.0 && textureSize(patches, 0).x > 1) {
 		if (rope_grade != 3 && p.y >= 432.0 && p.y < 1584.0) {
 			vec2 dye_uv = vec2(x + (rope_grade == 4 ? 640.0 : 0.0), p.y - 432.0);
 			vec4 dye = SAMPLE_PLATE(patches, dye_uv / atlas, dx, dy);

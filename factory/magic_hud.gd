@@ -129,6 +129,8 @@ func _ready() -> void:
 	bolt_pending = CommandFace.pending_border(bolt)
 	bolt.charge_started.connect(actor.press_bolt.bind(&"bolt_button"))
 	bolt.charge_released.connect(actor.release_bolt.bind(&"bolt_button"))
+	bolt.charge_aimed.connect(actor.aim_touch_bolt)
+	bolt.charge_canceled.connect(actor.cancel_touch_bolt)
 	unlock.pressed.connect(_unlock)
 	actions.add_theme_constant_override("h_separation", 2 if buttons.size() >= 9 else 4)
 	survey.factory.spell_aim_changed.connect(func(previous, current):
@@ -293,7 +295,7 @@ func spell_readout(spell: Spell) -> Readout:
 
 func _effect(spell: Spell) -> String:
 	if spell == Actor.PERCEPTION: return "发现视野内的隐藏物品和敌人携带的道具。"
-	if spell == Actor.BOLT: return "按住蓄力，松开发射"
+	if spell == Actor.BOLT: return "伤害 %d～%d，按住蓄力，松开发射。" % [actor.bolt_damage(0.0),actor.bolt_damage(1.0)]
 	if spell == Actor.UNLOCK: return "打开附近的门锁或选中的拘束具锁。"
 	if spell == Actor.Talents.REMOTE: return "打开视野内的门锁或身上的拘束具锁。"
 	if spell == Actor.Talents.BLADE:

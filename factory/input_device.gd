@@ -5,8 +5,15 @@ const Keys := preload("res://factory/key_bindings.gd")
 signal changed
 var using_gamepad := false
 var using_touch := OS.has_feature("mobile")
+var _pointer_finger := -1
+var _pending_pointer := false
 var show_action_names: bool:
 	get: return OS.has_feature("mobile") or using_touch
+
+# Godot sends the emulated mouse press just before the corresponding touch.
+# The finger that owns the mouse is not necessarily index zero.
+func extra_press(event: InputEvent) -> bool:
+	return event is InputEventScreenTouch and event.pressed and event.index != _pointer_finger
 
 # Keep menu confirmation local to the focused control; A also moves items in the field.
 static func bind_menu_accept(button: BaseButton) -> void:
@@ -43,6 +50,11 @@ func interaction_hint(action: String, hold := false, alternate := false) -> Stri
 	return ("长按 " if hold else "") + key + "　" + action
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
+		_pending_pointer = event.pressed
+	elif event is InputEventScreenTouch and event.pressed and _pending_pointer:
+		_pointer_finger = event.index
+		_pending_pointer = false
 	var pad := using_gamepad
 	var touch := using_touch
 	if event is InputEventScreenTouch or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):

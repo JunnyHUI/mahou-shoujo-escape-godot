@@ -50,6 +50,7 @@ static func _static_init() -> void:
 static func status_icon(index: int) -> AtlasTexture:
 	if index >= first_skill or index == Id.SAGE:
 		if index >= first_skill and skill_ids[index-first_skill] == &"projection": return CommandFace.spell_texture(Build.DECOY)
+		if index >= first_skill and skill_ids[index-first_skill] == &"bolt_mastery": return CommandFace.spell_texture(preload("res://player/magic_bolt_spell.tres"))
 		if index >= first_skill and skill_ids[index-first_skill] == &"miracle":
 			var star := AtlasTexture.new()
 			star.atlas = preload("res://factory/art/miracle_icon.svg")
@@ -402,9 +403,6 @@ func _update_caption() -> void:
 			detail += "远程冷却 " + Readout.time_text(actor.skill_cooldown(actor.Techniques.WAVE_COOLDOWN))
 			if rank >= 2: detail += " · 近战击退"
 			if rank >= 3: detail += " · 强化消耗 %d 魔力" % int(actor.Techniques.WAVE_MANA)
-		elif skill == &"stride":
-			detail += "加速跑、跳的额外体力消耗 −%d%%" % roundi(100 * (1 - Skills.SPRINT_COST[rank]))
-			if rank >= 3: detail += "，加速时防摔（高潮除外）"
 		elif skill == &"eye":
 			detail += "背后的挂钩可见"
 			if rank >= 2: detail += "，显示视野内的墙缝"

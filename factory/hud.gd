@@ -79,8 +79,8 @@ func _ready() -> void:
 	for prompt in [door_prompt, nudge_prompt]:
 		add_child(prompt)
 		move_child(prompt, 0)
-	door_prompt.gui_input.connect(_prompt_input)
-	nudge_prompt.gui_input.connect(_nudge_input)
+	door_prompt.gui_input.connect(_prompt_input.bind(false))
+	nudge_prompt.gui_input.connect(_prompt_input.bind(true))
 	_setup_pickup_list(box)
 	for control: Control in [door_prompt, nudge_prompt, pickup_list]:
 		control.gui_input.connect(_pickup_wheel.bind(control))
@@ -485,18 +485,13 @@ func _prompt_action_target() -> Node2D:
 	var pickup := listed_pickups[index[0]]
 	return pickup if is_instance_valid(pickup) and pickup == factory.interaction_target() else null
 
-func _nudge_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
-		if not factory.try_interact(_prompt_action_target(), &"move_to_pointer", true):
-			ui_sounds.result(false)
-		nudge_prompt.accept_event()
-
-func _prompt_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
-		var target := _prompt_action_target()
-		if target and not factory.try_interact(target, &"move_to_pointer"):
-			ui_sounds.result(false)
-		door_prompt.accept_event()
+func _prompt_input(event: InputEvent, nudge: bool) -> void:
+	var extra: bool = input_device.extra_press(event)
+	if not extra and not (event is InputEventMouseButton and event.is_action_pressed("move_to_pointer")): return
+	var target := _prompt_action_target()
+	if target and not factory.try_interact(target, &"interact" if extra else &"move_to_pointer", nudge, event.index if extra else -1):
+		ui_sounds.result(false)
+	(nudge_prompt if nudge else door_prompt).accept_event()
 
 func detail_texture(tile: Variant) -> Texture2D:
 	if tile is Texture2D:return tile

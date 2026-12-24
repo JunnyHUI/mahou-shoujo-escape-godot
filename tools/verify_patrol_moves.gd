@@ -2,6 +2,81 @@ extends "res://tools/verify_uncommon.gd"
 
 const Move := preload("res://factory/patrol_move.gd")
 
+func check_melee(s, drone, box, home: Vector2) -> void:
+	var p = s.player
+	for unit in [drone,box]:
+		unit.global_position = home+Vector2.RIGHT*18
+		var flying: bool = unit==drone
+		var lead: float = Move.DRONE_WINDUP if flying else unit.attack_interval*Move.BOX_WINDUP
+		var cycle: float = lead+Move.DRONE_RECOVERY if flying else unit.attack_interval
+		var label := "drone " if flying else "box "
+		var before: float = p.stamina
+		unit._physics_process(lead-.01)
+		check(unit.special.phase==Move.Phase.MELEE and unit.special.windup(flying)>.9 and p.stamina==before,label+"windup before damage")
+		var snapshot = State.capture(s)
+		check(Slots._can_restore(snapshot),label+"save during windup")
+		var row = snapshot.shift.units.filter(func(item):return item.special.phase==Move.Phase.MELEE).front()
+		row.special.duration=0.0
+		check(not Slots._can_restore(snapshot),label+"reject zero windup")
+		p.global_position = unit.global_position+Vector2.RIGHT*14
+		unit._physics_process(.03)
+		check(unit.special.phase==Move.Phase.RECOVER and p.stamina==before,label+"sidestep behind facing")
+		p.global_position = home
+		unit._physics_process(cycle-lead)
+		check(p.stamina==before and unit.special.phase==Move.Phase.IDLE,label+"return during recovery cannot be hit")
+		unit.attack_wait=0.0
+		unit._physics_process(.06)
+		unit.stagger(.1)
+		unit._physics_process(.11)
+		check(unit.special.phase==Move.Phase.IDLE and p.stamina==before,label+"stun cancels windup")
+		unit.attack_wait=0.0
+		unit._physics_process(.06)
+		p.invisible_left=1.0
+		unit._physics_process(lead)
+		p.invisible_left=0.0
+		check(unit.special.phase==Move.Phase.IDLE and p.stamina==before,label+"invisibility cancels windup")
+		unit.attack_wait=0.0
+		unit._physics_process(lead-.01)
+		p.global_position=home+Vector2.LEFT*22
+		unit._physics_process(.02)
+		check(unit.special.phase==Move.Phase.RECOVER and p.stamina==before,label+"escaped range")
+		unit._physics_process(cycle-lead)
+		p.global_position=home
+		unit.attack_wait=0.0
+		unit._physics_process(lead-.01)
+		unit._physics_process(.03)
+		check(p.stamina<before,label+"hit after windup")
+		unit._physics_process(cycle-lead-.08)
+		var after: float=p.stamina
+		var loss: float=unit.DRONE_HIT_DAMAGE if flying else 4.05
+		check(is_equal_approx(before-after,loss),label+"unchanged damage per full cycle")
+		unit._physics_process(.06)
+		check(unit.special.phase==Move.Phase.IDLE and p.stamina==after,label+"no damage in recovery")
+		unit.attack_wait=0.0
+		unit.global_position=home+Vector2.RIGHT*64
+		p.stamina=before
+
+func check_box_cadence(box, p, home: Vector2) -> void:
+	var before: float = p.stamina
+	box.global_position = home+Vector2.RIGHT*18
+	for elite in [false,true]:
+		box.elite = elite
+		var scale := 0.75 if elite else 1.0
+		for cycle in 2:
+			var start: float = p.stamina
+			box._physics_process(.29*scale)
+			check(box.special.phase==Move.Phase.MELEE and p.stamina==start,"box waits through extended windup")
+			box._physics_process(.16*scale)
+			var after: float = p.stamina
+			check(is_equal_approx(start-after,4.05*scale),"box hit keeps previous damage")
+			box._physics_process(.29*scale)
+			check(box.special.phase==Move.Phase.MELEE and is_equal_approx(p.stamina,after),"box cannot hit again during recovery")
+			box._physics_process(.01*scale)
+			check(box.special.phase==Move.Phase.IDLE,"box finishes recovery at new interval")
+	box.elite = false
+	box.global_position = home+Vector2.RIGHT*64
+	p.stamina=before
+
 func run():
 	var prefix := "user://enemy_move_%d_" % OS.get_process_id()
 	Progress.storage_path = prefix+"progress.cfg"
@@ -34,6 +109,8 @@ func run():
 		check(not u.special.begin(u,Vector2.LEFT*64),"no skill at zero")
 	e.alert.value=20
 	check(not drone.special.begin(drone,Vector2.LEFT*64),"no immediate dive on sight")
+	check_melee(s,drone,box,home)
+	check_box_cadence(box,p,home)
 	for tier in [20,40,70]:
 		e.alert.value=tier
 		var scale: float = {20:1.0,40:.85,70:.75}[tier]
@@ -60,6 +137,8 @@ func run():
 	drone._physics_process(.8)
 	for i in 14: drone._physics_process(1.0/60)
 	check(is_equal_approx(p.stamina,p.stamina_limit-12) and is_equal_approx(p.balance.added,.2*p.fall_limit()),"dive damage once")
+	check(drone.special.phase==Move.Phase.RECOVER,"dive hit brakes")
+	drone._physics_process(Move.DIVE_RECOVERY)
 	drone.global_position=home+Vector2.RIGHT*64
 	drone.special.cooldown=0
 	drone.attack_wait=0
@@ -69,7 +148,8 @@ func run():
 	await physics_frame
 	drone._physics_process(.8)
 	for i in 24: drone._physics_process(1.0/60)
-	check(drone.global_position.distance_to(home)<11 and drone.mode==drone.Mode.CHASE,"missed dive brakes near last sighting")
+	check(drone.global_position.distance_to(home)<11 and drone.mode==drone.Mode.CHASE and drone.special.phase==Move.Phase.RECOVER,"missed dive brakes near last sighting")
+	drone._physics_process(Move.DIVE_RECOVERY)
 	drone.global_position=home+Vector2.RIGHT*64
 	drone.rotation=PI
 	drone.special.cooldown=0
@@ -104,6 +184,8 @@ func run():
 			wave._physics_process(.13)
 			box._physics_process(.22)
 			check(wave.interceptions==1 and not p.tow_source,"hook parried")
+			check(box.special.phase==Move.Phase.RECOVER,"parried hook retracts")
+			box._physics_process(Move.HOOK_RECOVERY)
 			wave.free()
 			continue
 		box._physics_process(.3)
@@ -121,6 +203,8 @@ func run():
 			p.pleasure.value=0
 			p.cast_spell(build.BLINK,&"",null,&"",home+Vector2.UP*10)
 			check(p.mana==80 and not p.tow_source and p.global_position.is_equal_approx(home+Vector2.UP*10),"blink escapes pull")
+			check(box.special.phase==Move.Phase.RECOVER,"blink leaves box retracting")
+			box._physics_process(Move.HOOK_RECOVERY)
 		else:
 			box._physics_process(.2)
 			check(is_equal_approx(p.global_position.x-home.x,11.625),"pull speed")
@@ -140,8 +224,26 @@ func run():
 				check(is_instance_valid(p.tow_source),"restore tether")
 				if is_instance_valid(p.tow_source):
 					var before=p.stamina
-					p.tow_source._physics_process(.61)
-					check(not p.tow_source and p.stamina<before,"release and attack")
+					var source = p.tow_source
+					source._physics_process(.61)
+					check(not p.tow_source and p.stamina==before and source.special.phase==Move.Phase.RECOVER,"release before next attack")
+					source._physics_process(Move.HOOK_RECOVERY)
+					source._physics_process(.10)
+					check(source.special.phase==Move.Phase.MELEE and p.stamina==before,"pull cannot skip next windup")
+					var pending = bytes_to_var(var_to_bytes(State.capture(current_scene)))
+					var restored = Slots.load_run(self,pending)
+					check(restored,"load during windup")
+					if restored:
+						await scene_changed
+						await physics_frame
+						p=current_scene.player
+						var active=current_scene.get_node("PatrolEncounter").units.filter(func(u): return u.special.phase==Move.Phase.MELEE)
+						check(active.size()==1 and p.stamina==before,"restore pending contact without damage")
+						if not active.is_empty():
+							active[0]._physics_process(.12)
+							check(p.stamina==before,"restored windup still pending at old impact time")
+							active[0]._physics_process(.10)
+							check(p.stamina<before,"contact after hook recovery and windup")
 			else: check(false,"restore failed")
 	await unload_fixture()
 	print("PATROL MOVES ",checks," checks ",errors," errors")

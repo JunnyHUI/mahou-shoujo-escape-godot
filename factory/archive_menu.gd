@@ -569,8 +569,8 @@ func _exchange() -> void:
 		if active: tab.grab_focus()
 	var ids: Array = Skills.RARE if group == 2 else Skills.GROUPS[group]
 	var compact := ids.size() > 8
-	var columns := 3 if compact else 4
-	var step := Vector2(430,110) if compact else Vector2(322,157)
+	var columns := 3 if ids.size() == 9 else 4
+	var step := Vector2(430 if columns == 3 else 322,110 if compact else 157)
 	for i in ids.size():
 		var id: StringName = ids[i]
 		var rank := profile.skill_level(id)
