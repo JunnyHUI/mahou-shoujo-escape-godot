@@ -1,11 +1,12 @@
 extends Node
 # Adapted from haimian667's PR #4 (065593e73648), multiplayer/device/device_link.gd.
-# Extended to DG-LAB 4 (V4) device listing, persistent output settings, and clamped COYOTE_030 hit output.
+# Extended to DG-LAB 4 (V4) per-device modes: Hit mode (COYOTE_030) and Empathy mode (OVC_1).
 signal pairing_changed(paired: bool)
 signal devices_changed
 
 const Options := preload("res://factory/display_options.gd")
-const Waveforms := preload("res://factory/device/coyote_waveforms.gd")
+const CoyoteWaves := preload("res://factory/device/coyote_waveforms.gd")
+const OvcWaves := preload("res://factory/device/ovc_waveforms.gd")
 
 const RELAY = "wss://trex.dungeon-lab.cn/v4"
 const SAFETY_PAGES = 3
@@ -18,6 +19,9 @@ const MIN_DAMAGE_SCALE = 0.25
 const MIN_DURATION_MS = 500
 const MAX_DURATION_MS = 3000
 const TEST_DURATION_MS = 1000
+const EMPATHY_DURATION_MS = 1500
+const EMPATHY_REFRESH_MS = 1000
+const MOTOR_LIGHT := [0.0, 0.28, 0.62, 1.0]
 const LOST = "配对已断开，请检查网络或 App 后重新扫码。"
 const DEVICE_LABELS := {
 	"COYOTE_030": "郊狼 3.0",
@@ -26,6 +30,15 @@ const DEVICE_LABELS := {
 	"PANTHER_1": "豹走棒 1.0",
 	"BMTR_1": "灵猫 1.0",
 }
+const TOY_BINDINGS := [
+	{"id": &"strongest", "name": "最强玩具"},
+	{"id": &"nipples", "name": "震动乳环"},
+	{"id": &"wand", "name": "震动棒"},
+	{"id": &"insert", "name": "插入式震动棒"},
+	{"id": &"egg_1", "name": "跳蛋 1"},
+	{"id": &"egg_2", "name": "跳蛋 2"},
+	{"id": &"egg_3", "name": "跳蛋 3"},
+]
 
 enum { IDLE, CONNECTING, SCAN, PAIRED }
 enum Mode { NONE, EMPATHY, HIT }
@@ -43,18 +56,13 @@ var missed = 0
 var devices = {}
 var last_status = 0
 
-# Persisted user output configuration (saved via display_options.gd, separate from ephemeral pairing IDs).
-var output_enabled := false
-var mode: int = Mode.NONE
-var target_slot := ""
-var hit_duration_ms := 1000
-var hit_channels: Array[Dictionary] = [
-	{"enabled": false, "strength": 0, "waveform": &"pulse"},
-	{"enabled": false, "strength": 0, "waveform": &"pulse"},
-]
-var last_hit_ms := -100000
+# Per-device persisted configs keyed by slotId (never stores ephemeral pairing IDs).
+var device_configs: Dictionary = {}
+var editing_slot := ""
 var last_op_error := ""
 var output_active := false
+var _hit_last_ms: Dictionary = {}
+var _empathy_state: Dictionary = {}
 var _req_counter := 0
 var _loaded_path := ""
 
@@ -73,104 +81,265 @@ func _exit_tree() -> void:
 	reset()
 
 
+static func _valid_binding_id(raw: String) -> StringName:
+	for row: Dictionary in TOY_BINDINGS:
+		if String(row.id) == raw:
+			return row.id
+	return &"strongest"
+
+
+static func toy_binding_index(id: StringName) -> int:
+	for i in TOY_BINDINGS.size():
+		if TOY_BINDINGS[i].id == id:
+			return i
+	return 0
+
+
+static func _default_config_for(dev_type: String) -> Dictionary:
+	if dev_type == "COYOTE_030":
+		return {
+			"type": "COYOTE_030",
+			"enabled": false,
+			"mode": Mode.NONE,
+			"duration_ms": 1000,
+			"channels": [
+				{"enabled": false, "strength": 0, "waveform": &"pulse"},
+				{"enabled": false, "strength": 0, "waveform": &"pulse"},
+			],
+		}
+	if dev_type == "OVC_1":
+		return {
+			"type": "OVC_1",
+			"enabled": false,
+			"mode": Mode.NONE,
+			"channels": [
+				{"enabled": false, "cap": DEFAULT_LIMIT, "waveform": &"alarm", "binding": &"strongest", "follow": true},
+				{"enabled": false, "cap": DEFAULT_LIMIT, "waveform": &"alarm", "binding": &"strongest", "follow": true},
+			],
+		}
+	return {}
+
+
+static func _sanitize_config(dev_type: String, raw: Dictionary) -> Dictionary:
+	var cfg := _default_config_for(dev_type)
+	if cfg.is_empty():
+		return {}
+	var m := int(raw.get("mode", Mode.NONE))
+	if dev_type == "COYOTE_030":
+		cfg.mode = Mode.HIT if m == Mode.HIT else Mode.NONE
+		cfg.duration_ms = clampi(int(raw.get("duration_ms", 1000)), MIN_DURATION_MS, MAX_DURATION_MS)
+		var chans = raw.get("channels", [])
+		if chans is Array:
+			for ch in mini(2, chans.size()):
+				var row = chans[ch]
+				if not row is Dictionary: continue
+				cfg.channels[ch] = {
+					"enabled": bool(row.get("enabled", false)),
+					"strength": clampi(int(row.get("strength", 0)), 0, MAX_LIMIT),
+					"waveform": CoyoteWaves.find(StringName(str(row.get("waveform", "pulse")))).id,
+				}
+	elif dev_type == "OVC_1":
+		cfg.mode = Mode.EMPATHY if m == Mode.EMPATHY else Mode.NONE
+		var chans = raw.get("channels", [])
+		if chans is Array:
+			for ch in mini(2, chans.size()):
+				var row = chans[ch]
+				if not row is Dictionary: continue
+				cfg.channels[ch] = {
+					"enabled": bool(row.get("enabled", false)),
+					"cap": clampi(int(row.get("cap", DEFAULT_LIMIT)), 0, MAX_LIMIT),
+					"waveform": OvcWaves.find(StringName(str(row.get("waveform", "alarm")))).id,
+					"binding": _valid_binding_id(str(row.get("binding", "strongest"))),
+					"follow": bool(row.get("follow", true)),
+				}
+	cfg.enabled = bool(raw.get("enabled", false)) and cfg.mode != Mode.NONE
+	return cfg
+
+
 func load_settings() -> void:
 	_loaded_path = Options.settings_path
+	device_configs.clear()
 	var cfg := ConfigFile.new()
 	if cfg.load(_loaded_path) != OK:
 		return
-	var saved = cfg.get_value("device", "config", {})
-	if not saved is Dictionary:
+	if cfg.has_section_key("device", "configs"):
+		var saved = cfg.get_value("device", "configs", {})
+		if saved is Dictionary:
+			for slot_id in saved:
+				if not slot_id is String or slot_id.is_empty() or slot_id.length() > 96:
+					continue
+				var entry = saved[slot_id]
+				if not entry is Dictionary:
+					continue
+				var clean := _sanitize_config(str(entry.get("type", "")), entry)
+				if not clean.is_empty():
+					device_configs[slot_id] = clean
 		return
-	var m := int(saved.get("mode", Mode.NONE))
-	mode = m if m in [Mode.NONE, Mode.HIT] else Mode.NONE
-	output_enabled = bool(saved.get("enabled", false)) and mode != Mode.NONE
-	var slot = saved.get("target_slot", "")
-	target_slot = slot if slot is String and slot.length() <= 96 else ""
-	hit_duration_ms = clampi(int(saved.get("duration_ms", 1000)), MIN_DURATION_MS, MAX_DURATION_MS)
-	var chans = saved.get("channels", [])
-	if chans is Array:
-		for ch in mini(2, chans.size()):
-			var row = chans[ch]
-			if not row is Dictionary:
-				continue
-			hit_channels[ch] = {
-				"enabled": bool(row.get("enabled", false)),
-				"strength": clampi(int(row.get("strength", 0)), 0, MAX_LIMIT),
-				"waveform": Waveforms.find(StringName(str(row.get("waveform", "pulse")))).id,
-			}
+	# Migrate legacy single-device config if present.
+	if cfg.has_section_key("device", "config"):
+		var legacy = cfg.get_value("device", "config", {})
+		if legacy is Dictionary:
+			var legacy_slot := str(legacy.get("target_slot", ""))
+			if not legacy_slot.is_empty() and legacy_slot.length() <= 96:
+				var migrated := _sanitize_config("COYOTE_030", legacy)
+				if not migrated.is_empty():
+					device_configs[legacy_slot] = migrated
 
 
 func save_settings() -> bool:
-	var chans := []
-	for ch in 2:
-		chans.append({
-			"enabled": bool(hit_channels[ch].enabled),
-			"strength": clampi(int(hit_channels[ch].strength), 0, MAX_LIMIT),
-			"waveform": String(hit_channels[ch].waveform),
-		})
-	return Options.store_option("device", "config", {
-		"enabled": output_enabled,
-		"mode": mode,
-		"target_slot": target_slot,
-		"duration_ms": hit_duration_ms,
-		"channels": chans,
-	})
+	var out := {}
+	for slot_id: String in device_configs:
+		var cfg: Dictionary = device_configs[slot_id]
+		var dev_type := str(cfg.get("type", ""))
+		if dev_type == "COYOTE_030":
+			var chans := []
+			for ch in 2:
+				chans.append({
+					"enabled": bool(cfg.channels[ch].enabled),
+					"strength": clampi(int(cfg.channels[ch].strength), 0, MAX_LIMIT),
+					"waveform": String(cfg.channels[ch].waveform),
+				})
+			out[slot_id] = {
+				"type": dev_type,
+				"enabled": bool(cfg.enabled) and cfg.mode != Mode.NONE,
+				"mode": int(cfg.mode),
+				"duration_ms": clampi(int(cfg.duration_ms), MIN_DURATION_MS, MAX_DURATION_MS),
+				"channels": chans,
+			}
+		elif dev_type == "OVC_1":
+			var chans := []
+			for ch in 2:
+				chans.append({
+					"enabled": bool(cfg.channels[ch].enabled),
+					"cap": clampi(int(cfg.channels[ch].cap), 0, MAX_LIMIT),
+					"waveform": String(cfg.channels[ch].waveform),
+					"binding": String(cfg.channels[ch].binding),
+					"follow": bool(cfg.channels[ch].follow),
+				})
+			out[slot_id] = {
+				"type": dev_type,
+				"enabled": bool(cfg.enabled) and cfg.mode != Mode.NONE,
+				"mode": int(cfg.mode),
+				"channels": chans,
+			}
+	return Options.store_option("device", "configs", out)
 
 
-func set_output_enabled(on: bool) -> void:
-	if on and mode == Mode.NONE:
+func allowed_modes(slot_id: String) -> Array:
+	if not devices.has(slot_id):
+		return []
+	var dev_type := str(devices[slot_id].type)
+	if dev_type == "COYOTE_030":
+		return [Mode.HIT]
+	if dev_type == "OVC_1":
+		return [Mode.EMPATHY]
+	return []
+
+
+func is_controllable(slot_id: String) -> bool:
+	return not allowed_modes(slot_id).is_empty()
+
+
+func is_hit_controllable(slot_id: String) -> bool:
+	return devices.has(slot_id) and devices[slot_id].type == "COYOTE_030"
+
+
+func is_empathy_controllable(slot_id: String) -> bool:
+	return devices.has(slot_id) and devices[slot_id].type == "OVC_1"
+
+
+func get_device_config(slot_id: String) -> Dictionary:
+	if not devices.has(slot_id):
+		return {}
+	var dev_type := str(devices[slot_id].type)
+	if dev_type not in ["COYOTE_030", "OVC_1"]:
+		return {}
+	if not device_configs.has(slot_id) or str(device_configs[slot_id].get("type", "")) != dev_type:
+		device_configs[slot_id] = _default_config_for(dev_type)
+	return device_configs[slot_id]
+
+
+func set_editing_slot(slot_id: String) -> void:
+	if editing_slot == slot_id or not devices.has(slot_id):
 		return
-	if output_enabled == on:
+	editing_slot = slot_id
+	devices_changed.emit()
+
+
+func set_device_enabled(slot_id: String, on: bool) -> void:
+	var cfg := get_device_config(slot_id)
+	if cfg.is_empty():
 		return
-	output_enabled = on
+	if on and cfg.mode == Mode.NONE:
+		return
+	if cfg.enabled == on:
+		return
+	cfg.enabled = on
 	if not on:
-		stop_output()
-	save_settings()
-
-
-func set_mode(next_mode: int) -> void:
-	if not next_mode in [Mode.NONE, Mode.HIT]:
-		return
-	if mode == next_mode:
-		return
-	if mode == Mode.HIT and next_mode != Mode.HIT:
-		output_enabled = false
-		stop_output()
-	mode = next_mode
-	save_settings()
-
-
-func set_target_slot(slot_id: String) -> void:
-	if target_slot == slot_id:
-		return
-	if not devices.has(slot_id) or not is_hit_controllable(slot_id):
-		return
-	stop_output()
-	target_slot = slot_id
+		_clear_device(slot_id)
 	save_settings()
 	devices_changed.emit()
 
 
-func set_hit_duration_ms(ms: int) -> void:
-	var clamped := clampi(ms, MIN_DURATION_MS, MAX_DURATION_MS)
-	if hit_duration_ms == clamped:
+func set_device_mode(slot_id: String, next_mode: int) -> void:
+	var cfg := get_device_config(slot_id)
+	if cfg.is_empty():
 		return
-	hit_duration_ms = clamped
+	if next_mode != Mode.NONE and not next_mode in allowed_modes(slot_id):
+		return
+	if cfg.mode == next_mode:
+		return
+	if next_mode == Mode.NONE:
+		cfg.enabled = false
+		_clear_device(slot_id)
+	cfg.mode = next_mode
+	save_settings()
+	devices_changed.emit()
+
+
+func set_hit_duration_ms(slot_id: String, ms: int) -> void:
+	var cfg := get_device_config(slot_id)
+	if cfg.is_empty() or cfg.type != "COYOTE_030":
+		return
+	var clamped := clampi(ms, MIN_DURATION_MS, MAX_DURATION_MS)
+	if cfg.duration_ms == clamped:
+		return
+	cfg.duration_ms = clamped
 	save_settings()
 
 
-func set_channel_config(ch: int, key: String, value: Variant) -> void:
+func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -> void:
 	if ch not in [0, 1]:
 		return
+	var cfg := get_device_config(slot_id)
+	if cfg.is_empty():
+		return
+	var row: Dictionary = cfg.channels[ch]
 	match key:
 		"enabled":
-			hit_channels[ch].enabled = bool(value)
-			if not hit_channels[ch].enabled:
-				_clear_channel(target_slot, ch)
+			row.enabled = bool(value)
+			if not row.enabled:
+				_clear_channel(slot_id, ch)
+				_empathy_state.erase(slot_id + ":" + str(ch))
 		"strength":
-			hit_channels[ch].strength = clampi(int(value), 0, MAX_LIMIT)
+			if cfg.type != "COYOTE_030": return
+			row.strength = clampi(int(value), 0, MAX_LIMIT)
+		"cap":
+			if cfg.type != "OVC_1": return
+			row.cap = clampi(int(value), 0, MAX_LIMIT)
 		"waveform":
-			hit_channels[ch].waveform = Waveforms.find(StringName(str(value))).id
+			if cfg.type == "COYOTE_030":
+				row.waveform = CoyoteWaves.find(StringName(str(value))).id
+			elif cfg.type == "OVC_1":
+				row.waveform = OvcWaves.find(StringName(str(value))).id
+		"binding":
+			if cfg.type != "OVC_1": return
+			row.binding = _valid_binding_id(str(value))
+			_empathy_state.erase(slot_id + ":" + str(ch))
+		"follow":
+			if cfg.type != "OVC_1": return
+			row.follow = bool(value)
+			_empathy_state.erase(slot_id + ":" + str(ch))
 		_:
 			return
 	save_settings()
@@ -225,8 +394,10 @@ func reset(why = ""):
 	next_ping = 0
 	missed = 0
 	devices.clear()
+	editing_slot = ""
 	last_status = 0
-	last_hit_ms = -100000
+	_hit_last_ms.clear()
+	_empathy_state.clear()
 	last_op_error = ""
 	output_active = false
 	notice = why
@@ -284,19 +455,21 @@ func _deep_merge(base: Dictionary, patch: Dictionary) -> Dictionary:
 	return out
 
 
-func _sync_target_slot() -> void:
-	if not target_slot.is_empty() and is_hit_controllable(target_slot):
+func _sync_editing_slot() -> void:
+	if not editing_slot.is_empty() and devices.has(editing_slot):
 		return
-	var first := ""
+	var first_ctrl := ""
+	var first_any := ""
 	for slot_id: String in devices:
-		if is_hit_controllable(slot_id):
+		if first_any.is_empty():
+			first_any = slot_id
+		if is_controllable(slot_id):
 			if devices[slot_id].confirmed == 1:
-				target_slot = slot_id
+				editing_slot = slot_id
 				return
-			if first.is_empty():
-				first = slot_id
-	if not first.is_empty():
-		target_slot = first
+			if first_ctrl.is_empty():
+				first_ctrl = slot_id
+	editing_slot = first_ctrl if not first_ctrl.is_empty() else first_any
 
 
 func _update_slot(d, now, create):
@@ -350,8 +523,10 @@ func _update_slot(d, now, create):
 	if row.confirmed == 0:
 		row.a = -1
 		row.b = -1
+	if is_controllable(slot):
+		get_device_config(slot)
 	last_status = now
-	_sync_target_slot()
+	_sync_editing_slot()
 
 
 func _v4(f, now):
@@ -395,14 +570,13 @@ func _v4(f, now):
 					for slot in gone:
 						if slot is String:
 							devices.erase(slot)
+							_hit_last_ms.erase(slot)
+							_empathy_state.erase(slot + ":0")
+							_empathy_state.erase(slot + ":1")
 			for row in rows:
 				_update_slot(row, now, event != "slots.patch")
-			_sync_target_slot()
+			_sync_editing_slot()
 			devices_changed.emit()
-
-
-func is_hit_controllable(slot_id: String) -> bool:
-	return devices.has(slot_id) and devices[slot_id].type == "COYOTE_030"
 
 
 func device_label(row: Dictionary) -> String:
@@ -458,16 +632,6 @@ func channel_overheat(slot_id: String, ch: int) -> bool:
 	return comfort is Dictionary and comfort.get("overheat", false) == true
 
 
-func channel_status(slot_id: String, ch: int) -> int:
-	if not devices.has(slot_id):
-		return -1
-	var key := "channelAStatus" if ch == 0 else "channelBStatus"
-	var v = devices[slot_id].props.get(key)
-	if v is int or v is float:
-		return int(v)
-	return -1
-
-
 func _next_req_id() -> String:
 	_req_counter += 1
 	return "g" + str(_req_counter)
@@ -481,12 +645,10 @@ func _send_message(payload: Dictionary) -> bool:
 	var text := JSON.stringify({"type": "message", "clientId": peer_id, "data": payload})
 	if text.to_utf8_buffer().size() > MAX_FRAME:
 		return false
-	if connection.send_text(text) != OK:
-		return false
-	return true
+	return connection.send_text(text) == OK
 
 
-func _send_channel_pulse(slot_id: String, ch: int, intensity: int, duration_ms: int, waveform_id: StringName) -> bool:
+func _send_channel_pulse(slot_id: String, ch: int, intensity: int, duration_ms: int, frames: Array) -> bool:
 	var cap := channel_limit(slot_id, ch)
 	var safe_v := clampi(intensity, 0, cap)
 	if safe_v <= 0 or channel_overheat(slot_id, ch):
@@ -502,7 +664,7 @@ func _send_channel_pulse(slot_id: String, ch: int, intensity: int, duration_ms: 
 		"t": "req",
 		"reqId": _next_req_id(),
 		"m": "device.op",
-		"data": {"s": slot_id, "t": 0, "c": ch, "p": 1, "d": dur, "v": Waveforms.frames_of(waveform_id), "im": true},
+		"data": {"s": slot_id, "t": 0, "c": ch, "p": 1, "d": dur, "v": frames, "im": true},
 	})
 	if ok_int or ok_wave:
 		output_active = true
@@ -510,44 +672,115 @@ func _send_channel_pulse(slot_id: String, ch: int, intensity: int, duration_ms: 
 	return ok_int and ok_wave
 
 
-func _scaled_strength(base_strength: int, damage: float, cap: int) -> int:
+static func _scaled_hit_strength(base_strength: int, damage: float, cap: int) -> int:
 	if base_strength <= 0 or cap <= 0:
 		return 0
 	var ratio := clampf(damage / REF_DAMAGE, MIN_DAMAGE_SCALE, 1.0)
 	return clampi(roundi(float(base_strength) * ratio), 1, cap)
 
 
+static func _ovc_step(raw_value: float, cap: int) -> int:
+	if cap <= 0 or raw_value <= 0.0:
+		return 0
+	if cap < 10:
+		return clampi(roundi(raw_value), 1, cap)
+	var stepped := roundi(raw_value / 10.0) * 10
+	var max_step := floori(cap / 10.0) * 10
+	return clampi(maxi(10, stepped), 10, max_step)
+
+
+static func _resolve_toy_band(toy_bands: Dictionary, binding: StringName) -> int:
+	if binding == &"strongest":
+		var best := 0
+		for v in toy_bands.values():
+			best = maxi(best, int(v))
+		return clampi(best, 0, 3)
+	return clampi(int(toy_bands.get(String(binding), toy_bands.get(binding, 0))), 0, 3)
+
+
 func trigger_hit(damage: float) -> bool:
-	if phase != PAIRED or not output_enabled or mode != Mode.HIT:
-		return false
-	if damage <= 0.0 or not is_hit_controllable(target_slot):
+	if phase != PAIRED or damage <= 0.0:
 		return false
 	var now := Time.get_ticks_msec()
-	if now - last_hit_ms < hit_duration_ms:
-		return false
-	var sent := false
-	for ch in 2:
-		var cfg: Dictionary = hit_channels[ch]
-		if not cfg.enabled:
+	var any_sent := false
+	for slot_id: String in devices:
+		if not is_hit_controllable(slot_id):
 			continue
-		var cap := channel_limit(target_slot, ch)
-		var strength := _scaled_strength(int(cfg.strength), damage, cap)
-		if strength <= 0:
+		var cfg := get_device_config(slot_id)
+		if not cfg.enabled or cfg.mode != Mode.HIT:
 			continue
-		if _send_channel_pulse(target_slot, ch, strength, hit_duration_ms, cfg.waveform):
-			sent = true
-	if sent:
-		last_hit_ms = now
-	return sent
+		var dur := int(cfg.duration_ms)
+		if now - int(_hit_last_ms.get(slot_id, -100000)) < dur:
+			continue
+		var dev_sent := false
+		for ch in 2:
+			var row: Dictionary = cfg.channels[ch]
+			if not row.enabled:
+				continue
+			var cap := channel_limit(slot_id, ch)
+			var strength := _scaled_hit_strength(int(row.strength), damage, cap)
+			if strength <= 0:
+				continue
+			if _send_channel_pulse(slot_id, ch, strength, dur, CoyoteWaves.frames_of(row.waveform)):
+				dev_sent = true
+		if dev_sent:
+			_hit_last_ms[slot_id] = now
+			any_sent = true
+	return any_sent
 
 
-func send_test_pulse(ch: int) -> bool:
-	if ch not in [0, 1] or phase != PAIRED or not output_enabled or mode != Mode.HIT:
+func sync_vibration(toy_bands: Dictionary) -> void:
+	if phase != PAIRED:
+		return
+	var now := Time.get_ticks_msec()
+	for slot_id: String in devices:
+		if not is_empathy_controllable(slot_id):
+			continue
+		var cfg := get_device_config(slot_id)
+		if not cfg.enabled or cfg.mode != Mode.EMPATHY:
+			continue
+		for ch in 2:
+			var row: Dictionary = cfg.channels[ch]
+			var state_key := slot_id + ":" + str(ch)
+			var prev: Dictionary = _empathy_state.get(state_key, {"v": 0, "ms": -100000})
+			if not row.enabled:
+				if prev.v > 0:
+					_clear_channel(slot_id, ch)
+					_empathy_state.erase(state_key)
+				continue
+			var band := _resolve_toy_band(toy_bands, row.binding)
+			if band <= 0:
+				if prev.v > 0:
+					_clear_channel(slot_id, ch)
+					_empathy_state.erase(state_key)
+				continue
+			var eff_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+			var raw_v: float = float(eff_cap) * (float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0)
+			var target_v := _ovc_step(raw_v, eff_cap)
+			if target_v <= 0 or channel_overheat(slot_id, ch):
+				if prev.v > 0:
+					_clear_channel(slot_id, ch)
+					_empathy_state.erase(state_key)
+				continue
+			if target_v != int(prev.v) or now - int(prev.ms) >= EMPATHY_REFRESH_MS:
+				if _send_channel_pulse(slot_id, ch, target_v, EMPATHY_DURATION_MS, OvcWaves.frames_of(row.waveform)):
+					_empathy_state[state_key] = {"v": target_v, "ms": now}
+
+
+func send_test_pulse(slot_id: String, ch: int) -> bool:
+	if ch not in [0, 1] or phase != PAIRED or not is_controllable(slot_id):
 		return false
-	if not is_hit_controllable(target_slot):
+	var cfg := get_device_config(slot_id)
+	if not cfg.enabled or cfg.mode == Mode.NONE:
 		return false
-	var cfg: Dictionary = hit_channels[ch]
-	return _send_channel_pulse(target_slot, ch, int(cfg.strength), TEST_DURATION_MS, cfg.waveform)
+	var row: Dictionary = cfg.channels[ch]
+	if cfg.type == "COYOTE_030" and cfg.mode == Mode.HIT:
+		return _send_channel_pulse(slot_id, ch, int(row.strength), TEST_DURATION_MS, CoyoteWaves.frames_of(row.waveform))
+	if cfg.type == "OVC_1" and cfg.mode == Mode.EMPATHY:
+		var eff_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+		var target_v := _ovc_step(float(eff_cap), eff_cap)
+		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, OvcWaves.frames_of(row.waveform))
+	return false
 
 
 func _clear_channel(slot_id: String, ch: int) -> void:
@@ -562,10 +795,26 @@ func _clear_channel(slot_id: String, ch: int) -> void:
 	})
 
 
+func _clear_device(slot_id: String) -> void:
+	_hit_last_ms.erase(slot_id)
+	_empathy_state.erase(slot_id + ":0")
+	_empathy_state.erase(slot_id + ":1")
+	if phase != PAIRED or slot_id.is_empty() or not devices.has(slot_id):
+		return
+	_send_message({"t": "req", "reqId": _next_req_id(), "m": "device.op.clear", "data": {"s": slot_id}})
+	for ch in 2:
+		_send_message({
+			"t": "req",
+			"reqId": _next_req_id(),
+			"m": "device.op",
+			"data": {"s": slot_id, "t": 7, "c": ch, "p": 1, "v": 0},
+		})
+
+
 func _send_clear_all() -> void:
 	_send_message({"t": "req", "reqId": _next_req_id(), "m": "device.op.clear"})
 	for slot_id: String in devices:
-		if is_hit_controllable(slot_id):
+		if is_controllable(slot_id):
 			for ch in 2:
 				_send_message({
 					"t": "req",
@@ -578,7 +827,8 @@ func _send_clear_all() -> void:
 func stop_output() -> void:
 	if phase == PAIRED and connection != null and connection.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_send_clear_all()
-	last_hit_ms = -100000
+	_hit_last_ms.clear()
+	_empathy_state.clear()
 	output_active = false
 
 
