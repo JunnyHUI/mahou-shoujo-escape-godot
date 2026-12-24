@@ -1,6 +1,6 @@
 extends Node
 # Adapted from haimian667's PR #4 (065593e73648), multiplayer/device/device_link.gd.
-# Extended to DG-LAB 4 (V4) per-device modes: Hit mode (COYOTE_030) and Empathy mode (OVC_1).
+# Extended to DG-LAB 4 (V4) per-device Hit and Empathy modes for COYOTE_030 and OVC_1.
 signal pairing_changed(paired: bool)
 signal devices_changed
 
@@ -96,28 +96,19 @@ static func toy_binding_index(id: StringName) -> int:
 
 
 static func _default_config_for(dev_type: String) -> Dictionary:
-	if dev_type == "COYOTE_030":
-		return {
-			"type": "COYOTE_030",
-			"enabled": false,
-			"mode": Mode.NONE,
-			"duration_ms": 1000,
-			"channels": [
-				{"enabled": false, "strength": 0, "waveform": &"pulse"},
-				{"enabled": false, "strength": 0, "waveform": &"pulse"},
-			],
-		}
-	if dev_type == "OVC_1":
-		return {
-			"type": "OVC_1",
-			"enabled": false,
-			"mode": Mode.NONE,
-			"channels": [
-				{"enabled": false, "cap": DEFAULT_LIMIT, "waveform": &"alarm", "binding": &"strongest", "follow": true},
-				{"enabled": false, "cap": DEFAULT_LIMIT, "waveform": &"alarm", "binding": &"strongest", "follow": true},
-			],
-		}
-	return {}
+	if dev_type not in ["COYOTE_030", "OVC_1"]:
+		return {}
+	var default_wave: StringName = &"pulse" if dev_type == "COYOTE_030" else &"alarm"
+	return {
+		"type": dev_type,
+		"enabled": false,
+		"mode": Mode.NONE,
+		"duration_ms": 1000,
+		"channels": [
+			{"enabled": false, "strength": 0, "cap": DEFAULT_LIMIT, "waveform": default_wave, "binding": &"strongest", "follow": true},
+			{"enabled": false, "strength": 0, "cap": DEFAULT_LIMIT, "waveform": default_wave, "binding": &"strongest", "follow": true},
+		],
+	}
 
 
 static func _sanitize_config(dev_type: String, raw: Dictionary) -> Dictionary:
@@ -125,33 +116,26 @@ static func _sanitize_config(dev_type: String, raw: Dictionary) -> Dictionary:
 	if cfg.is_empty():
 		return {}
 	var m := int(raw.get("mode", Mode.NONE))
-	if dev_type == "COYOTE_030":
-		cfg.mode = Mode.HIT if m == Mode.HIT else Mode.NONE
-		cfg.duration_ms = clampi(int(raw.get("duration_ms", 1000)), MIN_DURATION_MS, MAX_DURATION_MS)
-		var chans = raw.get("channels", [])
-		if chans is Array:
-			for ch in mini(2, chans.size()):
-				var row = chans[ch]
-				if not row is Dictionary: continue
-				cfg.channels[ch] = {
-					"enabled": bool(row.get("enabled", false)),
-					"strength": clampi(int(row.get("strength", 0)), 0, MAX_LIMIT),
-					"waveform": CoyoteWaves.find(StringName(str(row.get("waveform", "pulse")))).id,
-				}
-	elif dev_type == "OVC_1":
-		cfg.mode = Mode.EMPATHY if m == Mode.EMPATHY else Mode.NONE
-		var chans = raw.get("channels", [])
-		if chans is Array:
-			for ch in mini(2, chans.size()):
-				var row = chans[ch]
-				if not row is Dictionary: continue
-				cfg.channels[ch] = {
-					"enabled": bool(row.get("enabled", false)),
-					"cap": clampi(int(row.get("cap", DEFAULT_LIMIT)), 0, MAX_LIMIT),
-					"waveform": OvcWaves.find(StringName(str(row.get("waveform", "alarm")))).id,
-					"binding": _valid_binding_id(str(row.get("binding", "strongest"))),
-					"follow": bool(row.get("follow", true)),
-				}
+	cfg.mode = m if m in [Mode.NONE, Mode.EMPATHY, Mode.HIT] else Mode.NONE
+	cfg.duration_ms = clampi(int(raw.get("duration_ms", 1000)), MIN_DURATION_MS, MAX_DURATION_MS)
+	var chans = raw.get("channels", [])
+	if chans is Array:
+		for ch in mini(2, chans.size()):
+			var row = chans[ch]
+			if not row is Dictionary: continue
+			var wave_id: StringName
+			if dev_type == "OVC_1":
+				wave_id = OvcWaves.find(StringName(str(row.get("waveform", "alarm")))).id
+			else:
+				wave_id = CoyoteWaves.find(StringName(str(row.get("waveform", "pulse")))).id
+			cfg.channels[ch] = {
+				"enabled": bool(row.get("enabled", false)),
+				"strength": clampi(int(row.get("strength", 0)), 0, MAX_LIMIT),
+				"cap": clampi(int(row.get("cap", DEFAULT_LIMIT)), 0, MAX_LIMIT),
+				"waveform": wave_id,
+				"binding": _valid_binding_id(str(row.get("binding", "strongest"))),
+				"follow": bool(row.get("follow", true)),
+			}
 	cfg.enabled = bool(raw.get("enabled", false)) and cfg.mode != Mode.NONE
 	return cfg
 
@@ -191,48 +175,33 @@ func save_settings() -> bool:
 	for slot_id: String in device_configs:
 		var cfg: Dictionary = device_configs[slot_id]
 		var dev_type := str(cfg.get("type", ""))
-		if dev_type == "COYOTE_030":
-			var chans := []
-			for ch in 2:
-				chans.append({
-					"enabled": bool(cfg.channels[ch].enabled),
-					"strength": clampi(int(cfg.channels[ch].strength), 0, MAX_LIMIT),
-					"waveform": String(cfg.channels[ch].waveform),
-				})
-			out[slot_id] = {
-				"type": dev_type,
-				"enabled": bool(cfg.enabled) and cfg.mode != Mode.NONE,
-				"mode": int(cfg.mode),
-				"duration_ms": clampi(int(cfg.duration_ms), MIN_DURATION_MS, MAX_DURATION_MS),
-				"channels": chans,
-			}
-		elif dev_type == "OVC_1":
-			var chans := []
-			for ch in 2:
-				chans.append({
-					"enabled": bool(cfg.channels[ch].enabled),
-					"cap": clampi(int(cfg.channels[ch].cap), 0, MAX_LIMIT),
-					"waveform": String(cfg.channels[ch].waveform),
-					"binding": String(cfg.channels[ch].binding),
-					"follow": bool(cfg.channels[ch].follow),
-				})
-			out[slot_id] = {
-				"type": dev_type,
-				"enabled": bool(cfg.enabled) and cfg.mode != Mode.NONE,
-				"mode": int(cfg.mode),
-				"channels": chans,
-			}
+		if dev_type not in ["COYOTE_030", "OVC_1"]:
+			continue
+		var chans := []
+		for ch in 2:
+			chans.append({
+				"enabled": bool(cfg.channels[ch].enabled),
+				"strength": clampi(int(cfg.channels[ch].strength), 0, MAX_LIMIT),
+				"cap": clampi(int(cfg.channels[ch].cap), 0, MAX_LIMIT),
+				"waveform": String(cfg.channels[ch].waveform),
+				"binding": String(cfg.channels[ch].binding),
+				"follow": bool(cfg.channels[ch].follow),
+			})
+		out[slot_id] = {
+			"type": dev_type,
+			"enabled": bool(cfg.enabled) and cfg.mode != Mode.NONE,
+			"mode": int(cfg.mode),
+			"duration_ms": clampi(int(cfg.duration_ms), MIN_DURATION_MS, MAX_DURATION_MS),
+			"channels": chans,
+		}
 	return Options.store_option("device", "configs", out)
 
 
 func allowed_modes(slot_id: String) -> Array:
 	if not devices.has(slot_id):
 		return []
-	var dev_type := str(devices[slot_id].type)
-	if dev_type == "COYOTE_030":
-		return [Mode.HIT]
-	if dev_type == "OVC_1":
-		return [Mode.EMPATHY]
+	if str(devices[slot_id].type) in ["COYOTE_030", "OVC_1"]:
+		return [Mode.EMPATHY, Mode.HIT]
 	return []
 
 
@@ -241,11 +210,11 @@ func is_controllable(slot_id: String) -> bool:
 
 
 func is_hit_controllable(slot_id: String) -> bool:
-	return devices.has(slot_id) and devices[slot_id].type == "COYOTE_030"
+	return is_controllable(slot_id)
 
 
 func is_empathy_controllable(slot_id: String) -> bool:
-	return devices.has(slot_id) and devices[slot_id].type == "OVC_1"
+	return is_controllable(slot_id)
 
 
 func get_device_config(slot_id: String) -> Dictionary:
@@ -289,9 +258,10 @@ func set_device_mode(slot_id: String, next_mode: int) -> void:
 		return
 	if cfg.mode == next_mode:
 		return
+	if cfg.mode != Mode.NONE:
+		_clear_device(slot_id)
 	if next_mode == Mode.NONE:
 		cfg.enabled = false
-		_clear_device(slot_id)
 	cfg.mode = next_mode
 	save_settings()
 	devices_changed.emit()
@@ -299,7 +269,7 @@ func set_device_mode(slot_id: String, next_mode: int) -> void:
 
 func set_hit_duration_ms(slot_id: String, ms: int) -> void:
 	var cfg := get_device_config(slot_id)
-	if cfg.is_empty() or cfg.type != "COYOTE_030":
+	if cfg.is_empty():
 		return
 	var clamped := clampi(ms, MIN_DURATION_MS, MAX_DURATION_MS)
 	if cfg.duration_ms == clamped:
@@ -322,22 +292,18 @@ func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -
 				_clear_channel(slot_id, ch)
 				_empathy_state.erase(slot_id + ":" + str(ch))
 		"strength":
-			if cfg.type != "COYOTE_030": return
 			row.strength = clampi(int(value), 0, MAX_LIMIT)
 		"cap":
-			if cfg.type != "OVC_1": return
 			row.cap = clampi(int(value), 0, MAX_LIMIT)
 		"waveform":
-			if cfg.type == "COYOTE_030":
-				row.waveform = CoyoteWaves.find(StringName(str(value))).id
-			elif cfg.type == "OVC_1":
+			if cfg.type == "OVC_1":
 				row.waveform = OvcWaves.find(StringName(str(value))).id
+			else:
+				row.waveform = CoyoteWaves.find(StringName(str(value))).id
 		"binding":
-			if cfg.type != "OVC_1": return
 			row.binding = _valid_binding_id(str(value))
 			_empathy_state.erase(slot_id + ":" + str(ch))
 		"follow":
-			if cfg.type != "OVC_1": return
 			row.follow = bool(value)
 			_empathy_state.erase(slot_id + ":" + str(ch))
 		_:
@@ -698,13 +664,27 @@ static func _resolve_toy_band(toy_bands: Dictionary, binding: StringName) -> int
 	return clampi(int(toy_bands.get(String(binding), toy_bands.get(binding, 0))), 0, 3)
 
 
+static func _step_for_type(dev_type: String, raw_value: float, cap: int) -> int:
+	if cap <= 0 or raw_value <= 0.0:
+		return 0
+	if dev_type == "OVC_1":
+		return _ovc_step(raw_value, cap)
+	return clampi(roundi(raw_value), 1, cap)
+
+
+static func _waves_for_type(dev_type: String, waveform_id: StringName) -> Array:
+	if dev_type == "OVC_1":
+		return OvcWaves.frames_of(waveform_id)
+	return CoyoteWaves.frames_of(waveform_id)
+
+
 func trigger_hit(damage: float) -> bool:
 	if phase != PAIRED or damage <= 0.0:
 		return false
 	var now := Time.get_ticks_msec()
 	var any_sent := false
 	for slot_id: String in devices:
-		if not is_hit_controllable(slot_id):
+		if not is_controllable(slot_id):
 			continue
 		var cfg := get_device_config(slot_id)
 		if not cfg.enabled or cfg.mode != Mode.HIT:
@@ -718,10 +698,11 @@ func trigger_hit(damage: float) -> bool:
 			if not row.enabled:
 				continue
 			var cap := channel_limit(slot_id, ch)
-			var strength := _scaled_hit_strength(int(row.strength), damage, cap)
+			var raw_strength := _scaled_hit_strength(int(row.strength), damage, cap)
+			var strength := _step_for_type(cfg.type, float(raw_strength), cap)
 			if strength <= 0:
 				continue
-			if _send_channel_pulse(slot_id, ch, strength, dur, CoyoteWaves.frames_of(row.waveform)):
+			if _send_channel_pulse(slot_id, ch, strength, dur, _waves_for_type(cfg.type, row.waveform)):
 				dev_sent = true
 		if dev_sent:
 			_hit_last_ms[slot_id] = now
@@ -734,7 +715,7 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 		return
 	var now := Time.get_ticks_msec()
 	for slot_id: String in devices:
-		if not is_empathy_controllable(slot_id):
+		if not is_controllable(slot_id):
 			continue
 		var cfg := get_device_config(slot_id)
 		if not cfg.enabled or cfg.mode != Mode.EMPATHY:
@@ -756,14 +737,14 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 				continue
 			var eff_cap := mini(int(row.cap), channel_limit(slot_id, ch))
 			var raw_v: float = float(eff_cap) * (float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0)
-			var target_v := _ovc_step(raw_v, eff_cap)
+			var target_v := _step_for_type(cfg.type, raw_v, eff_cap)
 			if target_v <= 0 or channel_overheat(slot_id, ch):
 				if prev.v > 0:
 					_clear_channel(slot_id, ch)
 					_empathy_state.erase(state_key)
 				continue
 			if target_v != int(prev.v) or now - int(prev.ms) >= EMPATHY_REFRESH_MS:
-				if _send_channel_pulse(slot_id, ch, target_v, EMPATHY_DURATION_MS, OvcWaves.frames_of(row.waveform)):
+				if _send_channel_pulse(slot_id, ch, target_v, EMPATHY_DURATION_MS, _waves_for_type(cfg.type, row.waveform)):
 					_empathy_state[state_key] = {"v": target_v, "ms": now}
 
 
@@ -774,12 +755,14 @@ func send_test_pulse(slot_id: String, ch: int) -> bool:
 	if not cfg.enabled or cfg.mode == Mode.NONE:
 		return false
 	var row: Dictionary = cfg.channels[ch]
-	if cfg.type == "COYOTE_030" and cfg.mode == Mode.HIT:
-		return _send_channel_pulse(slot_id, ch, int(row.strength), TEST_DURATION_MS, CoyoteWaves.frames_of(row.waveform))
-	if cfg.type == "OVC_1" and cfg.mode == Mode.EMPATHY:
-		var eff_cap := mini(int(row.cap), channel_limit(slot_id, ch))
-		var target_v := _ovc_step(float(eff_cap), eff_cap)
-		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, OvcWaves.frames_of(row.waveform))
+	var cap := channel_limit(slot_id, ch)
+	if cfg.mode == Mode.HIT:
+		var target_v := _step_for_type(cfg.type, float(clampi(int(row.strength), 0, cap)), cap)
+		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, _waves_for_type(cfg.type, row.waveform))
+	if cfg.mode == Mode.EMPATHY:
+		var eff_cap := mini(int(row.cap), cap)
+		var target_v := _step_for_type(cfg.type, float(eff_cap), eff_cap)
+		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, _waves_for_type(cfg.type, row.waveform))
 	return false
 
 

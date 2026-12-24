@@ -331,6 +331,7 @@ func _paired_panel() -> void:
 		var dev_row: Dictionary = net.devices[sid]
 		var cfg: Dictionary = net.get_device_config(sid)
 		var dev_type := str(dev_row.type)
+		var cur_mode := int(cfg.mode)
 		var head_row := HBoxContainer.new()
 		head_row.add_theme_constant_override("separation", 10)
 		cfg_box.add_child(head_row)
@@ -345,20 +346,16 @@ func _paired_panel() -> void:
 		var mode_row := HBoxContainer.new()
 		mode_row.add_theme_constant_override("separation", 10)
 		cfg_box.add_child(mode_row)
-		var allow_emp: bool = Net.Mode.EMPATHY in net.allowed_modes(sid)
-		var allow_hit: bool = Net.Mode.HIT in net.allowed_modes(sid)
-		var emp := _make_button("mode_empathy", "共感模式" if allow_emp else "共感模式（仅负鼠 1.0）", _toggle_mode.bind(Net.Mode.EMPATHY), "mint" if cfg.mode == Net.Mode.EMPATHY else "normal", 15)
+		var emp := _make_button("mode_empathy", "共感模式", _toggle_mode.bind(Net.Mode.EMPATHY), "mint" if cur_mode == Net.Mode.EMPATHY else "normal", 15)
 		emp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		emp.custom_minimum_size = Vector2(0, 38)
-		emp.disabled = not allow_emp
 		mode_row.add_child(emp)
-		var hit := _make_button("mode_hit", "受击模式" if allow_hit else "受击模式（仅郊狼 3.0）", _toggle_mode.bind(Net.Mode.HIT), "mint" if cfg.mode == Net.Mode.HIT else "normal", 15)
+		var hit := _make_button("mode_hit", "受击模式", _toggle_mode.bind(Net.Mode.HIT), "mint" if cur_mode == Net.Mode.HIT else "normal", 15)
 		hit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hit.custom_minimum_size = Vector2(0, 38)
-		hit.disabled = not allow_hit
 		mode_row.add_child(hit)
 
-		if dev_type == "COYOTE_030":
+		if cur_mode == Net.Mode.HIT:
 			var dur_row := HBoxContainer.new()
 			dur_row.add_theme_constant_override("separation", 10)
 			cfg_box.add_child(dur_row)
@@ -380,10 +377,16 @@ func _paired_panel() -> void:
 			_dur_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			dur_row.add_child(_dur_label)
 			for ch in 2:
-				_build_coyote_channel_row(cfg_box, sid, ch)
-		elif dev_type == "OVC_1":
+				_build_hit_channel_row(cfg_box, sid, dev_type, ch)
+		elif cur_mode == Net.Mode.EMPATHY:
 			for ch in 2:
-				_build_ovc_channel_row(cfg_box, sid, ch)
+				_build_empathy_channel_row(cfg_box, sid, dev_type, ch)
+		else:
+			var hint := Style.label("请选择「共感模式」或「受击模式」以配置该设备", 16, MUTED)
+			hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			cfg_box.add_child(hint)
 
 	_error_label = Style.label("", 14, RED)
 	_error_label.clip_text = true
@@ -393,9 +396,18 @@ func _paired_panel() -> void:
 	root_box.add_child(warn)
 	labels["warn"] = warn
 
-func _build_coyote_channel_row(parent: VBoxContainer, sid: String, ch: int) -> void:
+func _wave_presets(dev_type: String) -> Array:
+	return OvcWaves.PRESETS if dev_type == "OVC_1" else CoyoteWaves.PRESETS
+
+func _wave_index(dev_type: String, id: StringName) -> int:
+	return OvcWaves.index_of(id) if dev_type == "OVC_1" else CoyoteWaves.index_of(id)
+
+func _build_hit_channel_row(parent: VBoxContainer, sid: String, dev_type: String, ch: int) -> void:
 	var ch_name := "A" if ch == 0 else "B"
 	var cfg: Dictionary = net.get_device_config(sid).channels[ch]
+	var step_val := 10 if dev_type == "OVC_1" else 1
+	var nudge_val := 10 if dev_type == "OVC_1" else 5
+	var presets := _wave_presets(dev_type)
 	var row := VBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	parent.add_child(row)
@@ -410,18 +422,18 @@ func _build_coyote_channel_row(parent: VBoxContainer, sid: String, ch: int) -> v
 	var wave_opt := OptionButton.new()
 	wave_opt.name = "ch%d_wave" % ch
 	wave_opt.custom_minimum_size = Vector2(150, 34)
-	for preset: Dictionary in CoyoteWaves.PRESETS:
+	for preset: Dictionary in presets:
 		wave_opt.add_item(preset.name)
-	wave_opt.select(CoyoteWaves.index_of(cfg.waveform))
+	wave_opt.select(_wave_index(dev_type, cfg.waveform))
 	wave_opt.item_selected.connect(func(idx: int):
-		net.set_channel_config(net.editing_slot, ch, "waveform", CoyoteWaves.PRESETS[idx].id)
+		net.set_channel_config(net.editing_slot, ch, "waveform", presets[idx].id)
 	)
 	top.add_child(wave_opt)
 
-	var minus := _make_button("ch%d_minus" % ch, "-", _nudge_value.bind(ch, -5, "strength"), "normal", 16)
+	var minus := _make_button("ch%d_minus" % ch, "-", _nudge_value.bind(ch, -nudge_val, "strength"), "normal", 16)
 	minus.custom_minimum_size = Vector2(36, 34)
 	top.add_child(minus)
-	var plus := _make_button("ch%d_plus" % ch, "+", _nudge_value.bind(ch, 5, "strength"), "normal", 16)
+	var plus := _make_button("ch%d_plus" % ch, "+", _nudge_value.bind(ch, nudge_val, "strength"), "normal", 16)
 	plus.custom_minimum_size = Vector2(36, 34)
 	top.add_child(plus)
 
@@ -439,7 +451,7 @@ func _build_coyote_channel_row(parent: VBoxContainer, sid: String, ch: int) -> v
 	slider.name = "ch%d_strength" % ch
 	slider.min_value = 0
 	slider.max_value = Net.DEFAULT_LIMIT
-	slider.step = 1
+	slider.step = step_val
 	slider.value = int(cfg.strength)
 	slider.custom_minimum_size = Vector2(0, 22)
 	slider.value_changed.connect(func(v: float):
@@ -449,7 +461,8 @@ func _build_coyote_channel_row(parent: VBoxContainer, sid: String, ch: int) -> v
 	row.add_child(slider)
 
 	_ch_ui.append({
-		"type": "COYOTE_030",
+		"mode": Net.Mode.HIT,
+		"dev_type": dev_type,
 		"name": ch_name,
 		"toggle": en,
 		"wave": wave_opt,
@@ -458,9 +471,12 @@ func _build_coyote_channel_row(parent: VBoxContainer, sid: String, ch: int) -> v
 		"test": test_btn,
 	})
 
-func _build_ovc_channel_row(parent: VBoxContainer, sid: String, ch: int) -> void:
+func _build_empathy_channel_row(parent: VBoxContainer, sid: String, dev_type: String, ch: int) -> void:
 	var ch_name := "A" if ch == 0 else "B"
 	var cfg: Dictionary = net.get_device_config(sid).channels[ch]
+	var step_val := 10 if dev_type == "OVC_1" else 1
+	var nudge_val := 10 if dev_type == "OVC_1" else 5
+	var presets := _wave_presets(dev_type)
 	var row := VBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	parent.add_child(row)
@@ -487,11 +503,11 @@ func _build_ovc_channel_row(parent: VBoxContainer, sid: String, ch: int) -> void
 	wave_opt.name = "ch%d_wave" % ch
 	wave_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wave_opt.custom_minimum_size = Vector2(150, 34)
-	for preset: Dictionary in OvcWaves.PRESETS:
+	for preset: Dictionary in presets:
 		wave_opt.add_item(preset.name)
-	wave_opt.select(OvcWaves.index_of(cfg.waveform))
+	wave_opt.select(_wave_index(dev_type, cfg.waveform))
 	wave_opt.item_selected.connect(func(idx: int):
-		net.set_channel_config(net.editing_slot, ch, "waveform", OvcWaves.PRESETS[idx].id)
+		net.set_channel_config(net.editing_slot, ch, "waveform", presets[idx].id)
 	)
 	top.add_child(wave_opt)
 
@@ -506,14 +522,14 @@ func _build_ovc_channel_row(parent: VBoxContainer, sid: String, ch: int) -> void
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 8)
 	row.add_child(bottom)
-	var minus := _make_button("ch%d_minus" % ch, "-", _nudge_value.bind(ch, -10, "cap"), "normal", 15)
+	var minus := _make_button("ch%d_minus" % ch, "-", _nudge_value.bind(ch, -nudge_val, "cap"), "normal", 15)
 	minus.custom_minimum_size = Vector2(36, 28)
 	bottom.add_child(minus)
 	var slider := HSlider.new()
 	slider.name = "ch%d_cap" % ch
 	slider.min_value = 0
 	slider.max_value = Net.DEFAULT_LIMIT
-	slider.step = 10
+	slider.step = step_val
 	slider.value = int(cfg.cap)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.custom_minimum_size = Vector2(0, 22)
@@ -522,7 +538,7 @@ func _build_ovc_channel_row(parent: VBoxContainer, sid: String, ch: int) -> void
 		_sync_controls()
 	)
 	bottom.add_child(slider)
-	var plus := _make_button("ch%d_plus" % ch, "+", _nudge_value.bind(ch, 10, "cap"), "normal", 15)
+	var plus := _make_button("ch%d_plus" % ch, "+", _nudge_value.bind(ch, nudge_val, "cap"), "normal", 15)
 	plus.custom_minimum_size = Vector2(36, 28)
 	bottom.add_child(plus)
 	var value_lbl := Style.label("", 14, TEXT)
@@ -532,7 +548,8 @@ func _build_ovc_channel_row(parent: VBoxContainer, sid: String, ch: int) -> void
 	bottom.add_child(value_lbl)
 
 	_ch_ui.append({
-		"type": "OVC_1",
+		"mode": Net.Mode.EMPATHY,
+		"dev_type": dev_type,
 		"name": ch_name,
 		"toggle": en,
 		"binding": bind_opt,
@@ -555,7 +572,7 @@ func _toggle_mode(target_mode: int) -> void:
 	var cfg := net.get_device_config(sid)
 	if cfg.is_empty(): return
 	net.set_device_mode(sid, Net.Mode.NONE if int(cfg.mode) == target_mode else target_mode)
-	_sync_controls()
+	_rebuild()
 
 func _pick_slot(slot_id: String) -> void:
 	net.set_editing_slot(slot_id)
@@ -571,7 +588,7 @@ func _toggle_channel(ch: int) -> void:
 func _toggle_follow(ch: int) -> void:
 	var sid := net.editing_slot
 	var cfg := net.get_device_config(sid)
-	if cfg.is_empty() or cfg.type != "OVC_1": return
+	if cfg.is_empty(): return
 	net.set_channel_config(sid, ch, "follow", not bool(cfg.channels[ch].follow))
 	_sync_controls()
 
@@ -609,12 +626,12 @@ func _sync_controls() -> void:
 		buttons.toggle_enabled.text = "输出已启用" if cfg.enabled else "输出已关闭"
 		_select(buttons.toggle_enabled, bool(cfg.enabled))
 	if buttons.has("mode_hit"):
-		buttons.mode_hit.text = ("✓  受击模式" if cfg.mode == Net.Mode.HIT else "受击模式") if not buttons.mode_hit.disabled else "受击模式（仅郊狼 3.0）"
+		buttons.mode_hit.text = "✓  受击模式" if cfg.mode == Net.Mode.HIT else "受击模式"
 		_select(buttons.mode_hit, cfg.mode == Net.Mode.HIT)
 	if buttons.has("mode_empathy"):
-		buttons.mode_empathy.text = ("✓  共感模式" if cfg.mode == Net.Mode.EMPATHY else "共感模式") if not buttons.mode_empathy.disabled else "共感模式（仅负鼠 1.0）"
+		buttons.mode_empathy.text = "✓  共感模式" if cfg.mode == Net.Mode.EMPATHY else "共感模式"
 		_select(buttons.mode_empathy, cfg.mode == Net.Mode.EMPATHY)
-	if _dur_label and cfg.type == "COYOTE_030":
+	if _dur_label and cfg.mode == Net.Mode.HIT:
 		_dur_label.text = "%.1f 秒" % (int(cfg.duration_ms) / 1000.0)
 	var can_control: bool = bool(cfg.enabled) and has_mode
 	for ch in _ch_ui.size():
@@ -628,15 +645,17 @@ func _sync_controls() -> void:
 		if net.channel_overheat(sid, ch): flags += "  [过热]"
 		ui.toggle.text = ("✓ %s 通道" if ch_cfg.enabled else "%s 通道") % ui.name
 		_select(ui.toggle, bool(ch_cfg.enabled))
+		ui.slider.set_block_signals(true)
 		ui.slider.max_value = maxi(1, cap)
 		ui.slider.editable = cap > 0
 		var overheat := net.channel_overheat(sid, ch)
-		if ui.type == "COYOTE_030":
+		if not ui.wave.get_popup().visible:
+			ui.wave.select(_wave_index(ui.dev_type, ch_cfg.waveform))
+		if ui.mode == Net.Mode.HIT:
 			var raw_s := int(ch_cfg.strength)
 			var val := clampi(raw_s, 0, cap)
-			ui.slider.set_value_no_signal(val)
-			if not ui.wave.get_popup().visible:
-				ui.wave.select(CoyoteWaves.index_of(ch_cfg.waveform))
+			ui.slider.value = val
+			ui.slider.set_block_signals(false)
 			var txt := "强度 %d / %s" % [val, cap_tag]
 			if raw_s > cap: txt += " (设 %d)" % raw_s
 			ui.value.text = txt + flags
@@ -644,9 +663,8 @@ func _sync_controls() -> void:
 		else:
 			var raw_c := int(ch_cfg.cap)
 			var eff_cap := clampi(raw_c, 0, cap)
-			ui.slider.set_value_no_signal(eff_cap)
-			if not ui.wave.get_popup().visible:
-				ui.wave.select(OvcWaves.index_of(ch_cfg.waveform))
+			ui.slider.value = eff_cap
+			ui.slider.set_block_signals(false)
 			if not ui.binding.get_popup().visible:
 				ui.binding.select(Net.toy_binding_index(ch_cfg.binding))
 			ui.follow.text = "跟随强度" if ch_cfg.follow else "固定上限"
@@ -777,7 +795,7 @@ func _refresh(now):
 			b.text = _device_badge(slot_id)
 			var cfg := net.get_device_config(slot_id)
 			b.add_theme_color_override("font_color", MINT if (not cfg.is_empty() and cfg.enabled) else MUTED)
-	if not _ch_ui.is_empty():
+	if not reading and net.phase == Net.PAIRED and net.is_controllable(net.editing_slot):
 		_sync_controls()
 	if _error_label and not net.last_op_error.is_empty():
 		_error_label.text = net.last_op_error
