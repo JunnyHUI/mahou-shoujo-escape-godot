@@ -45,7 +45,7 @@ func _tool_error(item: Actor.Item, point: StringName) -> String:
 	if actor.body.suit_hand(point):
 		var suit := actor.body.binding_at(Actor.Body.Binding.SUIT_FRONT)
 		if item.can_use_on(suit,point): return ""
-		return "需要切割道具" if suit.leaking else "先用锐利的针刺破手部"
+		return "需要切割道具" if suit.leaking else "用针或锋利的铁片刺破手部"
 	if item.is_needle or (actor.body.sealed_suit and point == Actor.Body.Binding.SUIT_FRONT):
 		return "请选择手部" if actor.body.sealed_suit else "仅可刺破Ⅱ型拘束衣"
 	var binding := actor.body.binding_at(point)
@@ -69,7 +69,7 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 	if destination is StringName:
 		reason = _tool_error(item, destination)
 		match item.use_method:
-			Actor.Body.Binding.Method.CUT: label = "刺破" if item.is_needle else "切割"
+			Actor.Body.Binding.Method.CUT: label = "刺破" if actor.body.needs_puncture(destination) else "切割"
 			Actor.Body.Binding.Method.OIL: label = "润滑"
 			_: label = "开锁"
 	elif destination is WallCrevice:

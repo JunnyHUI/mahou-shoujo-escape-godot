@@ -30,6 +30,9 @@ func starter_profile() -> void:
 	check(p.bank(p.credit + 100), "starter: bank")
 	var saved := Progress.new()
 	check(p.credit == 17100 and p.skill_level(&"luck") >= 1 and p.archive.draws == 1, "preset transactions stay playable")
+	var loaded := Progress.new(true)
+	check(loaded.credit == p.credit and loaded.archive == p.archive and loaded.tapes == p.tapes,"preset transactions survive reload")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.profile_path(Progress.storage_path,true)))
 	check(saved.credit == 0 and saved.archive == fresh.archive and saved.tapes.is_empty() and not FileAccess.file_exists(Progress.storage_path), "preset leaves personal progress untouched")
 
 func profile() -> void:

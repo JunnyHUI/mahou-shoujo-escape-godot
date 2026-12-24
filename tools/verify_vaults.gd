@@ -33,7 +33,11 @@ func vaults():
 
 func clear_body():
 	var body = current_scene.player.body
-	for slot in body._worn.keys(): body._remove_binding(slot)
+	# Removing an outer sleeve or ring can reveal another layer in the same slot.
+	for layer in 3:
+		if body._worn.is_empty(): break
+		for slot in body._worn.keys(): body._remove_binding(slot)
+	check(body._worn.is_empty(), "keypad fixture starts without covered hands or feet")
 
 func check(ok: bool, label: String):
 	checks += 1

@@ -4,6 +4,8 @@ const Terms := preload("res://factory/terms.gd")
 const Presets := preload("res://factory/terms_presets.gd")
 
 const Night := preload("res://factory/night_ui.gd")
+const Medals := preload("res://factory/medal_menu.gd")
+var medal_score := 0
 const BuildMode := preload("res://factory/build_mode.gd")
 
 const Archive := preload("res://factory/archive_menu.gd")
@@ -75,7 +77,10 @@ func _ready() -> void:
 	if OS.has_feature("android"):
 		_add_compat_switch()
 	var switch := preload("res://factory/marker_switch.gd").new()
-	switch.wears_hat = Build.Progress.new().wears_santa_hat
+	var profile := Build.Progress.new()
+	switch.wears_hat = profile.wears_santa_hat
+	_add_profile_switch(profile)
+	_add_medal(profile)
 	switch.position = Vector2(326,SettingsY)
 	switch.size = Vector2(146,50)
 	switch.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
@@ -252,6 +257,66 @@ func _ready() -> void:
 	if get_tree().has_meta(&"load_error"):
 		_open_saves()
 
+var profile_level: int
+
+func _add_profile_switch(profile: Build.Progress) -> void:
+	var button := Button.new()
+	button.name = "Profile"
+	button.position = Vector2(482,29)
+	button.size = Vector2(222,52)
+	profile_level = profile.level
+	button.tooltip_text = "切换到个人档" if profile.preset else "切换到预设档"
+	button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	button.add_theme_font_size_override("font_size",20)
+	_style_button(button,false)
+	if profile.preset: button.add_theme_color_override("font_color",Night.Gold)
+	for state in ["normal","hover","pressed"]:
+		button.get_theme_stylebox(state).content_margin_right = 47
+	button.draw.connect(func():
+		var ink := Night.Gold if profile.preset else Finish.Highlight
+		button.draw_polyline(PackedVector2Array([Vector2(178,21),Vector2(199,21),Vector2(193,15)]),ink,2,true)
+		button.draw_polyline(PackedVector2Array([Vector2(199,31),Vector2(178,31),Vector2(184,37)]),ink,2,true)
+	)
+	button.pressed.connect(func():
+		Build.Progress.active_preset = not profile.preset
+		if get_tree().reload_current_scene() != OK: Build.Progress.active_preset = profile.preset
+	)
+	$Menu.add_child(button)
+
+func _add_medal(profile: Build.Progress) -> void:
+	medal_score = profile.medal_number(profile.worn_medal())
+	var button := Button.new()
+	button.name = "Medal"
+	button.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	button.position = Vector2(720,10)
+	button.size = Vector2(144,144)
+	button.flat = true
+	button.tooltip_text = "收押徽章"
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	Device.bind_menu_accept(button)
+	for state in ["normal","hover","pressed","focus"]:
+		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	button.draw.connect(func():
+		var focus := button.is_hovered() or button.has_focus()
+		var at := Vector2(72,72 if medal_score else 45)
+		if focus: Night.orbit(button,at,60 if medal_score else 32,Night.Gold)
+		Medals.Art.paint(button,at,144 if medal_score else 90,medal_score)
+		if not medal_score:
+			button.draw_string(Medals.Body,Vector2(0,101),tr("徽章"),HORIZONTAL_ALIGNMENT_CENTER,144,20,Night.Gold)
+	)
+	button.pressed.connect(func():
+		$Menu.hide()
+		var menu := Medals.new()
+		menu.closed.connect(func(score):
+			medal_score = score
+			button.queue_redraw()
+			$Menu.show()
+			button.grab_focus()
+		)
+		add_child(menu)
+	)
+	$Menu.add_child(button)
+
 func _make_navigation() -> void:
 	var history := Button.new()
 	history.name = "History"
@@ -399,6 +464,7 @@ func _refresh_bonus() -> void:
 	$Menu/MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0,2),String.num(rates.y / 100.0,2)]
 
 func _fit_captions() -> void:
+	$Menu/Profile.text = "%s    Lv.%d" % [tr("预设档" if Build.Progress.active_preset else "个人档"),profile_level]
 	# The drawn symbols reserve space even when a translated label is longer.
 	for button: Button in [start_button,abilities,$Menu/Load,$Menu/Audio,$Menu/Help,$Menu/Catalog]:
 		var points := 28 if button == start_button else 22
@@ -652,7 +718,7 @@ func _draw() -> void:
 func _draw_menu() -> void:
 	var menu := $Menu as Control
 	Finish.draw_key(menu, Vector2(89,55), 12, -.51, Night.Gold)
-	Night.line(menu, Vector2(304,55), Vector2(664,55),Color("#c9bafb"))
+	Night.line(menu, Vector2(304,55), Vector2(462,55),Color("#c9bafb"))
 	menu.draw_set_transform(Vector2(364,233), -.29, Vector2(1,.36))
 	menu.draw_arc(Vector2.ZERO,325,0,TAU,150,Color("#ddd6ff40"),1.4,true)
 	menu.draw_arc(Vector2.ZERO,338,3.4,5.7,90,Color("#ffe6af61"),2,true)

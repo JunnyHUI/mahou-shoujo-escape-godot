@@ -172,7 +172,7 @@ func _select(index: int) -> void:
 	_line(row.date,("硬核" if row.hard else "普通")+"   ·   用时 "+duration)
 	_line("警戒  %d → %d" % [row.initial,row.alert],"打开箱柜  %d" % row.searched)
 	if row.has("terms") and (row.terms or row.get("alert_danger",0)) and Terms.valid(row.terms):
-		_section("特别收押条例　危险值 %d"%Terms.effective(Terms.points(row.terms)+row.get("alert_danger",0),row.hard))
+		_section("特别收押条例　危险值 %d"%Terms.settlement_danger(row))
 		for key in row.terms:
 			var rule: Array=Terms.RULES[key]
 			_line(rule[1],Terms.description(key,row.terms[key]))
@@ -186,11 +186,14 @@ func _select(index: int) -> void:
 	var breakdown := "警戒 +%d    紧缚奖励 +%d" % [row.alert_bonus,row.bound]
 	if row.relic_coins: breakdown += "    道具 +%d" % row.relic_coins
 	var custody_bonus: int = row.get("custody_bonus",0)
-	var files: int = row.coins-row.alert_bonus-row.bound-row.relic_coins-custody_bonus
+	var gross: int = row.get("gross_coins",row.coins)
+	var files: int = gross-row.alert_bonus-row.bound-row.relic_coins-custody_bonus
 	if files: breakdown += "    资料 +%d" % files
 	info.add_child(Style.label(breakdown,16,Style.Quiet))
 	if row.get("custody_count",0):
 		_line("收押 %d 次" % row.custody_count,"额外 +%d 魔法币" % custody_bonus,Night.Gold)
+	if gross > row.coins:
+		_line("奖励折算","%d → %d 魔法币" % [gross,row.coins],Night.Gold)
 	var tiers: Array = row.tiers
 	_section("带回资料   ·   %d 份" % (tiers[0]+tiers[1]+tiers[2]))
 	var names := ["普通","罕见","稀有"]

@@ -16,7 +16,7 @@ const LOADOUT := [
 	{"cuff":30, "accessory":20, "eggs":1, "limit":2, "notice":"三级拘束具、铃铛项圈、震动乳环、跳蛋和震动棒"},
 	{"cuff":40, "accessory":25, "eggs":2, "limit":3, "notice":"四级拘束具和单手套"},
 	{"cuff":50, "accessory":30, "eggs":2, "limit":3, "notice":"加固单手套"},
-	{"cuff":50, "accessory":35, "eggs":3, "limit":3, "notice":"乳胶全身拘束衣Ⅰ型或Ⅱ型"},
+	{"cuff":50, "accessory":35, "eggs":3, "limit":3, "notice":"乳胶全身拘束衣Ⅰ型"},
 ]
 # Read the current tier at contact, including for plates placed before a tier change.
 const TRAPS := [
@@ -54,7 +54,7 @@ func unavailable(key: String, level: int, selection: Dictionary) -> String:
 		"mask","finger": supplied=tier==3
 		"harness": supplied=tier>=2
 		"sleeve": supplied=sleeve_kind!=-1 and (level==1 or sleeve_kind==Binding.Kind.REINFORCED_ARMBINDER)
-		"suit": supplied=value==100
+		"suit": supplied=value==100 and level==1
 		"shackles": supplied=loadout.cuff>0
 		"grade":
 			if maxi(2,tier+1)+level>4: return "已达等级上限"
@@ -317,9 +317,6 @@ func choose_sleeve(body: Body, kind: int, rng: RandomNumberGenerator, grade: int
 			if not body.is_worn(hand): _fit_limb(body,hand,rng,tier == 3,false,false,grade)
 	return result
 
-func _suit_kind(rng: RandomNumberGenerator) -> Binding.Kind:
-	return Binding.Kind.LATEX_SUIT_II if value == 100 and rng.randi_range(0,1) == 1 else Binding.Kind.LATEX_SUIT
-
 func _roll_collar(rng: RandomNumberGenerator) -> Binding.Kind:
 	if tier >= 2 and rng.randi_range(0,1) == 1: return Binding.Kind.BELL_COLLAR
 	return Binding.Kind.COLLAR
@@ -349,7 +346,7 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 	match point:
 		Binding.SUIT_FRONT:
 			if body.is_worn(point): return
-			kind = _suit_kind(rng)
+			kind = Binding.Kind.LATEX_SUIT
 		&"armbinder":
 			if sleeve_kind == -1: return
 			if body.primary_family == Binding.Family.LEATHER:
@@ -583,7 +580,7 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 		if drone or value != 100 or body.is_worn(Binding.SUIT_FRONT) or not body.can_wear_suit(): return &""
 		var sleeve := body.binding_at(&"armbinder")
 		if not sleeve or sleeve.kind not in Binding.REINFORCED_SLEEVES: return &""
-		candidates.append([Binding.SUIT_FRONT, _suit_kind(rng)])
+		candidates.append([Binding.SUIT_FRONT, Binding.Kind.LATEX_SUIT])
 	var choice: Array = candidates[rng.randi_range(0,candidates.size()-1)]
 	var point: StringName = choice[0]
 	var kind: int = choice[1]

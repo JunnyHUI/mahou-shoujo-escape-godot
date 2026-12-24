@@ -405,6 +405,8 @@ var _touch_sprint := false
 var _touch_tap: StringName
 var _pad_tap: StringName
 var _prefer_hop := true
+var _free_hop := false
+var jump_landing_frame := -1
 var _prefer_scoot := false
 var reverse_mode := false
 var _pending_posture := -1
@@ -672,6 +674,14 @@ func spell_duration(spell: Spell) -> float:
 	return (1.0+Terms.factor("cooldown")) * skill_cooldown(15.0 if spell == Talents.BLINK and carries_dagger else spell.cooldown)
 
 # Keep the full timer running behind the shorter dagger window.
+func delay_active_spells(seconds: float) -> void:
+	if invisible_cooldown > 0: invisible_cooldown += seconds
+	for key: String in spell_cooldowns:
+		if key == Talents.BLINK.resource_path and _blink_recovery() <= 0: continue
+		if key.begins_with("res://") or key.begins_with("shared:") or (key == BLINK_LOCK and carries_dagger):
+			spell_cooldowns[key] += seconds
+	cooldown_revision += 1
+
 func _blink_recovery() -> float:
 	var spell := Talents.BLINK
 	var base: float = spell_cooldowns.get(spell.resource_path, 0.0)
@@ -1142,7 +1152,11 @@ func uses_standing_hop() -> bool:
 		return false
 	if step.active or body.forefoot_binding_count > 0:
 		return true
+	if _free_stride(): return _free_hop
 	return _prefer_hop and can_switch_gait()
+
+func _free_stride() -> bool:
+	return body.leg_pieces == 0 and not inventory.feet_occupied()
 
 func uses_scoot() -> bool:
 	if posture == Posture.CROUCHING:
@@ -1152,7 +1166,7 @@ func uses_scoot() -> bool:
 func can_switch_gait() -> bool:
 	if posture == Posture.CROUCHING:
 		return body.forefoot_binding_count == 0
-	return posture == Posture.STANDING and (body.ankles_only or inventory.feet_occupied())
+	return posture == Posture.STANDING and (body.leg_pieces == 0 or body.ankles_only or inventory.feet_occupied())
 
 func gait_label() -> String:
 	if uses_standing_hop():
@@ -1171,6 +1185,8 @@ func toggle_gait() -> void:
 		_clear_hop_keys()
 		if posture == Posture.CROUCHING:
 			_prefer_scoot = not _prefer_scoot
+		elif _free_stride():
+			_free_hop = not _free_hop
 		else:
 			_prefer_hop = not _prefer_hop
 		gait_changed.emit()
@@ -2203,17 +2219,19 @@ func try_raise_motors(rng: RandomNumberGenerator) -> bool:
 		raised = true
 	return raised
 
-func recharge_motors(restart := false) -> PackedStringArray:
+func recharge_motors(restart := false, target_percent := 100) -> PackedStringArray:
 	var charged := false
 	var started := false
 	for motor: Body.Binding.Motor in _active_motors.values():
-		if motor.charge < motor.capacity: charged = true
-		motor.charge = motor.capacity
+		var target := motor.capacity * target_percent / 100.0
+		if motor.charge < target:
+			motor.charge = target
+			charged = true
 		if restart and motor.switched_off:
 			motor.switch_on()
 			started = true
 	var changes := PackedStringArray()
-	if charged: changes.append("已充满电")
+	if charged: changes.append("已充满电" if target_percent == 100 else "电量已补至 %d%%" % target_percent)
 	if started: changes.append("震动已开启")
 	return changes
 
@@ -2401,7 +2419,6 @@ func pin_to_arm(arm: Node2D) -> void:
 func interrupt_for_defeat() -> void:
 	if capture_arm:capture_arm.release()
 	end_combat_drive()
-	recharge_motors()
 	if zipper_hook: zipper_hook.release()
 	balance.clear()
 	_interrupt_movement()
@@ -2448,7 +2465,9 @@ func _on_climax(scale: float) -> void:
 
 func _advance_step(delta: float) -> void:
 	var airborne := posture == Posture.STANDING
-	_settle_step(airborne, step.advance(self, delta))
+	var cost := step.advance(self, delta)
+	if airborne and not step.active: jump_landing_frame = Engine.get_physics_frames()
+	_settle_step(airborne, cost)
 
 func _hop_cost(sprinting: bool) -> float:
 	var surcharge := (HOP_SPRINT_COST - HOP_COST) * sprint_cost_factor() if sprinting else 0.0

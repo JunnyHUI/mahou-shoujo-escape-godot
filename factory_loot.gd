@@ -270,6 +270,7 @@ static func shard(rarity:Item.Rarity)->Item:
 	item.maximum_uses=1
 	item.effect_fraction=0.40 if rare else 0.25
 	item.inspection_note="基础切割效果 %d%%，每次消耗 1 片。" % roundi(item.effect_fraction*100)
+	if rare: item.inspection_note+="可刺破Ⅱ型拘束衣的手部。"
 	return item
 
 static func enemy_key(rng:RandomNumberGenerator)->Item:

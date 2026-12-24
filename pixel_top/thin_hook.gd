@@ -174,7 +174,7 @@ func attach(actor, slot: StringName, restoring := false) -> bool:
 		return actor.body.take_off(slot)
 	var zipper: bool = item.ZIPPERS.has(item.kind)
 	if restoring and slot == Binding.BEADS:
-		if not actor.body.beads_accessible() or actor.global_position.distance_to(interaction_point()) > actor.Footprint.CONTACT_REACH + BEAD_LENGTH: return false
+		if not actor.body.beads_accessible() or not _bead_in_range(actor): return false
 	elif restoring and zipper:
 		# A player may have turned away since latching.
 		if not item.can_unzip(slot) or actor.global_position.distance_to(interaction_point()) > actor.Footprint.CONTACT_REACH + PULL_DISTANCE:
@@ -253,8 +253,11 @@ func tension() -> float:
 	if _slot == Binding.BEADS: return 1.0 - _attached.durability / 100.0
 	return clampf(_actor.global_position.distance_to(pull_origin) / PULL_DISTANCE, 0.0, 1.0)
 
+func _bead_in_range(actor) -> bool:
+	return actor.global_position.distance_to(interaction_point()) <= actor.Footprint.CONTACT_REACH + BEAD_LENGTH
+
 func _bead_valid() -> bool:
-	return is_instance_valid(_actor) and not _actor.being_escorted and _actor.body.binding_at(_slot) == _attached and _actor.body.beads_accessible() and _actor.global_position.distance_to(pull_origin) <= BEAD_LENGTH + 0.1
+	return is_instance_valid(_actor) and not _actor.being_escorted and _actor.body.binding_at(_slot) == _attached and _actor.body.beads_accessible() and _bead_in_range(_actor)
 
 func _pull_beads(input: Vector2, delta: float) -> void:
 	if not _bead_valid():
@@ -262,15 +265,17 @@ func _pull_beads(input: Vector2, delta: float) -> void:
 		return
 	var actor = _actor
 	var motion := input.limit_length() * 12.0 * delta
-	var start := pull_origin.distance_to(global_position)
+	# Travel and progress share one anchor. A second cap around the actor's
+	# starting position makes the final bead unreachable after an angled pull.
+	var anchor := interaction_point()
+	var start := pull_origin.distance_to(anchor)
 	var limit := start + BEAD_LENGTH * bead_start / 100.0
 	var pos: Vector2 = actor.global_position
-	var end := global_position + (pos + motion - global_position).limit_length(limit)
-	end = pull_origin + (end - pull_origin).limit_length(BEAD_LENGTH)
+	var end := anchor + (pos + motion - anchor).limit_length(limit)
 	if not actor.support_allows_pose(end,actor.marker.global_rotation,actor.posture): return
 	actor.move_and_collide(end-pos,false,0.001)
 	actor.queue_redraw()
-	var distance: float = actor.global_position.distance_to(global_position) - start
+	var distance: float = actor.global_position.distance_to(anchor) - start
 	var steps := clampi(floori((distance + .001) * 10.0 / BEAD_LENGTH),0,10)
 	var remaining := 0.0 if distance >= limit-start-.001 else bead_start - steps * 10
 	if remaining < _attached.durability:

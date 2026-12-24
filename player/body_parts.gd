@@ -403,11 +403,11 @@ func effective_gag() -> Binding:
 func suit_hand(point: StringName) -> bool:
 	return sealed_suit and point in Binding.SUIT_HANDS
 
-func needle_target(point: StringName) -> bool:
+func needs_puncture(point: StringName) -> bool:
 	return suit_hand(point) and not binding_at(Binding.SUIT_FRONT).leaking
 
 func pierce_suit(point: StringName) -> bool:
-	if not needle_target(point): return false
+	if not needs_puncture(point): return false
 	var suit := binding_at(Binding.SUIT_FRONT)
 	if not suit.puncture(): return false
 	_refresh_equipment()
@@ -495,6 +495,16 @@ var wearing_stocks: bool:
 
 func can_wear_suit() -> bool:
 	return not wearing_stocks and (not upper_rope or upper_back_method in [-1, Upper.Back.STRAIGHT] or wearing_prayer_bag())
+
+func fit_iron_suit() -> void:
+	if sealed_suit: return
+	if is_worn(Binding.SUIT_FRONT): _remove_binding(Binding.SUIT_FRONT)
+	if wearing_stocks: _remove_binding(&"ankle")
+	if not can_wear_suit():
+		# Straight binding accepts all existing rear rope sites, including partial sets.
+		upper_rope.back = Upper.Back.STRAIGHT
+		_refresh_equipment()
+	equip_binding(Binding.SUIT_FRONT, Binding.Kind.LATEX_SUIT_II, false, false, false, false, 0.0, -1, false, true)
 
 func jacket_upper() -> bool:
 	var part := binding_at(Binding.JACKET_UPPER)

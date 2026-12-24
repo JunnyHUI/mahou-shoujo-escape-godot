@@ -84,7 +84,8 @@ func _safe(kind: int) -> bool:
 	var low:=actor.posture in [Pose.SITTING,Pose.SUPINE]
 	var jump:=actor.posture==Pose.STANDING and actor.step.active
 	match kind:
-		0:return low or jump
+		# The last segment of a jump moves the actor before the step switches off.
+		0:return low or jump or actor.jump_landing_frame == Engine.get_physics_frames()
 		1:return jump
 		2:return low
 		_:return actor.posture!=Pose.STANDING
@@ -239,10 +240,26 @@ func unfasten() -> void:
 
 func cut() -> void:
 	if not can_cut():return
+	_spend_blade()
+	_remove_wire(focus.nearest(actor.global_position))
+
+func _spend_blade() -> void:
 	var slot:=_blade()
 	if slot==-2:actor.magic_knife.use_once()
 	else:actor.inventory.use_held(slot)
-	_remove_wire(focus.nearest(actor.global_position))
+
+func can_cut_anchor() -> bool:
+	var source = actor.tow_source
+	return is_instance_valid(source) and source.iron and not actor.locked and not actor.restraint_controls and _blade()!=-1
+
+func cut_anchor() -> void:
+	if not can_cut_anchor(): return
+	var source = actor.tow_source
+	_spend_blade()
+	source.special.cancel(source)
+	actor.voluntary_action.emit()
+	actor.action_resolved.emit(true)
+	actor.action_reported.emit("钢索已切断",&"info")
 
 func _remove_wire(at:Vector2) -> void:
 	actor.voluntary_action.emit()

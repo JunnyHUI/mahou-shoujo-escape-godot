@@ -190,20 +190,33 @@ func _combat(stage) -> void:
 	before = p.stamina
 	drone._drone_action()
 	check(p.stamina < before and not ring.continuous, "failed roll uses normal attack")
+	e.change_alert(47 - e.alert.value, true)
 	ring.charge = 0
 	egg.charge = 2
+	egg.respond_to_remote(true)
 	e.damage_player(p.stamina + 1.0)
 	e._physics_process(0.0)
-	check(e._recovering and ring.charge == ring.capacity and egg.charge == egg.capacity, "defeat recharge")
+	check(e._recovering and ring.charge == ring.capacity * 0.5 and egg.charge == egg.capacity * 0.5, "defeat tops up both devices to the 50 percent floor")
+	ring.charge = ring.capacity * 0.85
+	egg.charge = 0.0
 	box.global_position = p.global_position
 	e._start_escort(box)
 	e._advance_escort(0.0)
 	check(e.is_towing(), "escort pickup")
+	check(egg.charge == egg.capacity * 0.5 and egg.switched_off, "escort pickup restores charge without restarting")
 	egg.charge = 1
 	e._route.clear()
 	e._route.append({"at":box.global_position})
 	e._advance_escort(0.0)
-	check(e._stage == e.Transfer.FITTING and egg.charge == egg.capacity, "charge again on arrival")
+	check(e._stage == e.Transfer.FITTING and e.alert.value == 57 and is_equal_approx(egg.charge, egg.capacity * 0.57), "arrival uses alert after capture")
+	check(not p.body.sealed_suit, "ordinary box arrival does not issue type II")
+	check(egg.switched_off and ring.charge == ring.capacity * 0.85, "custody preserves switches and higher charge")
+	for level in [0, 49, 50, 51, 90, 100]:
+		e.alert.value = level
+		egg.charge = 0.0
+		e._recharge_for_custody()
+		var expected: float = 0.5 if level <= 50 else level / 100.0
+		check(is_equal_approx(egg.charge, egg.capacity * expected), "custody charge at alert %d" % level)
 
 func _sustained() -> void:
 	var motor := Motor.new(4)

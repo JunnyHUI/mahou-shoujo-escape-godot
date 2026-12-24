@@ -22,7 +22,7 @@ const FLIGHT := ["gun_rank","wave","interceptions","windup","global_position","d
 const Survey := preload("res://factory/save_survey.gd")
 
 const VITALS := ["starlight","miracle_time","finale_time","finale_axis","focus_active","dodge_ready","sage_ready","orb_ready","orb_clock","mana","mana_stored","mana_refill_limit","mana_clock","stamina","exhausted",
-	"muscle_uses","invisible_left","invisible_cooldown","spell_cooldowns","jump_preparation","reverse_mode","_prefer_hop","_prefer_scoot","bounce_left","vibration_pause_left","qte_interrupt_left","qte_input_left"]
+	"muscle_uses","invisible_left","invisible_cooldown","spell_cooldowns","jump_preparation","reverse_mode","_prefer_hop","_free_hop","_prefer_scoot","bounce_left","vibration_pause_left","qte_interrupt_left","qte_input_left"]
 const MOTION := ["posture_target","posture_progress","_pending_posture","_hop_supported","_hop_sprinting","_travel_reported",
 	"windup_elapsed","_hop_chain_started","_stick_grace_left"]
 const BALANCE := ["added","idle","extra_letters","sequence","cursor","remaining"]
@@ -113,6 +113,8 @@ static func capture(stage) -> Dictionary:
 	if p.escape.target:
 		data.action = _take(p.escape,FIELD_ACTION)
 		data.action.muscle = p.muscle_active
+		if p.escape.bead_steps:
+			data.action.bead_pull = _take(p.escape,Slots.BEAD_PULL)
 		if pick and trial.inspector.backdrop.visible:
 			data.action.sheet = true
 		if p.escape._tool:
@@ -145,19 +147,14 @@ static func capture(stage) -> Dictionary:
 static func prepare(stage) -> void:
 	var tree: SceneTree = stage.get_tree()
 	var body = stage.get_node("Player/BodyParts")
+	var actor = stage.get_node("Player")
 	Terms.install()
 	if tree.has_meta(Terms.PENDING):
 		if not stage.debug_factory: Terms.install(tree.get_meta(Terms.PENDING))
 		tree.remove_meta(Terms.PENDING)
 	if not tree.has_meta(Slots.PENDING):
-		var actor = stage.get_node("Player")
-		var preset := tree.has_meta(Slots.PRESET)
-		if preset:
-			tree.remove_meta(Slots.PRESET)
-			actor.build = actor.Talents.new(true)
-			Terms.install()
 		actor.build.progress.run_id = Crypto.new().generate_random_bytes(16).hex_encode()
-		stage.initial_alert = 0 if preset else Alert.initial
+		stage.initial_alert = Alert.initial
 		stage.hardcore = Alert.hardcore_requested and not stage.debug_factory and Alert.tier_for(stage.initial_alert) >= 2
 		var opening:=Alert.new()
 		opening.value=stage.initial_alert
@@ -172,6 +169,9 @@ static func prepare(stage) -> void:
 		return
 	var data: Dictionary = tree.get_meta(Slots.PENDING)
 	tree.remove_meta(Slots.PENDING)
+	# Resumed runs always credit the profile that created them.
+	Slots.Progress.active_preset = data.get("preset",false)
+	if actor.build.progress.preset != Slots.Progress.active_preset: actor.build = actor.Talents.new()
 	stage.resume_data = data
 	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
 	stage.run_seconds = data.get("run_seconds", 0.0)
@@ -184,8 +184,7 @@ static func prepare(stage) -> void:
 	body.primary_family = data.get("primary_family", Binding.Family.LEATHER)
 	stage.layout_revision = data.get("layout_revision",1)
 	stage.prior_duct = data.prior
-	var p = stage.get_node("Player")
-	if data.get("preset",false): p.build = p.Talents.new(true)
+	var p = actor
 	p.build.progress.run_id = data.id
 	p.build.points = data.build.points
 	p.build.skills = data.build.get("skills",{}).duplicate()
@@ -350,10 +349,20 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 		sheet._select(action.get("suit_hand_site",action.slot))
 		_put(p.escape,FIELD_ACTION,action)
 		p.escape.target = p.body.binding_at(action.slot)
+		p.muscle_active = action.muscle
+		if action.slot == Binding.BEADS and action.get("method") == Binding.Method.UNTIE:
+			# Legacy saves only recorded completed pulls in the equipment durability.
+			if action.has("bead_pull"):
+				_put(p.escape,Slots.BEAD_PULL,action.bead_pull)
+			else:
+				p.escape.bead_steps = p.escape.target.bead_count()
+				p.escape.progress = 0.0
+				if not p.muscle_active and p.muscle_uses > 0:
+					p.muscle_active = true
+					p.escape._muscle_used = false
 		p.escape._tool = book.pool[action.get("tool",0)]
 		if p.escape._tool_source == p.escape.MAGIC_SOURCE:
 			p.escape.telekinesis.restore_origin(stage, p.escape._tool)
-		p.muscle_active = action.muscle
 		if not data.has("trial"):
 			if action.get("sheet",false):
 				sheet.launcher.hide()
@@ -633,6 +642,7 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p._last_stamina_limit = p.stamina_limit
 	p.set_block_signals(true)
 	_put(p,VITALS,data.values)
+	p.miracle_time = minf(p.miracle_time,p.build.Skills.MIRACLE_SECONDS)
 	# Older saves started this timer while the effect was still active.
 	if p.pleasure.calm_left > 0.0:
 		p.spell_cooldowns.erase(p.Talents.CALM.resource_path)
@@ -895,6 +905,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 		_put(unit,UNIT,row)
 		if row.has("iron"):
 			_put(unit,unit.FIELDS,row.iron)
+			unit.restore_ai()
 			if row.iron.has("panel_index"): unit.panel = stage.openables[row.iron.panel_index]
 			if row.iron.has("grasp"):
 				stage.player.capture_arm = unit
@@ -944,6 +955,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			if step.has("door"):
 				waypoint.door = stage.openables[step.door]
 			e._route.append(waypoint)
+		if e._carrier.iron: e.restore_iron_escort(data.units[escort.carrier].position)
 		e.queue_redraw()
 	for shot in data.get("capsules",[]):
 		stage._launch_capsule(shot.start, shot.at, shot.progress)

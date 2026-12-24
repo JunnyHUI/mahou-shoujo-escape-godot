@@ -76,7 +76,7 @@ func _refresh_balance_region() -> void:
 
 func bead_margin() -> int:
 	var item := body.binding_at(Binding.BEADS)
-	return actor.current_strength - item.bead_strength() if item else -1
+	return actor.struggle_strength_at(Binding.BEADS) - item.bead_strength() if item else -1
 
 func can_untie(point: StringName) -> bool:
 	var item := reachable_fastening(point)
@@ -216,12 +216,16 @@ func start(point: StringName, way: Binding.Method, source := -1) -> bool:
 		action = _body_action(point, item, way)
 		if action == Action.UNAVAILABLE:
 			return false
-	if point == Binding.BEADS and way == Binding.Method.STRUGGLE:
-		actor.voluntary_action.emit()
-		return body.pull_beads(actor.current_strength,true)
-	if way == Binding.Method.STRUGGLE and actor.muscle_uses > 0:
+	var pulling := point == Binding.BEADS and way == Binding.Method.UNTIE
+	if (way == Binding.Method.STRUGGLE or pulling) and actor.muscle_uses > 0:
 		actor.muscle_active = true
 		_muscle_used = false
+	if point == Binding.BEADS and way == Binding.Method.STRUGGLE:
+		actor.voluntary_action.emit()
+		var force: int = actor.struggle_strength_at(point)
+		_use_muscle()
+		actor.muscle_active = false
+		return body.pull_beads(force,true)
 	if way == Binding.Method.UNTIE and not toe_assists(point): actor.bells.release()
 	actor.voluntary_action.emit()
 	slot = point
@@ -315,6 +319,8 @@ func drag_bead(delta: float, tension: float) -> bool:
 	return _pull_one_bead()
 
 func _pull_one_bead() -> bool:
+	# Spend on the first successful pull, before feedback can cancel the action.
+	_use_muscle()
 	var left := target.bead_count()-1
 	if left==0:
 		cancel()
@@ -462,9 +468,10 @@ func _finish_tool() -> void:
 	var way := method
 	var scale := 0.5 if Inventory.is_hand(source) and actor.inventory.hand_capacity == 1 else 1.0
 	var fraction := tool.effect_fraction * scale
+	var puncturing := body.needs_puncture(suit_hand_site)
 	cancel()
 	_spend_tool(source, tool)
-	if tool.is_needle:
+	if puncturing:
 		actor.action_resolved.emit(body.pierce_suit(point))
 		return
 	if way in [Binding.Method.KEY, Binding.Method.PICK]:

@@ -38,20 +38,17 @@ func run() -> void:
 		seen[suit.kind] = true
 		alert.fit_uniform_piece(b,&"suit",rng)
 		check(b.binding_at(&"suit") == suit,"preserve worn suit")
-		if b.sealed_suit:
-			check(not b.pierce_suit(&"toes") and not b.pierce_suit(&"suit"),"hand sites only")
-			b.set_sample_worn(&"suit",false)
-		else:
-			check(not b.pierce_suit(&"mouth"),"needle cannot open type I")
-			b.unlock(&"suit")
-			b.open_zipper(&"suit")
-	check(seen.size()==2,"both suit variants")
+		check(not b.pierce_suit(&"mouth"),"needle cannot open type I")
+		b.unlock(&"suit")
+		b.open_zipper(&"suit")
+	check(seen.keys()==[Kind.LATEX_SUIT],"full alert only issues type I")
 	b.equip_binding(&"ankle",b.default_kind(&"ankle"))
 	var inner = b.binding_at(&"ankle")
 	check(inner != null,"fit inner gear in the current run material")
 	b.equip_binding(&"suit",Kind.LATEX_SUIT_II)
 	check(b.sealed_suit and b.breathless and b.wearing_heels,"type II effects")
-	check(not b.needle_target(&"eyes") and not b.open_zipper(&"suit") and not b.take_off(&"suit"),"sealed suit resists normal removal")
+	check(not b.pierce_suit(&"toes") and not b.pierce_suit(&"suit"),"hand sites only")
+	check(not b.needs_puncture(&"eyes") and not b.open_zipper(&"suit") and not b.take_off(&"suit"),"sealed suit resists normal removal")
 	var hud=stage.get_node("Overlay/Location")
 	var sheet=hud.get_node("BodyInspector")
 	var grid=hud.console.worn_grid
@@ -85,7 +82,7 @@ func run() -> void:
 	await physics_frame
 	check(not p.escape.telekinesis.use(g,g.item,&"mouth"),"reject mouth")
 	for hand in [&"wrist",&"palm",&"fingers"]:
-		check(b.needle_target(hand),"allow needle at "+hand)
+		check(b.needs_puncture(hand),"allow needle at "+hand)
 	check(p.escape.telekinesis.use(g,g.item,&"palm"),"target palm with needle")
 	check(Slots._can_restore(State.capture(stage)),"save hand tool action")
 	p.escape.advance(10.0)
@@ -159,6 +156,7 @@ func run() -> void:
 		check(b.binding_at(&"suit").durability<749.25,"wall cut")
 		b.apply_tool(&"palm",Method.CUT,1.)
 		check(not b.sealed_suit,"cut release")
+		_check_shards(stage,site)
 		alert.apply_uniform(b,rng)
 		check(b.is_worn(&"suit"),"full alert loadout")
 		seen.clear()
@@ -168,9 +166,57 @@ func run() -> void:
 				if b.is_worn(&"suit"): break
 				alert.add_random(b,rng,false)
 			if b.is_worn(&"suit"): seen[b.binding_at(&"suit").kind]=true
-		check(seen.size()==2,"box fitting both variants")
+		check(seen.keys()==[Kind.LATEX_SUIT],"full alert box only issues type I")
 	else: check(false,"reload")
 	unload_current_scene()
 	await create_timer(0.6).timeout
 	print("SUIT II ",checks," checks, ",errors," errors")
 	quit(int(errors>0))
+
+func _check_shards(stage,site) -> void:
+	var p = stage.player
+	var b = p.body
+	var escape = p.escape
+	var wall = escape.WALL_SOURCE
+	var rare = stage.Loot.shard(stage.Loot.Item.Rarity.RARE)
+	var common = stage.Loot.shard(stage.Loot.Item.Rarity.UNCOMMON)
+	b.equip_binding(&"suit",Kind.LATEX_SUIT_II)
+	var suit = b.binding_at(&"suit")
+	site.item = common
+	check(not escape.start(&"palm",Method.CUT,wall) and common.usable(),"drone shard cannot puncture")
+	site.item = preload("res://items/sharp_knife.tres").duplicate()
+	check(not escape.start(&"palm",Method.CUT,wall),"ordinary cutter cannot puncture")
+	site.item = rare
+	check(not escape.start(&"suit",Method.CUT,wall) and not rare.can_use_on(suit,&"toes"),"box shard requires a hand site")
+	check(escape.start(&"wrist",Method.CUT,wall),"box shard at wall")
+	escape.cancel()
+	check(not suit.leaking and rare.usable(),"cancelled puncture leaves shard intact")
+	check(escape.start(&"wrist",Method.CUT,wall),"restart wall puncture")
+	escape.advance(10.0)
+	check(suit.leaking and suit.durability==749.25 and not site.item and not rare.usable(),"first shard consumed for puncture only")
+	check(common.can_use_on(suit,&"palm") and not stage.Loot.Needle.can_use_on(suit,&"palm"),"ordinary cut only after puncture")
+	b.set_sample_worn(&"suit",false)
+	b.equip_binding(&"suit",Kind.LATEX_SUIT_II)
+	suit = b.binding_at(&"suit")
+	var stack = stage.Loot.shard(stage.Loot.Item.Rarity.RARE)
+	stack.stack_members.append(stage.Loot.shard(stack.rarity))
+	stack.quantity = 2
+	var ground = stage.GroundPickup.new()
+	stage.get_node("GroundItems").add_child(ground)
+	ground.drop_from(p,stack,true)
+	stage._register_ground(ground)
+	var magic = escape.telekinesis
+	p._advance_cooldowns(p.CONTROL_COOLDOWN)
+	var offer = magic.offer(ground,stack,&"fingers")
+	check(offer.get("label","").begins_with("刺破") and not offer.reason,"remote puncture preview: "+offer.reason)
+	check(magic.use(ground,stack,&"fingers"),"remote box shard")
+	check(Slots._can_restore(State.capture(stage)),"save shard puncture in progress")
+	var sheet = stage.get_node("Overlay/Location/BodyInspector")
+	sheet._physics_process(10.0)
+	check(suit.leaking and suit.durability==749.25 and ground.item==stack and stack.quantity==1 and stack.usable(),"one shard from stack punctures")
+	p._advance_cooldowns(p.CONTROL_COOLDOWN)
+	check(magic.offer(ground,stack,&"palm").get("label","").begins_with("切割"),"remote cut preview after puncture")
+	check(magic.use(ground,stack,&"palm"),"remaining shard can cut")
+	sheet._physics_process(10.0)
+	check(is_equal_approx(suit.durability,349.65) and not ground.item,"second shard cuts 40 percent")
+	b.apply_tool(&"wrist",Method.CUT,1.)

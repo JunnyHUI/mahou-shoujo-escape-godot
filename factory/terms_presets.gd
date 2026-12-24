@@ -18,7 +18,7 @@ func start(tree: SceneTree, selected: Dictionary, alert: int, hardcore: bool) ->
 		push_warning("Could not save last opening rules.")
 
 static func path() -> String:
-	return Build.storage_path.get_basename()+"_terms.cfg"
+	return Build.Progress.profile_path(Build.storage_path).get_basename()+"_terms.cfg"
 
 func _init() -> void:
 	var cfg := ConfigFile.new()

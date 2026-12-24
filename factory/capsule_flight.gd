@@ -8,6 +8,8 @@ var travel: Vector2
 var arc_height: float
 var progress := 0.0
 var landed := false
+var _encounter
+var _flight: Tween
 
 func launch(texture: Texture2D, start: Vector2, destination: Vector2, on_land: Callable, elapsed := 0.0) -> void:
 	z_index = 6
@@ -15,8 +17,10 @@ func launch(texture: Texture2D, start: Vector2, destination: Vector2, on_land: C
 	global_position = destination
 	travel = destination - start
 	arc_height = minf(14.0, travel.length() * 0.28)
+	_encounter = get_parent().get_node_or_null("PatrolEncounter")
 	var flight := create_tween()
-	_advance(elapsed)
+	_flight = flight
+	progress = elapsed
 	flight.tween_method(_advance, elapsed, 1.0, FLIGHT * (1.0 - elapsed))
 	flight.tween_callback(on_land)
 	flight.tween_callback(_impact)
@@ -24,6 +28,13 @@ func launch(texture: Texture2D, start: Vector2, destination: Vector2, on_land: C
 	flight.tween_callback(queue_free)
 
 func _advance(value: float) -> void:
+	if not landed and _encounter and _encounter.iron_unit:
+		var start := global_position + travel*(progress-1)
+		var end := global_position + travel*(value-1)
+		if _encounter.iron_unit.shield_contact(start,end).is_finite():
+			_flight.kill()
+			queue_free()
+			return
 	progress = value
 	queue_redraw()
 

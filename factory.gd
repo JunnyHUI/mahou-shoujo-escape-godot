@@ -355,7 +355,8 @@ func _load_supplies(keys:Array)->bool:
 
 func _can_blink(at: Vector2) -> bool:
 	if not at.is_finite() or at.distance_to(player.global_position) > BLINK_RADIUS or at.is_equal_approx(player.global_position): return false
-	if $Floor.location_at(at).is_empty(): return false
+	var room: String = $Floor.location_at(at)
+	if room.is_empty() or room == exit_gate.get_meta(&"room"): return false
 	var heading := player.marker.global_rotation
 	return bed.stays_on_side(at, heading, player.posture, false) and player.marker.fit_center(player.posture, at, heading, false) != Vector2.INF
 
@@ -474,7 +475,7 @@ func _drop_iron(unit:Patrol)->void:
 		if player.miracle_time<=0 and player.build.skill(&"miracle")>0:
 			miracle.transform_now(false)
 	else:
-		player.action_reported.emit(("%s  %d 级" % [Progress.Skills.NAMES[&"miracle"],rank] if rank<=3 else "稀有碎片 +1")+"  ·  魔法币 +15",&"info")
+		player.action_reported.emit(("%s  %d 级" % [Progress.Skills.NAMES[&"miracle"],rank] if rank<=3 else "稀有碎片 +1")+"  ·  魔法币 +%d" % Progress.IRON_COINS,&"info")
 		if rank==1:miracle.transform_now(true)
 		else:miracle.refresh()
 

@@ -503,7 +503,9 @@ func _worn_rings(face: int) -> void:
 			check(panel.covered_waves.transform.is_equal_approx(panel.figure.surface.transform), label + " type II canvas")
 			if graphics and motor:
 				await _suit_arcs([Vector2(376,654), Vector2(660,642)], label + " type II")
-			check(body.pierce_suit(&"toes") and not panel.covered_waves.visible and
+			check(body.pierce_suit(&"wrist") and body.sealed_suit, label + " type II puncture keeps suit on")
+			body.apply_tool(&"wrist", Binding.Method.CUT, 1.0)
+			check(not body.sealed_suit and not panel.covered_waves.visible and
 					panel.covered_waves.transform.is_equal_approx(panel.figure.surface.transform), label + " type II removal")
 			_ring_layer(true, label + " type II removal restores front")
 		if motor: check(motor.snapshot() == saved, label + " changing coverage preserves motor")

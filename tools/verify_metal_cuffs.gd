@@ -310,11 +310,12 @@ func _unlock_spells(p, kind: Binding.Kind, point: StringName) -> void:
 		body.take_off(&"mouth")
 		p.mana = spell.mana_cost - 1
 		check(p.cast_spell(spell, point) == Spell.Result.NO_MANA and p.mana == spell.mana_cost - 1, "insufficient mana")
-		p.mana = 100.0
+		p.mana = 30.0
 		mana = p.mana
-		check(spell.best_method(body) == Spell.Method.MOUTH and p.cast_spell(spell, point) == Spell.Result.STARTED, "chant with mouth")
+		check(spell.mana_cost == mana and spell.best_method(body) == Spell.Method.MOUTH and p.cast_spell(spell, point) == Spell.Result.STARTED, "chant with exactly the listed unlock cost")
 		if p.casting: p._advance_cast(20.0)
 		check(not body.is_worn(point) and not item.has_lock and p.mana == mana - spell.mana_cost, "successful spell removes cuff")
+	p.mana = 100.0
 
 func _picks(p, kind: Binding.Kind, point: StringName) -> void:
 	var body: Body = p.body

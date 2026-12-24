@@ -5,12 +5,15 @@ const Skills := preload("res://player/skills.gd")
 const Remote := preload("res://items/remote.gd")
 const Inventory := preload("res://player/inventory.gd")
 const Pool := preload("res://player/star_pool.gd")
+const Terms := preload("res://factory/terms.gd")
+const MEDALS := [20,30,40,50,60,70,80,90,100]
 const INITIAL := 12
 const ATTRIBUTE_CAP := 10
 const EXTRA_SPELL_CAP := 3
 const SPELL_SLOT_PRICE := 2
 const MAXIMUM := 3 * ATTRIBUTE_CAP + Skills.MAX_EXTRA + EXTRA_SPELL_CAP * SPELL_SLOT_PRICE
 const ESCAPE_XP := 1
+const IRON_COINS := 10
 # Store hundredths, so even a single low-tier file keeps its full alert bonus.
 const PER_LEVEL := 1000
 # Count only permanent purchases. Exchanged points can be refunded.
@@ -27,11 +30,44 @@ static func select_prefix(files: PackedStringArray) -> String:
 
 static var profile_prefix := select_prefix(DirAccess.get_files_at("user://"))
 static var storage_path := profile_prefix + "escape_progress.cfg"
+static var active_preset := false
+
+# The selection follows scene changes. Each open transaction keeps its own profile.
+static func profile_path(path: String, use_preset := active_preset) -> String:
+	return path.get_basename() + "_preset.cfg" if use_preset else path
+
 var preset := false
 var credit := 0
 var run_id := ""
 var _awards := {}
 var _settlements := {}
+var _best_danger := -1
+
+func best_danger() -> int:
+	if _best_danger>=0: return _best_danger
+	_best_danger = 0
+	for id in _settlements:
+		if _awards.has(id) and _settlements[id] is Dictionary:
+			_best_danger = maxi(_best_danger,Terms.settlement_danger(_settlements[id]))
+	return _best_danger
+
+func medal_number(tier: int) -> int:
+	return maxi(tier,best_danger()) if tier==MEDALS.back() else tier
+
+static func medal_tier(score: int) -> int:
+	for i in range(MEDALS.size()-1,-1,-1):
+		if score>=MEDALS[i]: return MEDALS[i]
+	return 0
+
+func worn_medal() -> int:
+	var tier = archive.get("medal",0)
+	return tier if tier is int and tier in MEDALS and tier<=best_danger() else 0
+
+func wear_medal(tier: int) -> bool:
+	if tier!=0 and (tier not in MEDALS or tier>best_danger()): return false
+	var next := archive.duplicate()
+	next.medal = tier
+	return _commit(next,tapes)
 
 func settled_runs() -> Array:
 	var ids := _awards.keys()
@@ -128,11 +164,8 @@ static func xp_label(amount: int) -> String:
 static func format_credit(amount: int) -> String:
 	return String.num(amount / 100.0, 2).trim_suffix(".0")
 
-func _init(is_preset := false) -> void:
+func _init(is_preset := active_preset) -> void:
 	preset = is_preset
-	if preset:
-		_starter()
-		return
 	var amount := _read()
 	readable = amount >= 0
 	if readable: credit = amount
@@ -146,10 +179,10 @@ func _starter() -> void:
 
 func _read() -> int:
 	var config := ConfigFile.new()
-	var error := config.load(storage_path)
+	var error := config.load(profile_path(storage_path,preset))
 	if error == ERR_FILE_NOT_FOUND:
 		# Revision players could save a build or run before their first settlement.
-		if storage_path == "user://v0.03_escape_progress.cfg": _starter()
+		if preset or storage_path == "user://v0.03_escape_progress.cfg": _starter()
 		return credit
 	if error != OK: return -1
 	var awards = config.get_value("escape", "awards", {})
@@ -193,6 +226,11 @@ func conversion(cargo: Cargo, alert: int) -> Array:
 static func custody_percent(count: int) -> int:
 	return 100 + mini(count,5) * 10
 
+static func escape_coins(gross: int) -> int:
+	var middle := clampi(gross-70,0,60)
+	var tail := maxi(0,gross-130)
+	return mini(gross,70) + floori(middle*0.5 + tail*0.2)
+
 func coin_reward(cargo: Cargo, alert: int) -> Dictionary:
 	var spare := conversion(cargo,alert)
 	var bonus := floori(clampi(alert,0,100)/10.0) if new_cargo() else 0
@@ -203,7 +241,9 @@ func coin_reward(cargo: Cargo, alert: int) -> Dictionary:
 	# Apply once to the shipment. Rounding each source separately loses coins.
 	var rate := custody_percent(cargo.custody_count)
 	var payout := floori(total * rate / 100.0)
-	return {"spare":spare,"alert":bonus,"total":payout,"bound":extra,"custody_bonus":payout-total}
+	var paid := escape_coins(payout)
+	return {"spare":spare,"alert":bonus,"total":paid,"bound":extra,
+		"custody_bonus":payout-total,"gross_coins":payout}
 
 # One physical shipment per run across all its save slots.
 func new_cargo() -> bool:
@@ -234,6 +274,7 @@ func bank(target: int, carried := {}, cargo: Cargo = null, alert := 0, summary :
 	if not run_id.is_empty() and not summary.is_empty():
 		if first:
 			var snapshot := summary.duplicate(true)
+			snapshot["danger"] = Terms.settlement_danger(summary)
 			snapshot["order"] = awards.size()
 			records[run_id] = snapshot
 		elif records.has(run_id) and records[run_id] is Dictionary:
@@ -243,7 +284,10 @@ func bank(target: int, carried := {}, cargo: Cargo = null, alert := 0, summary :
 			extras.append([summary.date,target-credit,added])
 			record["extras"] = extras
 			records[run_id] = record
-	return _commit(next,totals,target,awards,history,records)
+	if not _commit(next,totals,target,awards,history,records): return false
+	if first and not summary.is_empty() and not run_id.is_empty() and _best_danger>=0:
+		_best_danger = maxi(_best_danger,Terms.settlement_danger(records[run_id]))
+	return true
 
 # Award the boss separately from the evacuation shipment. All saves share run_id.
 func defeat_iron() -> int:
@@ -256,7 +300,7 @@ func defeat_iron() -> int:
 	var next := archive.duplicate(true)
 	var totals := tapes.duplicate()
 	Pool.add_tape(next,totals,&"miracle",count)
-	next.coins += 15
+	next.coins += IRON_COINS
 	row[&"miracle"] = count
 	history[run_id] = row
 	if not _commit(next,totals,credit,_awards,history): return -1
@@ -314,7 +358,7 @@ func withdraw(keys: Array, magic: int) -> bool:
 # Commit pity, rewards, and costs in a single replacement. An older window
 # or a failed write must not rewind another successful transaction.
 func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _awards, history := _tape_awards, records := _settlements) -> bool:
-	if not preset and not _persist(next,totals,target,awards,history,records): return false
+	if not _persist(next,totals,target,awards,history,records): return false
 	archive = next
 	_settlements = records
 	_awards = awards
@@ -324,7 +368,7 @@ func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _
 	return true
 
 func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Dictionary, history: Dictionary, records: Dictionary) -> bool:
-	var disk = get_script().new()
+	var disk = get_script().new(preset)
 	if not readable or not disk.readable or disk.credit != credit or disk.archive.revision != archive.revision: return false
 	next.revision += 1
 	var config := ConfigFile.new()
@@ -334,13 +378,14 @@ func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Diction
 	config.set_value("escape","tape_awards",history)
 	config.set_value("escape","archive",next)
 	config.set_value("escape","settlements",records)
-	var temp := storage_path + ".%d.tmp" % OS.get_process_id()
+	var path := profile_path(storage_path,preset)
+	var temp := path + ".%d.tmp" % OS.get_process_id()
 	if config.save(temp) != OK: return false
 	var written := ConfigFile.new()
 	if written.load(temp) != OK or written.get_value("escape","archive",{}) != next or written.get_value("escape","settlements",{}) != records:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
 		return false
-	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(storage_path)) != OK:
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(path)) != OK:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
 		return false
 	return true

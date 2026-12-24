@@ -105,7 +105,14 @@ func _add_spell(spell: Spell, button: SpellSlot) -> void:
 	readouts[spell] = readout
 	buttons[spell] = button
 
+var cut_anchor := Button.new()
+
 func _ready() -> void:
+	cut_anchor.text = "切断钢索"
+	cut_anchor.hide()
+	CommandFace.skin(cut_anchor, 2, 4, Color("#563733"))
+	cut_anchor.pressed.connect(func(): survey.factory.lines.cut_anchor())
+	add_child(cut_anchor)
 	add_child(actions)
 	context.draw.connect(_draw_context)
 	actions.add_theme_constant_override("v_separation", RowGap)
@@ -387,6 +394,9 @@ func _unlock() -> void:
 		report_unavailable(actor.unlock_spell())
 
 func _process(_delta: float) -> void:
+	cut_anchor.visible = is_instance_valid(actor.tow_source) and survey.factory.lines.can_cut_anchor()
+	if cut_anchor.visible:
+		cut_anchor.global_position = actor.get_global_transform_with_canvas().origin + Vector2(-cut_anchor.size.x*.5,46)
 	if survey.selected_line: _sync_line()
 	_refresh_stats()
 	bolt_pending.visible = actor.bolt_pending

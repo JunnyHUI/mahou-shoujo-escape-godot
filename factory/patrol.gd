@@ -185,6 +185,9 @@ func _sync_collision() -> void:
 
 static var _portraits: Dictionary[int, AtlasTexture] = {}
 
+func unit_portrait() -> Texture2D:
+	return portrait(kind)
+
 static func portrait(unit_kind: Kind) -> Texture2D:
 	if unit_kind == Kind.TURRET: return preload("res://factory/art/restraint_turret.svg")
 	if not _portraits.has(unit_kind):
@@ -224,7 +227,7 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, from_dazz
 		health = maxi(0, health - damage)
 		if actor and (health > 0 or not encounter):
 			var outcome := "已停机" if health == 0 else "生命 −%d" % loss
-			actor.report_action("%s · %s" % [title, outcome], &"info", portrait(kind))
+			actor.report_action("%s · %s" % [title, outcome], &"info", unit_portrait())
 		_impact_axis = actor.global_position.direction_to(global_position) if actor else -global_transform.x
 		_wreck_tilt = _tilt
 		_flash_left = SHUTDOWN_FLASH if health == 0 else HIT_FLASH
@@ -449,11 +452,14 @@ func collect_drop(ground: Node2D) -> void:
 		cargo.append(ground.item)
 	ground.finish_remote_pickup()
 
+func tracking_seconds() -> float:
+	return (8.0 if iron else LOST_SECONDS) + Terms.factor("search")
+
 func begin_chase(announce := true) -> void:
 	if not pursuing_decoy and actor.invisible_left > 0.0:
 		return
 	last_seen = encounter.decoy.global_position if pursuing_decoy and encounter.decoy else actor.global_position
-	memory_left = LOST_SECONDS + Terms.factor("search")
+	memory_left = tracking_seconds()
 	if not pursuing_decoy: actor.sync_focus(true)
 	if mode == Mode.CHASE:
 		return
@@ -463,7 +469,7 @@ func begin_chase(announce := true) -> void:
 	if kind == Kind.DRONE:
 		flight_height = Item.Height.MEDIUM
 	if announce:
-		actor.report_action(("%s发现了替身" if pursuing_decoy else "%s发现了你") % title, &"enemy", portrait(kind))
+		actor.report_action(("%s发现了替身" if pursuing_decoy else "%s发现了你") % title, &"enemy", unit_portrait())
 	status_changed.emit()
 
 func lose_actor() -> void:
@@ -517,6 +523,7 @@ func _update_behavior(delta: float) -> void:
 			begin_chase(pursuing_decoy or sight_cooldown > 0.0 or reported_sighting)
 		elif seen:
 			# Watch the sighting before route steering can turn the cone away.
+			encounter.hold_sight_passages(global_position, target)
 			rotation = offset.angle()
 			_animate_travel(delta, 0.0)
 			return
@@ -527,11 +534,11 @@ func _update_behavior(delta: float) -> void:
 		if sight_cooldown <= 0.0:
 			sight_cooldown = 30.0
 			var change: String = encounter.change_alert(2)
-			actor.report_action(title + "发现了你 · " + change, &"enemy", portrait(kind), "被发现 · " + change)
+			actor.report_action(title + "发现了你 · " + change, &"enemy", unit_portrait(), "被发现 · " + change)
 	if mode == Mode.CHASE:
 		if seen:
 			last_seen = target
-			memory_left = LOST_SECONDS + Terms.factor("search")
+			memory_left = tracking_seconds()
 		else:
 			memory_left -= delta
 		if memory_left <= 0.00001 or not available:

@@ -1,6 +1,7 @@
 extends Node2D
 
 const Actor := preload("res://player/player.gd")
+const SoundZones := preload("res://factory/sound_zones.gd")
 const Ring := preload("res://factory/sound_wave.gdshader")
 const SOUNDS := {
 	Actor.NoiseCue.HOOK_BREAK: preload("res://factory/audio/vent_clatter.wav"),
@@ -16,32 +17,50 @@ var _ring := ShaderMaterial.new()
 var _duration := 0.0
 var _elapsed := 0.0
 
-func play(cue: Actor.NoiseCue, origin: Vector2, areas: Array[Rect2], loud: bool, reach: float) -> void:
-	# A wrong code sounds immediately while the keypad pauses the scene.
-	if cue == Actor.NoiseCue.ALARM and get_tree().paused:
-		process_mode = PROCESS_MODE_ALWAYS
-	global_position = origin
+func _set_front(front: SoundZones.Front, base: float, loud: bool) -> void:
+	global_position = front.center
 	z_as_relative = false
 	z_index = 8
 	_duration = 0.96 if loud else 0.72
-	var radius := 0.0
-	for area in areas:
-		var local := Rect2(area.position - origin, area.size)
-		_regions.append(local)
-		radius = maxf(radius, local.position.abs().max(local.end.abs()).length())
+	for area in front.regions:
+		_regions.append(Rect2(area.position - front.center, area.size))
 	_ring.shader = Ring
-	_ring.set_shader_parameter("reach", minf(radius, reach))
+	_ring.set_shader_parameter("reach", front.radius)
+	_ring.set_shader_parameter("source_reach", base)
+	_ring.set_shader_parameter("travelled", front.travelled)
 	_ring.set_shader_parameter("loud", loud)
 	material = _ring
+	queue_redraw()
+
+func play(cue: Actor.NoiseCue, fronts: Array[SoundZones.Front], loud: bool, listener: Vector2) -> void:
+	# A wrong code sounds immediately while the keypad pauses the scene.
+	if cue == Actor.NoiseCue.ALARM and get_tree().paused:
+		process_mode = PROCESS_MODE_ALWAYS
+	var source := fronts[0]
+	_set_front(source, source.radius, loud)
+	# Relay only the visual wave at a doorway, never replay the sound.
+	for i in range(1, fronts.size()):
+		var relay := new()
+		add_child(relay)
+		relay._set_front(fronts[i], source.radius, loud)
 	# HopAudio and the voice track handle their own cues, including during a balance pause.
 	if SOUNDS.has(cue):
+		# The player's own foley stays local. A remote alarm can be heard via
+		# more than one doorway, but plays only once at its strongest level.
+		var gain := 1.0
+		if cue == Actor.NoiseCue.ALARM:
+			gain = 0.0
+			for front in fronts:
+				if front.contains(listener):
+					gain = maxf(gain, (front.radius - front.center.distance_to(listener)) / source.radius)
+			if gain <= 0.0: return
 		var sound := AudioStreamPlayer.new()
 		sound.bus = preload("res://factory/audio_mix.gd").route(&"Effects")
 		sound.stream = SOUNDS[cue]
 		sound.volume_db = -17.0 if cue == Actor.NoiseCue.CONTAINER_SMALL else (-6.0 if loud else -12.0)
+		sound.volume_db += linear_to_db(gain)
 		add_child(sound)
 		sound.play()
-	queue_redraw()
 
 func _process(delta: float) -> void:
 	_elapsed += delta

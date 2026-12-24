@@ -729,7 +729,7 @@ func _refresh_slot(slot: StringName) -> void:
 	if not stack.is_empty(): button.tooltip_text = (item.display_name + " · " if body.is_worn(slot) else "") + "跳蛋 ×%d" % stack.size()
 	if body.egg_blocked(slot): button.tooltip_text += " · 先解开" + body.inner_cover().display_name
 	if body.suit_hand(slot):
-		button.tooltip_text = "切割拘束衣" if body.binding_at(Binding.SUIT_FRONT).leaking else "用锐利的针刺破拘束衣"
+		button.tooltip_text = "用针或锋利的铁片刺破拘束衣" if body.needs_puncture(slot) else "切割拘束衣"
 	elif body.covered_by_suit(slot):
 		button.tooltip_text += " · 拘束衣覆盖" if item else "拘束衣覆盖"
 	elif body.covered_by_armbinder(slot):
@@ -1095,13 +1095,13 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		if dildo_gag:
 			notes.text += "\n体力恢复 −40% · 松脱后口部施法基础成功率 25%"
 	if body.suit_hand(selected):
-		notes.text = "可切割" if body.binding_at(Binding.SUIT_FRONT).leaking else "用锐利的针刺破"
+		notes.text = "用针或锋利的铁片刺破" if body.needs_puncture(selected) else "可切割"
 	elif body.covered_by_suit(selected):
 		notes.text = "先脱下拘束衣。"
 	elif selected == Binding.SUIT_FRONT and body.wearing_stocks:
 		notes.text = "先解开木枷。"
 	elif kind == Binding.Kind.LATEX_SUIT_II:
-		notes.text = "已破损 · 可切割手部" if item and item.leaking else "用锐利的针刺破手部"
+		notes.text = "已破损 · 可切割手部" if item and item.leaking else "用针或锋利的铁片刺破手部"
 	elif selected in Binding.SUIT_ZIPS and (item or show_sample):
 		if item and item.locked_at(selected): notes.text = "拉链已锁"
 		elif near_hook: notes.text = "勾住拉链后起身"
@@ -1230,7 +1230,7 @@ func _refresh_tools(item: Binding) -> void:
 		else: tools += 1
 		var direct := source == Actor.EscapeActions.BLADE_SOURCE
 		var place := "魔力刃" if direct else ("墙缝" if source == Actor.EscapeActions.WALL_SOURCE else actor.inventory.slot_label(source))
-		button.accessibility_name = "刺破" if tool.is_needle else TOOL_NAMES[tool.use_method]
+		button.accessibility_name = "刺破" if body.needs_puncture(selected) else TOOL_NAMES[tool.use_method]
 		button.accessibility_description = "%s · %s　%s" % [place, tool.display_name, tool.wear_label()]
 		button.set_meta(&"tool", tool)
 	unlock_spell.visible = item != null and item.locked_at(selected)

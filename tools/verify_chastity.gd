@@ -22,7 +22,9 @@ func run() -> void:
 		check(body.equip_insert() and body.equip_beads(), "wrap allows internal fitting")
 		var unit: StringName = body.equip_egg(B.INSERT)
 		check(unit != &"" and not body.take_off(unit) and not body.take_off(B.INSERT) and not body.pull_beads(100), "wrap prevents removal")
+		check(panel.belt.get_index() < panel.egg_lead.get_index(),"waist backing must not cut the lead")
 		body.equip_binding(Front)
+		check(panel.belt.visible == (family == B.Family.ROPE),"plate covers only the leather waist backing")
 		check(body.binding_at(&"anus") == wrap and body.binding_at(Front) == body.binding_at(Rear), "wrap and metal coexist")
 		check(not panel.insert_layer.texture and panel.egg_layers[0].texture and panel.chastity_belt.texture, "plate hides insert only")
 		check(not body.equip_wand() and not body.is_worn(&"thigh_root") and body.equip_egg(B.BEADS) == &"", "blocked fitting has no side effects")
@@ -33,7 +35,7 @@ func run() -> void:
 		check(not body.binding_at(Front).has_lock and not body.take_off(unit), "saved unlocked belt still covers")
 		check(actor.escape.start(Front,Method.UNTIE), "start normal removal")
 		actor.escape.advance(10.0)
-		check(not body.is_worn(Rear) and panel.insert_layer.texture and not body.take_off(B.INSERT), "hand removal reveals inner wrap")
+		check(not body.is_worn(Rear) and panel.belt.visible and panel.insert_layer.texture and not body.take_off(B.INSERT), "hand removal reveals inner wrap")
 		actor.pleasure.value = 0.0
 		check(body.take_off(&"anus") and body.take_off(unit) and body.take_off(B.INSERT) and body.take_off(B.BEADS), "last cover removed")
 	body.equip_binding(Rear)

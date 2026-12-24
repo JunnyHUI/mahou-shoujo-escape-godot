@@ -179,8 +179,9 @@ func opens_lock(lock_kind: StringName) -> bool:
 
 func can_use_on(binding: Binding, point: StringName = &"") -> bool:
 	if binding and binding.kind == Binding.Kind.LATEX_SUIT_II:
-		if point not in Binding.SUIT_HANDS: return false
-		return usable() and (not binding.leaking if is_needle else use_method == Binding.Method.CUT and binding.leaking)
+		if point not in Binding.SUIT_HANDS or not usable(): return false
+		if binding.leaking: return not is_needle and use_method == Binding.Method.CUT
+		return is_needle or (is_shard and rarity == Rarity.RARE)
 	if is_needle: return false
 	if use_method in [Binding.Method.KEY, Binding.Method.PICK]:
 		return binding.locked_at(point) and opens_lock(binding.lock_kind)

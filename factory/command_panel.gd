@@ -542,7 +542,7 @@ func _sync_equipment_label() -> void:
 			selected_heading.text = selected_item.display_name
 		equipment_meta.text = "小穴外部 · 固定在大腿根" if sheet.selected == Binding.WAND else part
 		if sheet.body.suit_hand(sheet.selected):
-			equipment_meta.text = part + (" · 可切割" if selected_item.leaking else " · 用锐利的针刺破")
+			equipment_meta.text = part + (" · 可切割" if selected_item.leaking else " · 针或锋利的铁片")
 		elif selected_item.kind in Binding.JACKET_PARTS:
 			var belt := "手腕皮带" if selected_item.kind == Binding.Kind.JACKET else "加固皮带"
 			var both: bool = actor.body.jacket_upper() and actor.body.jacket_wrist()
@@ -556,7 +556,7 @@ func _sync_equipment_label() -> void:
 		elif sheet.selected == Binding.PLUG_CORE:
 			equipment_meta.text = "先解锁口栓" if sheet.body.binding_at(&"mouth").has_lock else "只能挣扎"
 		elif selected_item.kind == Binding.Kind.LATEX_SUIT_II:
-			equipment_meta.text = "挣扎或切割手部" if selected_item.leaking else "用锐利的针刺破手部"
+			equipment_meta.text = "挣扎或切割手部" if selected_item.leaking else "用针或锋利的铁片刺破手部"
 		elif selected_item.kind == Binding.Kind.MOUTH_PLUG:
 			equipment_meta.text = "内件已脱落" if selected_item.plug_open else "内件已锁定" if selected_item.has_lock else "可单独挣扎内件"
 		if sheet.selected in [&"mouth", Binding.MUZZLE] and sheet.body.is_worn(Binding.MUZZLE):

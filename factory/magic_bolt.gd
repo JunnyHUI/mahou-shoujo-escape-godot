@@ -21,6 +21,7 @@ var _impact_left := 0.0
 var _hit_patrol := false
 var _normal := Vector2.ZERO
 var _trail := PackedVector2Array()
+var _encounter
 var _source: CharacterBody2D
 var _sight: Sight
 var _ray: PhysicsRayQueryParameters2D
@@ -33,6 +34,7 @@ static func make_ray(source: CharacterBody2D) -> PhysicsRayQueryParameters2D:
 	return ray
 
 func _setup(source: CharacterBody2D, sight: Sight) -> void:
+	_encounter = get_parent().get_node_or_null("PatrolEncounter")
 	_source = source
 	_sight = sight
 	_ray = make_ray(source)
@@ -114,7 +116,16 @@ static func trace(stage: Node2D, ray: PhysicsRayQueryParameters2D, start: Vector
 
 func _travel_to(end: Vector2) -> void:
 	var hit := trace(get_parent(),_ray,global_position,end,wave)
-	global_position = hit.get("position",end)
+	var stop: Vector2 = hit.get("position",end)
+	if _encounter and _encounter.iron_unit:
+		var block: Vector2 = _encounter.iron_unit.shield_contact(global_position,stop)
+		if block.is_finite():
+			global_position = block
+			_normal = -direction
+			target = null
+			_impact_left = IMPACT_SECONDS
+			return
+	global_position = stop
 	if hit.is_empty(): return
 	_normal = hit.get("normal", -direction)
 	if _normal == Vector2.ZERO: _normal = -direction
@@ -127,6 +138,7 @@ func _travel_to(end: Vector2) -> void:
 	else:
 		_hit_patrol = hit.collider is Patrol or ((wave or gun_rank) and hit.collider.is_in_group(&"melee_targets"))
 		if _hit_patrol:
+			if hit.collider is Patrol and hit.collider.iron: hit.collider.on_lane_hit(direction)
 			hit.collider.take_hit(damage, false)
 			if wave and charge > 0.0 and hit.collider is Patrol:
 				hit.collider.push_back(direction * Moves.PUSH_DISTANCE)

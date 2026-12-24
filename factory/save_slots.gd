@@ -16,6 +16,7 @@ const PickTrial := preload("res://factory/lockpick_trial.gd")
 const Arm := preload("res://factory/capture_arm.gd")
 const LineTraps := preload("res://factory/line_traps.gd")
 const PULL := preload("res://player/balance_struggle.gd").SAVE_FIELDS
+const BEAD_PULL := ["bead_steps","bead_effort","bead_chain","bead_elapsed"]
 const SLIDE := ["dexterity","lead","held","phase","pose","origin","return_to","released_in_margin","reset_required",
 	"feedback","last_grade","displayed_durability","exhausted","_zone_stage","green","safe","dwell","hold_factor","_base_hold"]
 
@@ -24,8 +25,6 @@ const CHEST_REVISION := 2
 const DURABILITY_REVISION := 3
 const BINDING_REVISION := DURABILITY_REVISION
 const COUNT := 24
-const PRESET_SLOT := 24
-const PRESET := &"preset_run"
 const MAGIC := "MGSV"
 const PENDING := &"pending_run"
 const DEBUG_MAP := "res://pixel_top/debug_factory.tscn"
@@ -270,7 +269,8 @@ static func _can_restore(data: Dictionary) -> bool:
 	var beam = a.values.get("finale_time",0.0)
 	var axis = a.values.get("finale_axis",Vector2.UP)
 	if not light is int or light < 0 or light > 100: return false
-	if not duration is float or not (duration >= 0 and duration <= Miracle.Duration): return false
+	# Earlier saves can have up to 15 seconds left. Restore clamps to the current duration.
+	if not duration is float or not (duration >= 0 and duration <= 15.0): return false
 	if not beam is float or not (beam >= 0 and beam <= Miracle.Beam+Miracle.Charge): return false
 	if not axis is Vector2 or not axis.is_normalized(): return false
 	if beam > 0 and (duration <= 0 or data.build.get("skills",{}).get(&"miracle",0) != 3): return false
@@ -386,7 +386,7 @@ static func _can_restore(data: Dictionary) -> bool:
 					if mount.phase == Arm.Phase.HOLD: return false
 		if unit.has("special"):
 			const Move := preload("res://factory/patrol_move.gd")
-			if not Move.valid(unit.special,unit.get("kind") == Turret.Kind.DRONE): return false
+			if not Move.valid(unit.special,unit.get("kind") == Turret.Kind.DRONE,unit.has("iron")): return false
 			if unit.special.phase == Move.Phase.PULL:
 				if pulling: return false
 				pulling = true
@@ -446,6 +446,14 @@ static func _can_restore(data: Dictionary) -> bool:
 		var action = data.action
 		if not action is Dictionary or not action.get("slot") is StringName or not _has_target(a.wear,action.slot):
 			return false
+		if action.has("bead_pull"):
+			var pull = action.bead_pull
+			if action.slot != Binding.BEADS or action.get("method") != Binding.Method.UNTIE or action.has("tool"): return false
+			if not pull is Dictionary or not pull.has_all(BEAD_PULL): return false
+			if not pull.bead_steps is int or pull.bead_steps < 1 or pull.bead_steps > 10: return false
+			if not pull.bead_chain is int or pull.bead_chain < 0 or pull.bead_chain >= pull.bead_steps: return false
+			if not pull.bead_effort is float or not (pull.bead_effort >= 0.0 and pull.bead_effort < 1.0): return false
+			if not pull.bead_elapsed is float or not (pull.bead_elapsed >= 0.0 and pull.bead_elapsed < 0.15): return false
 		if action.has("suit_hand_site"):
 			if action.slot != Binding.SUIT_FRONT or a.wear[action.slot].kind != Binding.Kind.LATEX_SUIT_II or action.suit_hand_site not in Binding.SUIT_HANDS or not action.has("tool") or action.get("method") != Binding.Method.CUT: return false
 		if Binding.covered_by_tape(a.wear,action.slot): return false
@@ -591,12 +599,6 @@ static func _replace(file: String, temp: String, current: Dictionary) -> bool:
 	if primary and not FileAccess.file_exists(file):
 		DirAccess.rename_absolute(old, file)
 	return false
-
-static func load_preset(tree: SceneTree) -> bool:
-	if tree.change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene")) != OK: return false
-	tree.set_meta(PRESET,true)
-	tree.paused = false
-	return true
 
 static func load_run(tree: SceneTree, data: Dictionary) -> bool:
 	if data.debug and not BuildMode.allows_tools(): return false

@@ -36,9 +36,36 @@ func check_custody_payout():
 	cargo.relics.clear()
 	check(profile.coin_reward(cargo,0).total == 0,"custody: no flat award")
 
+func check_coin_curve():
+	for pair in [[0,0],[69,69],[70,70],[71,70],[72,71],[129,99],[130,100],[134,100],[135,101],[140,102],[210,116],[235,121],[300,134]]:
+		check(Progress.escape_coins(pair[0])==pair[1],"coin curve: "+str(pair))
+	var profile := Progress.new()
+	profile.run_id = "level"
+	check(profile.bank(Progress.LIMIT),"coin curve: max level")
+	profile.run_id = "iron_and_escape"
+	var cargo := Progress.Cargo.new(Progress.Inventory.new(),&"exit")
+	cargo.tiers = [0,0,13]
+	cargo.custody_count = 5
+	check(profile.defeat_iron()==1 and profile.archive.coins==10,"coin curve: immediate boss payout")
+	var report := preload("res://factory/escape_report.gd").new()
+	root.add_child(report)
+	report.present(profile,cargo,100,0,true)
+	check(report.coins==116 and profile.archive.coins==10,"coin curve: preview")
+	report.present(profile,cargo,100,0,false)
+	var copy := Progress.new()
+	copy.run_id = profile.run_id
+	var row := copy.settlement(copy.run_id)
+	check(report.saved and row.coins==116 and copy.archive.coins==126,"coin curve: independent boss payout")
+	check(row.custody_bonus==70 and row.gross_coins==210,"coin curve: custody before conversion")
+	report.present(copy,cargo,100,0,false)
+	check(report.coins==0 and copy.defeat_iron()==0 and copy.archive.coins==126,"coin curve: no replay payout")
+	report.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.storage_path))
+
 func run():
 	Progress.storage_path="user://bonus_test_%d.cfg" % OS.get_process_id()
 	check_custody_payout()
+	check_coin_curve()
 	for pair in [[0,0],[9.99,9],[10,10],[12,11],[30,20],[42,23],[90,35]]:
 		check(Bonus.payout(pair[0])==pair[1],"payout "+str(pair))
 	for pair in [[19,1],[20,1.15],[40,1.3],[70,1.5],[90,1.75],[100,2]]:

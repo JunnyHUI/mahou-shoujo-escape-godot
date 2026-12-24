@@ -333,17 +333,18 @@ func _check_term_list(menu) -> void:
 	check(menu.review.disabled and menu.clear.disabled,"terms: empty draft")
 	var rest: Dictionary = menu.options.rest
 	check(rest.less.disabled and rest.value.text=="0","terms: no negative tier")
-	for i in range(1,4):
+	for i in range(1,6):
 		tap(rest.more)
 		check(menu.selected.get("rest")==i and rest.value.text==str(i),"terms: raise to %d"%i)
-	check(rest.more.disabled and rest.desc.text.contains("45%"),"terms: third step cap")
-	for i in 3: tap(rest.less)
+		if i==3: check(not rest.more.disabled and rest.desc.text.contains("45%"),"terms: third tier can still rise")
+	check(rest.more.disabled and rest.desc.text.contains("75%"),"terms: fifth step cap")
+	for i in 5: tap(rest.less)
 	check(not menu.selected.has("rest") and rest.less.disabled,"terms: zero removes clause")
 	tap(menu.tabs[4])
 	await process_frame
 	var drones: Dictionary = menu.options.drones
 	tap(drones.more)
-	check(drones.value.text=="2" and menu.summary.total==2,"terms: first reinforcement costs two")
+	check(drones.value.text=="2" and menu.summary.total==29,"terms: two points above opening danger 27")
 	tap(drones.more)
 	check(drones.value.text=="3" and drones.more.disabled,"terms: final reinforcement costs three")
 	tap(menu.clear)
@@ -351,8 +352,8 @@ func _check_term_list(menu) -> void:
 		menu.toggle(key,2)
 	tap(menu.tabs[4])
 	await process_frame
-	check(menu.options.chase.more.disabled and menu.summary.total==24,"terms: conflicts and raw danger")
-	check(menu.summary.gains[0].text=="+10.0%" and menu.summary.gains[1].text=="+4.0%","terms: capped gains")
+	check(not menu.options.chase.more.disabled and menu.summary.total==51,"terms: opening danger plus twelve two-point rules")
+	check(menu.summary.gains[0].text=="+30.0%" and menu.summary.gains[1].text=="+19.0%","terms: ten full danger steps")
 	tap(menu.review)
 	for i in 3: await process_frame
 	check(menu.options.size()==12 and menu.review.button_pressed,"terms: review across groups")
@@ -361,16 +362,22 @@ func _check_term_list(menu) -> void:
 	drag(0,at-Vector2(0,112))
 	finger(0,at-Vector2(0,112),false)
 	await process_frame
-	check(menu.list.scroll_vertical>90 and menu.summary.total==24,"terms: swipe over tier without toggling")
+	check(menu.list.scroll_vertical>90 and menu.summary.total==51,"terms: swipe over tier without toggling")
 	tap(menu.options.arms.less)
-	check(menu.selected.arms==1 and menu.summary.total==23,"terms: change tier from review")
+	check(menu.selected.arms==1 and menu.summary.total==50,"terms: change tier from review")
 	tap(menu.options.arms.less)
 	await process_frame
 	check(not menu.options.has("arms") and menu.list.scroll_vertical>90,"terms: remove and keep place")
 	tap(menu.review)
 	check(menu.group==4 and menu.tabs[4].button_pressed,"terms: return to prior group")
 	tap(menu.clear)
-	check(menu.summary.total==0 and not menu.options.chase.more.disabled,"terms: clear restores choices")
+	check(menu.summary.total==27 and menu.selected.is_empty() and not menu.options.chase.more.disabled,"terms: clear keeps opening alert only")
+	menu.toggle("permanent_mark",1)
+	tap(menu.tabs[3])
+	await process_frame
+	check(menu.options.mark.more.disabled,"terms: conflicting mark disabled")
+	tap(menu.clear)
+	check(not menu.options.mark.more.disabled,"terms: clear restores conflicting choice")
 
 func run() -> void:
 	if OS.get_cmdline_user_args().size() == 2:
@@ -406,6 +413,7 @@ func run() -> void:
 	check(terms.alert==40,"touch chooses alert step")
 	await _check_term_list(terms)
 	tap(terms.levels[0])
+	check(terms.summary.total==0,"terms: clear opening alert")
 	tap(terms.start)
 	if errors:
 		quit(1)

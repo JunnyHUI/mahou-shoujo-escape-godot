@@ -214,6 +214,7 @@ func _process(delta: float) -> void:
 		_flash.queue_redraw()
 
 func _draw() -> void:
+	var hidden := Terms.rank("hidden")>0
 	for key in plates:
 		var at := Vector2(key)*GRID
 		var used := spent.has(key)
@@ -226,11 +227,22 @@ func _draw() -> void:
 			draw_circle(at + Vector2(0, 4.5), 1.4, accent)
 			continue
 		# Live plates borrow the floor seams. The stamped cross stays visible after activation.
-		var dim := Terms.rank("hidden")>0 and at.distance_to(actor.global_position)>56.0
-		draw_rect(panel, Color("#131b2736") if used else Color("#11192404" if dim else "#11192408"))
-		draw_rect(panel, Color("#17212d80") if used else Color("#11192417" if dim else "#1119242e"), false, 0.5 if used else 0.32)
-		var bolt := Vector2.ONE * (1.06 if used else 0.72)
-		var bolt_color := Color("#283339b0") if used else Color("#10192328" if dim else "#10192350")
+		var bolt := Vector2.ONE * 0.8
+		var bolt_color := Color("#10192380")
+		if used:
+			draw_rect(panel, Color("#131b2736"))
+			draw_rect(panel, Color("#17212d80"), false, 0.5)
+			bolt = Vector2.ONE * 1.06
+			bolt_color = Color("#283339b0")
+		elif hidden:
+			var dim := at.distance_squared_to(actor.global_position)>56.0*56.0
+			draw_rect(panel, Color("#11192404" if dim else "#11192408"))
+			draw_rect(panel, Color("#11192417" if dim else "#1119242e"), false, 0.32)
+			bolt = Vector2.ONE * 0.72
+			bolt_color = Color("#10192328" if dim else "#10192350")
+		else:
+			draw_rect(panel, Color("#11192410"))
+			draw_rect(panel, Color("#11192460"), false, 0.4)
 		for sx in [-1,1]:
 			for sy in [-1,1]:
 				var p := at+Vector2(sx,sy)*(HALF-1.6)

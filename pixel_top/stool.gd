@@ -44,15 +44,17 @@ func travel(motion: Vector2, offset := Vector2.ZERO) -> Vector2:
 func push(motion: Vector2) -> void:
 	relocate(position + travel(motion))
 
-func kick(direction: Vector2, outward := Vector2.ZERO) -> void:
+func kick(direction: Vector2, outward := Vector2.ZERO, pass_radius := 0.0) -> void:
 	var forward := direction.normalized()
 	if forward.is_zero_approx(): return
 	# A pinned seat must slide clear of the jamb before it can deflect sideways.
-	var lead := travel(forward * 14.0) if not outward.is_zero_approx() else Vector2.ZERO
+	var lead := travel(forward * 14.0) if pass_radius<=0 and not outward.is_zero_approx() else Vector2.ZERO
 	var turn := -0.7 if forward.cross(outward) < 0.0 else 0.7
 	var best := Vector2.ZERO
 	for angle in [turn, -turn, 0.0, 1.45, -1.45]:
 		var step := lead + travel(forward.rotated(angle) * (28.0 - lead.length()), lead)
+		# On the open floor, only move if the full hull can pass on its original line.
+		if pass_radius>0 and absf(forward.cross(outward+step)) < radius+pass_radius: continue
 		if step.length_squared() > best.length_squared(): best = step
 		if best.length() >= 26.0: break
 	if best.length() < 0.05: return

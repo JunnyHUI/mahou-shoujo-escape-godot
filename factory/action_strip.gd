@@ -66,7 +66,8 @@ func present(hud, key: String) -> void:
 	elif field.aimed_spell:
 		_set_action(field.aimed_spell.resource_name,-1,Face.spell_texture(field.aimed_spell))
 	elif actor.escape.target:
-		_set_action(MethodNames[actor.escape.method],actor.escape.progress)
+		var puncturing: bool = actor.body.needs_puncture(actor.escape.suit_hand_site)
+		_set_action("刺破" if puncturing else MethodNames[actor.escape.method],actor.escape.progress)
 	elif field.bed.transferring:
 		_set_action("下床" if field.bed.on_surface else "上床",field.bed.elapsed / field.bed.duration(actor))
 	elif actor.posture_target >= 0:

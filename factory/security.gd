@@ -140,7 +140,7 @@ func advance(delta: float) -> void:
 			if unit.repair_left > 0.0 or count >= limit(): continue
 			if unit.global_position.distance_to(encounter.actor.global_position) <= WARNING_RANGE:
 				unit.boot_left = 3.0
-				encounter.actor.report_action(unit.title + "将在 3 秒后重启", &"enemy", Patrol.portrait(unit.kind), "即将重启 · 3 秒")
+				encounter.actor.report_action(unit.title + "将在 3 秒后重启", &"enemy", unit.unit_portrait(), "即将重启 · 3 秒")
 				unit.status_changed.emit()
 				continue
 		if count >= limit(): continue

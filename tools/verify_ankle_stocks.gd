@@ -32,7 +32,7 @@ func _rolls() -> void:
 		check(body.is_worn(Suit) and not body.wearing_stocks, "full uniform reserves suit")
 		if body.is_worn(Suit): variants[body.binding_at(Suit).kind] = true
 		body.free()
-	check(variants.has_all([Kind.LATEX_SUIT, Kind.LATEX_SUIT_II]), "both suit variants remain available")
+	check(variants.keys() == [Kind.LATEX_SUIT], "full alert reserves type I only")
 
 func _travel(p: Actor, kind: int, pose: Actor.Posture) -> Vector2:
 	var origin := p.position

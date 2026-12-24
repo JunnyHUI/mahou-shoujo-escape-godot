@@ -656,7 +656,7 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
 		return WALL_INFO if subject in cell_walls else ["混凝土墙", WALL_INFO[1], Detail.WALL]
 	if subject is Patrol:
 		var cargo: Dictionary = perception.sensed_cargo(subject)
-		var art = [Detail.DRONE, Detail.BOX, preload("res://factory/art/restraint_turret.svg")][subject.kind]
+		var art = subject.unit_portrait() if subject.iron else [Detail.DRONE, Detail.BOX, preload("res://factory/art/restraint_turret.svg")][subject.kind]
 		return [subject.title, subject.description()+cargo.summary, art,"",{"height":subject.heights,"cargo":cargo.items}]
 	if subject is AccessDoor.Reader:
 		if subject.get_parent().automatic_at(subject.global_position):

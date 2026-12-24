@@ -148,16 +148,17 @@ func equip(spell: Resource, on: bool) -> void:
 	elif spell in OPTIONS and spell not in loadout and used_slots() + spell.slot_cost <= spell_capacity():
 		loadout.append(spell)
 
-func _init(preset := false) -> void:
+func _init(preset := Progress.active_preset) -> void:
 	progress = Progress.new(preset)
-	if preset:
+	var cfg := ConfigFile.new()
+	var status := cfg.load(Progress.profile_path(storage_path,preset))
+	if preset and status == ERR_FILE_NOT_FOUND:
 		points = Vector3i(10,9,10)
 		for site in SENSITIVE_SITES: adjust_sensitivity(site, mini(3,sensitivity_remaining()))
 		for id in [&"home",&"swift",&"power"]: set_skill(id,true)
 		for spell in [MUSCLE,INVISIBLE,CALM,REMOTE,BLADE,BLINK]: equip(spell,true)
 		return
-	var cfg := ConfigFile.new()
-	if cfg.load(storage_path) == OK:
+	if status == OK:
 		var p = cfg.get_value("build", "points", Vector3i.ZERO)
 		var bonus = cfg.get_value("build", "exchanged", 0)
 		if bonus is int and bonus >= 0 and bonus <= EXCHANGE_CAP:
@@ -268,7 +269,6 @@ func adjust_sensitivity(site: StringName, delta: int) -> void:
 		sensitivity[site] = value
 
 func save() -> bool:
-	if progress.preset: return false
 	if extra_spell_slots < 0 or extra_spell_slots > Progress.EXTRA_SPELL_CAP or used_slots() > spell_capacity(): return false
 	if sensitivity_remaining() != 0 or remaining() < 0 or not Skills.valid(skills,extra_slots):
 		return false
@@ -282,7 +282,7 @@ func save() -> bool:
 	cfg.set_value("build", "spells", loadout.map(func(spell): return spell.resource_path))
 	for site: StringName in SENSITIVE_SITES:
 		cfg.set_value("sensitivity", site, sensitivity.get(site, 0))
-	if cfg.save(storage_path) != OK:
+	if cfg.save(Progress.profile_path(storage_path,progress.preset)) != OK:
 		push_warning("Could not save talent settings.")
 		return false
 	return true

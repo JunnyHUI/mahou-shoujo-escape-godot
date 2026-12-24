@@ -13,12 +13,15 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		push_error("Miracle: "+label)
 
-func reload_stage() -> void:
+func reload_stage(legacy := false) -> void:
 	var data = bytes_to_var(var_to_bytes(current_scene.RunState.capture(current_scene)))
+	if legacy: data.actor.values.miracle_time = 15.0
 	check(Slots._can_restore(data),"valid save")
 	var bad = data.duplicate(true)
 	bad.actor.values.miracle_time = INF
 	check(not Slots._can_restore(bad),"reject invalid timer")
+	bad.actor.values.miracle_time = 15.01
+	check(not Slots._can_restore(bad),"reject timer past legacy maximum")
 	bad = data.duplicate(true)
 	for unit in bad.shift.units:
 		if unit.has("iron"):
@@ -34,6 +37,44 @@ func reload_stage() -> void:
 		await physics_frame
 	else: check(false,"load run")
 
+func check_iron_poses(b) -> void:
+	var old_aim: Vector2 = b.aim
+	b.act = b.Act.CLAW
+	for dir in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN,Vector2(-1,1).normalized(),Vector2(1,-1).normalized()]:
+		b.aim = dir*42
+		b._art._turn_to_target(b,1.0)
+		var axis: Vector2 = b._art.shoulder_axis
+		check(axis.dot(dir.rotated(-PI/2))>.6,"shoulders stay on opposite sides of claw path "+str(dir))
+	b.release()
+	b.aim = old_aim
+	b._art._turn_to_target(b,0.0)
+	check(b._art.turn==0 and b._art.remaining==0,"interrupted windup has no impact")
+
+func check_iron_priority(e,p,boss) -> void:
+	var view: Rect2 = current_scene.get_node("Sight").view()
+	var center := view.get_center()
+	var attacker = e.units.filter(func(u): return u.kind==u.Kind.DRONE and u.health>0)[0]
+	for axis in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
+		boss.global_position = center+axis*view.size*.41
+		check(not e.try_iron_escort(),"outer margin excluded "+str(axis))
+	boss.global_position = center
+	boss.down_left = 1
+	check(not e.try_iron_escort(),"disabled boss skipped")
+	boss.down_left = 0
+	for own_action in [false,true]:
+		boss.disengage()
+		boss.global_position = center+Vector2.RIGHT*view.size.x*.39
+		attacker.begin_chase(false)
+		p.stamina = p.stamina_limit
+		if own_action: p.spend_stamina(p.stamina)
+		else: e.damage_player(p.stamina)
+		check(attacker in e._pending_defeat and boss not in e._pending_defeat,"non-boss defeat")
+		e._physics_process(0.0)
+		check(e._carrier==boss and not e._dispatch and e._summon_left==0,"nearby boss takes over "+str(own_action))
+		if e._carrier: e.interrupt_custody(e._carrier)
+	p.stamina = p.stamina_limit
+	boss.global_position = center+Vector2.RIGHT*view.size.x*.6
+
 func check_iron_custody() -> void:
 	var p = current_scene.player
 	var e = current_scene.get_node("PatrolEncounter")
@@ -42,6 +83,7 @@ func check_iron_custody() -> void:
 	b.global_position = p.global_position+Vector2.RIGHT*16
 	b.take_hit(25,false)
 	b.upgrade = 4
+	p.body.equip_binding(&"suit",p.body.Binding.Kind.LATEX_SUIT,false,true)
 	b.grab()
 	b.capture = 90
 	b.left = 0
@@ -58,15 +100,21 @@ func check_iron_custody() -> void:
 	e = current_scene.get_node("PatrolEncounter")
 	b = e.iron_unit
 	check(e._carrier==b and e.is_towing() and p.being_escorted,"resume iron escort")
+	check(not p.body.sealed_suit and p.body.binding_at(&"suit").has_lock,"locked type I remains during escort")
 	var fitted := false
 	for i in 2100:
 		await physics_frame
 		if not e._carrier: break
-		if e._stage==e.Transfer.FITTING: fitted = true
-	check(fitted and e.alert.value==before+10,"reach cell and apply custody once")
+		if e._stage==e.Transfer.FITTING and not fitted:
+			check(p.body.sealed_suit and not p.body.binding_at(&"suit").has_lock,"replace type I on arrival")
+			fitted = true
+		elif e.is_towing() and p.body.sealed_suit:
+			check(false,"early iron suit in transit")
+			break
+	check(fitted and e.alert.value==before+10 and p.body.sealed_suit,"reach cell and apply custody once")
 	check(not p.being_escorted and not e._carrier and not e._dispatch and e._summon_left==0,"finish without backup")
 	check(e.destination_door.has_lock and e.destination_door.is_closed(),"secure cell after iron escort")
-	check(b.health==275 and b.upgrade==0 and b.mode!=b.Mode.ESCORT,"keep damage and clear upgrades")
+	check(b.health==b.MAX_HP-25 and b.upgrade==0 and b.mode!=b.Mode.ESCORT,"keep damage and clear upgrades")
 
 func run() -> void:
 	Progress.storage_path = "user://iron-"+str(Time.get_ticks_usec())+".cfg"
@@ -87,23 +135,36 @@ func run() -> void:
 	e.destroyed = 5
 	e._check_iron()
 	var b = e.iron_unit
-	check(b and b.health==300,"five kills")
+	check(b and b.health==b.MAX_HP,"five kills")
+	var info = s.describe_fixture(b)
+	check(info[2] == b.unit_portrait() and info[2] != b.portrait(b.Kind.BOX),"iron portrait distinct from box")
+	check(info[4].ends_with("/patrol-iron.tscn"),"iron inspection asset")
+	var chassis = load(info[4]).instantiate()
+	check(chassis.has_meta(&"inspection_angles") and not chassis.find_children("*","MeshInstance3D",true,false).is_empty(),"iron mesh and inspection angle")
+	chassis.free()
 	b.take_hit(12,false)
 	b._recover(2.0)
-	check(b.health==288 and b.mode==b.Mode.CHASE,"no healing under attack")
+	check(b.health==b.MAX_HP-12 and b.mode==b.Mode.CHASE,"no healing under attack")
 	b.lose_actor()
 	b._recover(2.0)
-	check(b.health==288 and b.mode==b.Mode.SEARCH,"no healing while searching")
+	check(b.health==b.MAX_HP-12 and b.mode==b.Mode.SEARCH,"no healing while searching")
 	b.disengage()
+	b._recover(10.0)
+	check(b.health==b.MAX_HP-12,"iron waits ten seconds before healing")
 	for i in 60: b._recover(1.0/60)
-	check(b.health==291,"heal three per second after disengaging")
+	check(b.health==b.MAX_HP-9,"heal three per second after disengaging")
 	b.down_left = 1.0
 	b._recover(1.0)
-	check(b.health==291,"no recovery when down")
+	check(b.health==b.MAX_HP-9,"no recovery when down")
 	b.down_left = 0.0
-	b._recover(10.0)
-	check(b.health==300 and b.recovery==0.0,"cap at full health")
+	b._recover(13.0)
+	check(b.health==b.MAX_HP and b.recovery==0.0,"cap at full health")
 	b.global_position = p.global_position+Vector2.RIGHT*16
+	check_iron_poses(b)
+	b.last_seen = b.global_position+Vector2.LEFT*100
+	check(is_equal_approx(b.charge_duration()*b.CHARGE_SPEED,108.0),"short charge telegraph")
+	b.last_seen = b.global_position+Vector2.LEFT*200
+	check(is_equal_approx(b.charge_duration(),.84),"charge telegraph capped")
 	b.aim=Vector2.LEFT
 	b.act=b.Act.CHARGE
 	b.left=.001
@@ -113,8 +174,16 @@ func run() -> void:
 	b.global_position = p.global_position+Vector2.RIGHT*16
 	b.grab()
 	check(p.capture_arm==b,"grab")
+	b.aim = Vector2(-16,6)
+	b._art._turn_to_target(b,1.0)
+	var held_angle: int = b._art.turn
 	b.grip_damage(24.0)
 	check(not p.capture_arm and b.fault>0,"break")
+	b._art._turn_to_target(b,1.0)
+	check(b._art.turn==held_angle,"retraction follows the last grip position")
+	b._art.advance(b._art.Duration)
+	b._art._turn_to_target(b,1.0)
+	check(b._art.turn==0,"return to idle after release")
 	b.down_left = 0
 	b.global_position = s.cell_gate.global_position
 	b.breach(s.cell_gate)
@@ -136,9 +205,9 @@ func run() -> void:
 	b._recover(100.0)
 	check(b.health==0,"no healing after defeat")
 	check(hero.playing and hero.stream.resource_path.ends_with("/miracle/awaken.wav"),"first unlock voice")
-	check(not p.capture_arm and p.body.miracle_rank==1 and p.miracle_time==15 and p.build.skill(&"miracle")==1,"instant first transformation and innate unlock")
-	check(profile.skill_level(&"miracle")==1 and profile.archive.coins==before+15,"direct unlock")
-	check(profile.defeat_iron()==0 and profile.archive.coins==before+15,"no duplicate")
+	check(not p.capture_arm and p.body.miracle_rank==1 and p.miracle_time==10 and p.build.skill(&"miracle")==1,"instant first transformation and innate unlock")
+	check(profile.skill_level(&"miracle")==1 and profile.archive.coins==before+10,"direct unlock")
+	check(profile.defeat_iron()==0 and profile.archive.coins==before+10,"no duplicate")
 	var awarded = profile.tapes.duplicate()
 	var same_run = profile.run_id
 	check(Slots.load_run(self,bytes_to_var(pre_kill)),"reload pre-kill save")
@@ -150,12 +219,14 @@ func run() -> void:
 	b = s.get_node("PatrolEncounter").iron_unit
 	check(profile.run_id==same_run and b.health>0 and p.miracle_time==0,"same run before replay kill")
 	b.take_hit(999,false)
-	check(not p.capture_arm and p.miracle_time==15 and p.body.miracle_rank==1,"replay restores transformation")
-	check(profile.archive.coins==before+15 and profile.tapes==awarded,"replay grants no extra coins or skill progress")
+	check(not p.capture_arm and p.miracle_time==10 and p.body.miracle_rank==1,"replay restores transformation")
+	check(profile.archive.coins==before+10 and profile.tapes==awarded,"replay grants no extra coins or skill progress")
 	await reload_stage()
+	check(current_scene.player.miracle_time>9 and current_scene.player.miracle_time<=10,"restore current transformation")
+	await reload_stage(true)
 	s = current_scene
 	p = s.player
-	check(p.body.miracle_rank==1 and p.miracle_time>14,"restore first transformation")
+	check(p.body.miracle_rank==1 and p.miracle_time>9 and p.miracle_time<=10,"restore first transformation")
 	p.body.equip_binding(&"mouth")
 	p.body.equip_binding(&"wrist")
 	var voice = s.miracle.hud.hero_voice
@@ -195,7 +266,7 @@ func run() -> void:
 	check(p.starlight==13,"escape charge")
 	s.miracle.gain(100)
 	s.miracle.activate()
-	check(p.body.miracle_rank==3,"manual activation")
+	check(p.body.miracle_rank==3 and p.miracle_time==10,"manual activation")
 	p.body.equip_binding(&"wrist")
 	check(not p.body.is_worn(&"wrist"),"immunity")
 	s.miracle.activate()
@@ -250,10 +321,12 @@ func run() -> void:
 		if trigger=="card":
 			await check_iron_custody()
 		else:
+			check_iron_priority(e,p,first)
 			first.begin_chase(false)
 			e.damage_player(p.stamina)
-			await physics_frame
-			check(p.exhausted and e._dispatch and not e._dispatch.iron and not e._carrier,"exhaustion still calls a box")
+			# Keep the same camera rectangle as the boundary cases above.
+			e._physics_process(0.0)
+			check(p.exhausted and e._dispatch and not e._dispatch.iron and not e._carrier,"distant boss leaves escort to box")
 		unload_current_scene()
 		await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.storage_path))

@@ -7,6 +7,6 @@ resource_name = "高级开锁术"
 script = ExtResource("1")
 conditions = 1
 slot_cost = 1
-mana_cost = 40
+mana_cost = 30
 cooldown = 20.0
 effect = 1

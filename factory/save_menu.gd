@@ -23,8 +23,6 @@ var message: Label
 var back := Button.new()
 var confirm := Button.new()
 var pending := 0
-var pending_preset := false
-var preset_button := Button.new()
 var blocked := ""
 var timeline := HBoxContainer.new()
 var history: Array[int] = []
@@ -143,11 +141,6 @@ func _ready() -> void:
 		button.pressed.connect(_jump.bind(button))
 	recent.tooltip_text = "跳到最新存档"
 	vacant.tooltip_text = "跳到首个空存档"
-	preset_button.text = "18 级预设局"
-	Night.action(preset_button)
-	Device.bind_menu_accept(preset_button)
-	preset_button.pressed.connect(_choose.bind(Slots.PRESET_SLOT,true))
-	footer.add_child(preset_button)
 	message = Style.label(blocked,18,Style.Quiet)
 	message.size_flags_horizontal = SIZE_EXPAND_FILL
 	footer.add_child(message)
@@ -165,9 +158,9 @@ func _ready() -> void:
 	records.resize(rows.size())
 	for i in rows.size():
 		_set_slot(i,Slots.read(i+1))
-	_enable_rows()
+	var used := _enable_rows()
+	if not saving and used == 0: message.text = "暂无存档"
 	var focus := _empty if saving and _empty >= 0 else _latest
-	if not saving and focus < 0: focus = Slots.PRESET_SLOT-1
 	_show_page(maxi(0,focus) / PAGE_SIZE, focus)
 	Style.reveal(panel)
 
@@ -284,7 +277,7 @@ func _draw_tab(index: int) -> void:
 	for j in PAGE_SIZE:
 		var slot := index * PAGE_SIZE + j
 		var record := records[slot]
-		var tint := ink if record.has("data") or _is_preset(slot) else (Style.Gold if record.has("error") else Color(ink,.18))
+		var tint := ink if record.has("data") else (Style.Gold if record.has("error") else Color(ink,.18))
 		if slot == _latest: tint = Style.Mint
 		var active := index==page and (pending==slot+1 or rows[slot].has_focus())
 		tab.draw_rect(Rect2(15+j*step,tab.size.y-10,step-3,5 if active else 3),Night.Gold if active else tint)
@@ -296,9 +289,6 @@ func _slot_flags(record: Dictionary) -> String:
 	if record.get("backup",false): flags.append("备份")
 	return " · ".join(flags)
 
-func _is_preset(i: int) -> bool:
-	return i+1 == Slots.PRESET_SLOT and records[i].is_empty()
-
 func _set_slot(i: int, record: Dictionary) -> void:
 	if record.has("data"):
 		var data: Dictionary = record.data
@@ -309,7 +299,6 @@ func _set_slot(i: int, record: Dictionary) -> void:
 		if data.get("preset",false): record.data.preset = true
 	records[i] = record
 	var caption: String = record.get("error","空存档")
-	if _is_preset(i): caption = tr("18 级预设局")
 	if record.has("data"):
 		caption = ("%s %s %s" % [record.data.room, record.data.time, _slot_flags(record)]).strip_edges()
 		caption += "　%s　警戒 %s" % [record.data.duration,record.data.alert]
@@ -354,10 +343,6 @@ func _draw_slot(i: int) -> void:
 	else:
 		button.draw_arc(mark,38,0,TAU,64,Color(tint,.28),1.5,true)
 	button.draw_string(font, Vector2(mark.x-w*.5,80), "%02d" % (i+1), HORIZONTAL_ALIGNMENT_CENTER, w, 30, tint)
-	if _is_preset(i):
-		button.draw_string(font, Vector2(8,150), tr("18 级预设局"), HORIZONTAL_ALIGNMENT_CENTER, w-16, 23, Style.Gold)
-		button.draw_string(font, Vector2(8,189), tr("独立进度"), HORIZONTAL_ALIGNMENT_CENTER, w-16, 18, Style.Quiet)
-		return
 	if record.is_empty():
 		var c := Vector2(w*.5,174)
 		for side in [-1,1]:
@@ -398,10 +383,9 @@ func _enable_rows() -> int:
 	var used := 0
 	for i in rows.size():
 		if not records[i].is_empty(): used += 1
-		elif _empty < 0 and not _is_preset(i): _empty = i
+		elif _empty < 0: _empty = i
 		if records[i].has("data"): history.append(i)
 		rows[i].disabled = not blocked.is_empty() or (not saving and not records[i].has("data"))
-		if _is_preset(i): rows[i].disabled = saving
 		rows[i].mouse_default_cursor_shape = CURSOR_ARROW if rows[i].disabled else CURSOR_POINTING_HAND
 	history.sort_custom(func(a: int,b: int):
 		var t: String = records[a].data.time
@@ -421,16 +405,11 @@ func _enable_rows() -> int:
 	vacant.visible = saving and _empty >= 0 and blocked.is_empty()
 	if recent.visible: recent.text = "最新　%02d" % (_latest+1)
 	if vacant.visible: vacant.text = "空档　%02d" % (_empty+1)
-	# A real 24th save keeps its original slot and history entry.
-	var reserved := _is_preset(Slots.PRESET_SLOT-1)
-	preset_button.visible = not saving and not reserved
-	occupancy.text = "%d / %d" % [used, Slots.COUNT-int(reserved)]
+	occupancy.text = "%d / %d" % [used, Slots.COUNT]
 	return used
 
-func _choose(slot: int, preset := false) -> void:
+func _choose(slot: int) -> void:
 	if pending or _swiped: return
-	if saving and _is_preset(slot-1): return
-	pending_preset = preset or _is_preset(slot-1)
 	_stop_saved()
 	pending = slot
 	if saving and records[slot-1].is_empty():
@@ -441,7 +420,6 @@ func _choose(slot: int, preset := false) -> void:
 		return
 	recent.hide()
 	vacant.hide()
-	preset_button.hide()
 	newer.disabled = true
 	older.disabled = true
 	for key in jumps: key.disabled = true
@@ -453,16 +431,12 @@ func _choose(slot: int, preset := false) -> void:
 	message.text = "覆盖当前存档？" if saving else "读取后，未保存的进度会丢失。"
 	back.text = "取消"
 	confirm.text = ("覆盖 " if saving else "读取 ") + "%02d" % slot
-	if pending_preset: confirm.text = "18 级预设局"
 	confirm.show()
 	Style.reveal(confirm)
 	back.grab_focus()
 
 func _apply() -> void:
 	var slot := pending
-	if pending_preset:
-		if not Slots.load_preset(get_tree()): _reset("读取失败")
-		return
 	var shown := records[slot-1]
 	var saved := saving and Slots.write(slot,State.capture(stage),shown)
 	var current := Slots.read(slot)
@@ -486,7 +460,6 @@ func _reset(text: String) -> void:
 	back.text = "返回"
 	var row := rows[pending-1]
 	pending = 0
-	pending_preset = false
 	for button in rows:
 		if button.visible: button.modulate.a = 1.0
 	_enable_rows()

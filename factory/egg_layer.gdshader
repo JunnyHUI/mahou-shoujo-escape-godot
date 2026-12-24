@@ -12,11 +12,22 @@ varying vec2 point;
 
 void vertex() {
 	point = VERTEX;
+	// Fit the free strap to the inner thigh and tuck the return wires under its hem.
+	if (!middle_band && !behind_wand) {
+		float edge = smoothstep(303.0, 334.0, point.x);
+		if (UV.x >= 0.6 && point.y >= 1368.0 && point.y <= 1392.0) {
+			UV.x -= 4.5 * edge * TEXTURE_PIXEL_SIZE.x;
+		} else if (UV.x >= 0.2 && UV.x < 0.6 && point.y >= 1368.0 && point.y <= 1392.0) {
+			UV.y += 5.0 * edge * TEXTURE_PIXEL_SIZE.y;
+		}
+	}
 	VERTEX = standing_position(point);
 }
 
 void fragment() {
 	int unit = int(UV.x * 5.0);
+	if (!middle_band && !behind_wand && (unit == 1 || unit == 2) && point.x > 315.0)
+		COLOR.a *= smoothstep(1392.5, 1393.6, point.y);
 	if (behind_wand && unit >= 3 && point.x > 313.0) COLOR.a = 0.0;
 	// The return wire is baked into the first unit. Tuck it under the middle band.
 	if (behind_wand && middle_band && unit == 0 && point.x > 289.0)

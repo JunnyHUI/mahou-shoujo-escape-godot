@@ -14,6 +14,23 @@ func check(ok:bool, label:String):
 		failures += 1
 		push_error(label)
 
+func check_exit(stage, p, blink):
+	var gate = stage.exit_gate
+	var origin: Vector2 = p.global_position
+	var approach: Vector2 = gate.to_global(Vector2(0,17))
+	p.global_position = approach
+	check(stage._can_blink(gate.to_global(Vector2(0,32))),"blink on the hall side")
+	for opened in [false,true]:
+		if opened: check(gate.open_for_enemy(p),"open exit for landing checks")
+		for depth in [15,36]:
+			var at: Vector2 = gate.to_global(Vector2(0,-depth))
+			check(approach.distance_to(at)<stage.BLINK_RADIUS and stage.get_node("Floor").location_at(at)==gate.get_meta(&"room"),"exit test in range")
+			check(not p.blink_allowed.call(at) and not stage._blink_to(at),"exit landing unavailable before and past the escape line")
+			check(p.cast_spell(blink,&"",null,&"",at)==p.Spell.Result.NO_TARGET,"exit rejects cast")
+			check(p.global_position==approach and p.mana==100 and p.cooldown_left(blink)==0 and not stage.escaped,"no relocation or charge")
+	p.global_position = origin
+	check(gate.close_for_enemy(p),"secure exit after check")
+
 func run():
 	var stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 	var p = stage.get_node("Player")
@@ -37,6 +54,7 @@ func run():
 		check(p.body.palm_finger_count==0 and spell.best_method(p.body)==p.Spell.Method.NONE,"no hand fallback: "+spell.resource_name)
 	p.body._remove_binding(&"mouth")
 	p.mana = 100
+	check_exit(stage,p,blink)
 	var origin = p.global_position
 	var at = Vector2.INF
 	for i in 4:

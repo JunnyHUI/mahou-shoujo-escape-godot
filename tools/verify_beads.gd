@@ -115,6 +115,96 @@ func check_anchors() -> void:
 		body.free()
 	check(rolled.size()==2,"hook in trap and accessory pools")
 
+func check_interrupted_pull() -> void:
+	change_scene_to_file(Slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var p = current_scene.player
+	var hook = p.hook_sources[3]
+	var start: Vector2 = hook.global_position + hook.inward*16. + hook.inward.orthogonal()*4.
+	p.apply_fitted_posture(p.Posture.SITTING,start)
+	p.marker.global_rotation = Vector2.DOWN.angle_to(-hook.inward)
+	check(p.body.equip_beads() and hook.attach(p,Site),"off-axis hook attach")
+	var item = p.body.binding_at(Site)
+	p.pleasure.value = p.pleasure.maximum - 22.
+	var key = ["move_east","move_south","move_west","move_north"][roundi(hook.inward.angle()/(PI/2.))]
+	Input.action_press(key)
+	for i in 60:
+		p.advance_condition(1./60.,true)
+		if p.movement_locked: break
+	check(item.bead_count()==5 and p.posture==p.Posture.SUPINE and p.pleasure.lock_left>0.,"fifth bead interrupts travel and causes a fall")
+	var stop: Vector2 = p.global_position
+	p.advance_condition(p.pleasure.lock_left+.01,true)
+	check(p.global_position==stop and p.zipper_hook==hook and not p.movement_locked,"lock preserves attachment and progress")
+	for i in 100:
+		p.advance_condition(1./60.,true)
+		if not p.zipper_hook: break
+	Input.action_release(key)
+	check(not p.body.is_worn(Site) and not p.zipper_hook,"resume off-axis pull after climax without manual removal")
+
+class ContactScrew extends Node2D:
+	func screw_contacts(_actor, point) -> bool:
+		return point == B.BEADS
+
+func check_pull_strength(p) -> void:
+	p.strength=5
+	p.pleasure.value=0.
+	var screw := ContactScrew.new()
+	p.screw_sources.append(screw)
+	p.muscle_uses=2
+	var action = p.escape
+	check(action.bead_margin()==0 and action.can_start(Site,B.Method.STRUGGLE),"contact and pending muscle reach ten strength")
+	check(action.start(Site,B.Method.UNTIE),"start assisted drag")
+	p.screw_sources.erase(screw)
+	check(not action.drag_bead(1.,1.) and p.muscle_uses==2,"lose contact before pull without spending a charge")
+	action.cancel()
+	p.screw_sources.append(screw)
+	check(action.start(Site,B.Method.UNTIE) and action.drag_bead(1.,1.) and action.drag_bead(1.,1.),"temporary strength assists consecutive beads")
+	action.cancel()
+	check(p.muscle_uses==1 and not p.muscle_active,"one muscle charge per successful drag session")
+	p.body.refill_beads()
+	p.pleasure.value=0.
+	check(action.start(Site,B.Method.STRUGGLE) and p.body.binding_at(Site).durability==90.,"instant pull uses the same ten strength")
+	check(p.muscle_uses==0 and not p.muscle_active and action.bead_margin()==-1,"last charge expires after instant pull")
+	p.screw_sources.erase(screw)
+	screw.free()
+	p.body.refill_beads()
+	p.pleasure.value=0.
+
+func check_saved_pull() -> void:
+	change_scene_to_file(Slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var p = current_scene.player
+	p.strength=8
+	p.muscle_uses=1
+	p.body.equip_beads()
+	p.pleasure.value=0.
+	check(p.escape.start(Site,B.Method.UNTIE) and p.escape.drag_bead(1.,1.),"save during last muscle charge")
+	p.escape.drag_bead(.1,1.)
+	var effort: float = p.escape.bead_effort
+	var data = State.capture(current_scene)
+	var legacy = data.duplicate(true)
+	legacy.action.erase("bead_pull")
+	legacy.action.muscle = false
+	legacy.actor["values"].muscle_uses = 1
+	var bad = data.duplicate(true)
+	bad.action.bead_pull.bead_steps = 0
+	check(not Slots._can_restore(bad),"reject zero-step manual pull")
+	for saved in [data,legacy]:
+		if not Slots.load_run(self,saved):
+			check(false,"restore manual pull")
+			return
+		await scene_changed
+		await physics_frame
+		p=current_scene.player
+		var old: bool = not saved.action.has("bead_pull")
+		check(p.escape.bead_steps==(9 if old else 10) and is_equal_approx(p.escape.bead_effort,0. if old else effort),"restore manual effort or resume legacy count")
+		p.escape.advance(.1)
+		check(p.escape.bead_steps>0 and p.body.is_worn(Site) and p.body.binding_at(Site).bead_count()==9,"reload does not auto-remove the strand")
+		check(p.muscle_active and p.muscle_uses==int(old) and p.escape.drag_bead(1.,1.) and p.muscle_uses==0,"charge once across legacy and current saves")
+		p.escape.cancel()
+
 func check_hook_scene() -> void:
 	change_scene_to_file(Slots.DEBUG_MAP)
 	await scene_changed
@@ -298,6 +388,7 @@ func run() -> void:
 		view=current_scene.get_node("Overlay/Location").console.bead_view
 		p.strength=9
 		check(b.equip_beads() and p.escape.can_start(Site,B.Method.UNTIE) and not p.escape.can_start(Site,B.Method.STRUGGLE),"strength below remaining")
+		check_pull_strength(p)
 		p.pleasure.value=0.
 		p.strength=10
 
@@ -341,6 +432,8 @@ func run() -> void:
 		p.pleasure.value=0.
 		p.strength=7
 		check(p.escape.bead_margin()==0 and p.escape.can_start(Site,B.Method.STRUGGLE),"small strength gate")
+	await check_interrupted_pull()
+	await check_saved_pull()
 	await check_hook_scene()
 	unload_current_scene()
 	await create_timer(.3).timeout

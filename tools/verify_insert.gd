@@ -59,6 +59,8 @@ func run() -> void:
 	check(not panel.covered_waves.visible,"insert rest")
 	for i in 3: b.equip_egg(I)
 	check(b.egg_slots(I).size()==3 and b.binding_at(I)==device,"independent eggs")
+	check(b.wear_garter(3) and panel.garter.current and panel.insert_material.get_shader_parameter("garter"), "insert backing clears standalone garter")
+	check(b.take_off(&"thigh_root") and not panel.insert_material.get_shader_parameter("garter"), "insert clears garter mask on removal")
 	check(b.equip_wand(3) and panel.wand.get_index()>panel.insert_layer.get_index(),"wand overlay")
 	b.equip_binding(&"vagina_outer",Binding.Kind.CROTCH_BELT,false,false,false,false,0.,-1,true)
 	check(not b.take_off(I) and panel.insert_layer.texture.atlas.resource_path.ends_with("insert_belt_2.png"),"covered")

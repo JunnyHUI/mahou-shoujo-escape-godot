@@ -1,12 +1,66 @@
 extends "res://factory/patrol.gd"
 
-enum Act { FREE, CLAW, SWEEP, PULSE, WINDUP, CHARGE, HOLD, BREACH }
-const Amber := Color("#ffae4b")
-const Ink := Color("#111725")
-const Steel := Color("#526176")
+enum Act { FREE, CLAW, SWEEP, PULSE, WINDUP, CHARGE, HOLD, BREACH, JAB, LEAD, HAMMER, ANCHOR }
+const Lanes := preload("res://factory/iron_lanes.gd")
+const MAX_HP := 330
+const HAMMER_RADIUS := 60.0
+const CORE_RADIUS := 25.0
+const SWEEP_HALF := PI * 105 / 180
+# Windup, cooldown, heat. Anchor timing belongs to the shared tether.
+const MOVES := {
+	Act.CLAW: Vector3(.9,4,20), Act.JAB: Vector3(.45,2.6,10),
+	Act.LEAD: Vector3(.9,5,20), Act.SWEEP: Vector3(.72,4,20),
+	Act.HAMMER: Vector3(1.2,9,30), Act.WINDUP: Vector3(.9,8,30),
+	Act.PULSE: Vector3(.72,12,25), Act.ANCHOR: Vector3(.8,16,15)
+}
+const PEEK_LIMIT := 3
+const Tactics := preload("res://factory/iron_tactics.gd")
+const PEEK_WINDOW := Tactics.MEMORY
+var tactics := Tactics.new()
+var tactical_state: Dictionary:
+	get: return tactics.snapshot()
+	set(value): tactics.restore(value)
+var shield_source := Vector2.ZERO
+const SHIELD_DURATION := 5.0
+const SHIELD_COOLDOWN := 10.0
+const SHIELD_HALF := PI/3
+const SHIELD_RADIUS := 23.0
+const TIMERS := ["shield_left","shield_cooldown","peek_left","overheat","interrupt_guard","rest","idle_heat","lane_wait","withdraw","lure_time","peace"]
+var lanes := Lanes.new()
+var phase := 1
+var heat := 0.0
+var overheat := 0.0
+var interrupt_guard := 0.0
+var rest := 0.0
+var idle_heat := 0.0
+var shield_road := Vector2.ZERO
+var shield_left := 0.0
+var shield_cooldown := 0.0
+var peek_left := 0.0
+var peek_road := Vector2.ZERO
+var peek_out := false
+var peek_count := 0
+var watch_point := Vector2.ZERO
+var lane_wait := 0.0
+var withdraw := 0.0
+var lure_time := 0.0
+var fooled := 0
+var peace := 0.0
+var cooldowns := {}
+var misses := 0
+var follow := false
+var _track := Vector2.ZERO
+var _last_point := Vector2.INF
+const IronArt := preload("res://factory/iron_art.gd")
 const GraspUI := preload("res://factory/capture_arm_controls.gd")
 const REQUIRED_FIELDS := ["act","left","aim","cycle","upgrade","capture","hp","turn","fault","introduced","distant"]
-const FIELDS := REQUIRED_FIELDS + ["recovery"]
+const FIELDS := REQUIRED_FIELDS + TIMERS + ["tactical_state","shield_source","shield_road","peek_road","peek_out","peek_count","watch_point","recovery","phase","heat","cooldowns","misses","follow","fooled"]
+const CHARGE_SPEED := 210.0
+const WINDUP_TIME := .9
+const STRIKE_TIME := .72
+const CLAW_RADIUS := 12.0
+const SWEEP_RADIUS := 47.0
+const PULSE_RADIUS := 96.0
 const RECOVERY_PER_SECOND := 3.0
 const HP := [24.0,24.0]
 const INTERVAL := [4.0,3.0]
@@ -27,12 +81,34 @@ var recovery := 0.0
 var panel
 var controls
 var world
+var _art := IronArt.new()
 
 static func valid_state(state: Variant, door_count: int) -> bool:
-	if not state is Dictionary or not state.has_all(REQUIRED_FIELDS) or state.act not in Act.values(): return false
+	if not state is Dictionary or not state.has_all(REQUIRED_FIELDS) or state.act not in Act.values() or state.act == Act.ANCHOR: return false
 	if not state.aim is Vector2 or not state.aim.is_finite() or not state.introduced is bool: return false
 	for key in ["left","hp","fault","distant"]:
 		if not state[key] is float or not is_finite(state[key]) or state[key] < 0: return false
+	for key in TIMERS + ["heat"]:
+		if state.has(key) and (not state[key] is float or not is_finite(state[key]) or state[key]<0): return false
+	if not state.get("peek_count",0) is int or state.get("peek_count",0) not in [0,1,2,PEEK_LIMIT]: return false
+	if not state.get("peek_out",false) is bool or state.get("peek_left",0.0)>PEEK_WINDOW: return false
+	if state.has("tactical_state") and not Tactics.valid(state.tactical_state,door_count): return false
+	for key in ["shield_source","shield_road","peek_road","watch_point"]:
+		if state.has(key) and (not state[key] is Vector2 or not state[key].is_finite()): return false
+	if state.get("peek_count",0)>0 or state.get("peek_out",false):
+		if not state.has("peek_road") or state.get("peek_left",0.0)<=0: return false
+	var shield = state.get("shield_left",0.0)
+	var recharge = state.get("shield_cooldown",0.0)
+	if shield>SHIELD_DURATION or recharge>SHIELD_COOLDOWN or shield>recharge: return false
+	if shield>0 and not state.has("shield_road"): return false
+	if state.get("heat",0.0)>100 or state.get("overheat",0.0)>5: return false
+	if not state.get("phase",1) is int or state.get("phase",1) not in [1,2,3]: return false
+	for key in ["misses","fooled"]:
+		if not state.get(key,0) is int or state.get(key,0) not in [0,1,2]: return false
+	if not state.get("follow",false) is bool or not state.get("cooldowns",{}) is Dictionary: return false
+	for move in state.get("cooldowns",{}):
+		var timer = state.cooldowns[move]
+		if not move is int or not MOVES.has(move) or not timer is float or not is_finite(timer) or timer<0 or timer>MOVES[move].y: return false
 	var fraction = state.get("recovery",0.0)
 	if not fraction is float or not is_finite(fraction) or fraction < 0 or fraction >= 1: return false
 	for key in ["cycle","turn","upgrade","capture"]:
@@ -45,11 +121,13 @@ static func valid_state(state: Variant, door_count: int) -> bool:
 
 func _ready() -> void:
 	iron = true
-	max_health = 300
+	max_health = MAX_HP
 	speed = 25.6
 	view_degrees = 210
 	view_distance = 156
 	world = get_parent().get_parent()
+	lanes.bind(world)
+	tree_exiting.connect(lanes.barrier.queue_free)
 	super()
 	if world.capture_arms.size():
 		controls = world.capture_arms[0].controls
@@ -57,22 +135,56 @@ func _ready() -> void:
 		controls = GraspUI.new()
 		world.get_node("Overlay/Location").add_child(controls)
 
+func _sync_collision() -> void:
+	super()
+	collision_mask |= Lanes.LAYER
+
+func restore_ai() -> void:
+	phase = maxi(phase,phase_for_health())
+	global_position = lanes.redirect(global_position)
+	if not lanes.edges.has(peek_road): _forget_peeks()
+	if shield_road!=Vector2.ZERO and not lanes.edges.has(shield_road): shield_left = 0
+
+func phase_for_health() -> int:
+	return 3 if health * 3 <= max_health else 2 if health * 3 <= max_health*2 else 1
+
+func push_back(motion: Vector2) -> void:
+	# A heavy chassis slides a short distance. Repeated hits cannot freeze a windup.
+	if act != Act.FREE or special.phase != special.Phase.IDLE or down_left>0:
+		move_and_collide(motion.limit_length(3))
+	else:
+		super(motion.limit_length(5))
+
 func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, from_dazzle := false) -> void:
-	if fault > 0: damage = roundi(damage*1.5)
+	if health <= 0: return
+	peace = 0
+	if damage>0 and actor.invisible_left<=0 and down_left<=0 and not pursuing_decoy: tactics.hit_left = Tactics.STALL
+	if knock_down and not from_dazzle:
+		knock_down = interrupt_guard <= 0 and down_left <= 0
+		if knock_down:
+			duration = minf(duration,.6)
+			interrupt_guard = 3
+	if fault > 0 or overheat > 0: damage = roundi(damage*1.5)
 	if health <= damage or knock_down:
+		shield_left = 0
 		release()
 	super(damage,knock_down,duration,from_dazzle)
+	if health > 0 and phase_for_health() > phase:
+		phase = phase_for_health()
+		status_changed.emit()
 	if act == Act.HOLD:
 		hp = maxf(0,hp-damage)
 		if hp <= 0: break_free()
 
 func release() -> void:
 	if actor.capture_arm == self:
+		_art.resolve(self,actor.global_position,false)
 		actor.capture_arm = null
 		controls.detach()
 	act = Act.FREE
 	panel = null
-	attack_wait = 1.4
+	attack_wait = 1.4 if phase < 3 else .85
+	follow = false
 	capture = 0
 
 func break_free() -> void:
@@ -109,8 +221,8 @@ func _fit() -> void:
 
 func _cycle() -> void:
 	actor.preserve_arm_cast()
+	capture = mini(100,capture+[15,10,15,10,10][cycle])
 	match cycle:
-		0: capture = mini(100,capture+10)
 		1:
 			_fit()
 			_fit()
@@ -136,8 +248,49 @@ func breach(door) -> void:
 	left = 4.0
 
 func _physics_process(delta: float) -> void:
+	_art.advance(delta)
+	if shield_left>0:
+		shield_left = maxf(0,shield_left-delta)
+		if down_left>0 or not encounter.can_engage() or act==Act.HOLD or (shield_road!=Vector2.ZERO and sees_actor() and not _near_lane(shield_road)):
+			shield_left = 0
+	shield_cooldown = maxf(0,shield_cooldown-delta)
+	tactics.advance(self,delta)
 	fault = maxf(0,fault-delta)
+	overheat = maxf(0,overheat-delta)
+	interrupt_guard = maxf(0,interrupt_guard-delta)
+	rest = maxf(0,rest-delta)
+	if withdraw > 0:
+		withdraw = maxf(0,withdraw-delta)
+		if withdraw<=0: _forget_peeks()
+	elif peek_left > 0 and (peek_count < PEEK_LIMIT or peek_out):
+		peek_left = maxf(0,peek_left-delta)
+		if peek_left<=0: _forget_peeks()
+	if peek_left>0 and (not encounter.can_engage() or act==Act.HOLD or (withdraw<=0 and (mode not in [Mode.CHASE,Mode.SEARCH] or pursuing_decoy))):
+		_forget_peeks()
+	for move in cooldowns:
+		cooldowns[move] = maxf(0,cooldowns[move]-delta)
+	if mode == Mode.CHASE and not pursuing_decoy and sees_actor():
+		var point := actor.global_position
+		if health>0 and encounter.can_engage(): _observe_peek(point)
+		if _last_point.is_finite():
+			_track = _track.lerp(((point-_last_point)/delta).limit_length(70),1-exp(-delta*4))
+		_last_point = point
+	else:
+		_last_point = Vector2.INF
+		_track = Vector2.ZERO
+	if act == Act.FREE and special.phase == special.Phase.IDLE:
+		idle_heat += delta
+		if idle_heat > 3 and heat < 100: heat = maxf(0,heat-delta*(2.5 if phase==3 else 5.0))
+	else: idle_heat = 0
 	super(delta)
+	if health > 0 and heat >= 100 and act in [Act.FREE,Act.HOLD] and special.phase == special.Phase.IDLE:
+		release()
+		heat = 0
+		shield_left = 0
+		overheat = 5
+		down_duration = maxf(5,down_left)
+		down_left = down_duration
+		status_changed.emit()
 	_recover(delta)
 	if not introduced and health>0 and visible:
 		introduced = true
@@ -146,16 +299,159 @@ func _physics_process(delta: float) -> void:
 func _recover(delta: float) -> void:
 	if health <= 0 or health >= max_health or down_left > 0 or act != Act.FREE or mode not in [Mode.PATROL,Mode.RETURN,Mode.INVESTIGATE]:
 		recovery = 0.0
+		peace = 0
 		return
-	recovery += delta * RECOVERY_PER_SECOND
+	peace = minf(10+delta,peace+delta)
+	recovery += clampf(peace-10,0,delta) * RECOVERY_PER_SECOND
 	var gain := floori(recovery + 0.000001)
 	if gain == 0: return
 	health = mini(max_health,health + gain)
 	recovery = 0.0 if health == max_health else maxf(0.0,recovery - gain)
 	status_changed.emit()
 
+
+func shield_axis() -> Vector2:
+	return global_position.direction_to(shield_source if shield_road==Vector2.ZERO else lanes.edges[shield_road])
+
+func _near_lane(road: Vector2) -> bool:
+	return lanes.mouth(actor.global_position)==road or lanes.at_entrance(road,actor.global_position)
+
+# Lane bait and stalled pursuit consume the same defensive cooldown.
+func on_lane_hit(travel: Vector2) -> void:
+	if shield_cooldown>0 or peek_count<1 or health<=0 or down_left>0 or act==Act.HOLD or pursuing_decoy: return
+	if not encounter.can_engage() or (withdraw<=0 and mode not in [Mode.CHASE,Mode.SEARCH]): return
+	if not _near_lane(peek_road): return
+	var axis := global_position.direction_to(lanes.edges[peek_road])
+	if axis.dot(-travel.normalized()) < cos(SHIELD_HALF)-.00001: return
+	raise_shield(lanes.edges[peek_road],peek_road)
+
+func raise_shield(source: Vector2, road := Vector2.ZERO) -> void:
+	if shield_cooldown>0 or source==global_position: return
+	shield_road = road
+	shield_source = source
+	shield_left = SHIELD_DURATION
+	shield_cooldown = SHIELD_COOLDOWN
+
+# Clip to the first solid obstacle before testing the exposed arc.
+func shield_contact(start: Vector2, end: Vector2) -> Vector2:
+	if shield_left<=0 or start==end or down_left>0 or health<=0: return Vector2.INF
+	# The chassis moves before projectiles and can sweep the rim over a shot.
+	var from := start
+	var inside := start.distance_squared_to(global_position)<SHIELD_RADIUS*SHIELD_RADIUS
+	if inside:
+		if (start-global_position).dot(end-start)>=0: return Vector2.INF
+		# Test the entry point, so a flank shot cannot be caught inside the arc.
+		from -= start.direction_to(end)*SHIELD_RADIUS*2
+	var t := Geometry2D.segment_intersects_circle(from,end,global_position,SHIELD_RADIUS)
+	if t<0: return Vector2.INF
+	var contact := from.lerp(end,t)
+	var axis := global_position.direction_to(contact)
+	if axis.dot(end-start)>=0 or axis.dot(shield_axis())<cos(SHIELD_HALF)-.00001: return Vector2.INF
+	_art.shield_hit(axis)
+	return start if inside else contact
+
+func _forget_peeks() -> void:
+	peek_left = 0
+	peek_road = Vector2.ZERO
+	peek_count = 0
+	peek_out = false
+	watch_point = Vector2.ZERO
+
+func _observe_peek(point: Vector2) -> void:
+	if down_left > 0 or act == Act.HOLD or actor.tow_source == self: return
+	var road := lanes.mouth(point)
+	if road.is_finite():
+		if road != peek_road:
+			_forget_peeks()
+			peek_road = road
+		elif peek_out:
+			peek_count = mini(PEEK_LIMIT,peek_count+1)
+			peek_out = false
+		peek_left = PEEK_WINDOW
+	elif peek_left > 0:
+		if peek_count < PEEK_LIMIT and lanes.depth_outside(peek_road,point) >= 2:
+			peek_out = true
+
+func _back_off() -> void:
+	disengage()
+	withdraw = 5
+	lane_wait = 0
+	if peek_count == PEEK_LIMIT:
+		# Reuse the same lookout on a quick return so bait cannot push us farther away.
+		if watch_point == Vector2.ZERO: watch_point = lanes.watch_position(self,peek_road)
+		rotation = global_position.angle_to_point(lanes.edges[peek_road])
+	else:
+		_forget_peeks()
+	# Move the return waypoint along the circuit, away from the entrance.
+	_distance = _return_offset(fposmod(_distance+90,_route.get_baked_length()))
+
+func _still_sheltered(point: Vector2) -> bool:
+	return lanes.mouth(point).is_finite() or (peek_count==PEEK_LIMIT and lanes.at_entrance(peek_road,point))
+
+func begin_chase(announce := true) -> void:
+	if withdraw > 0:
+		if peek_count==PEEK_LIMIT and not sees_actor(): return
+		if _still_sheltered(actor.global_position): return
+		withdraw = 0
+		if peek_count==PEEK_LIMIT:
+			peek_out = true
+			peek_left = PEEK_WINDOW
+	super(announce)
+
+func investigate(origin: Vector2, epoch := -1) -> void:
+	if withdraw > 0 and (peek_count==PEEK_LIMIT or _still_sheltered(origin)): return
+	super(origin,epoch)
+
+func _guard_lane(delta: float) -> bool:
+	if mode == Mode.ESCORT or encounter.on_assignment(self) or not encounter.can_engage(): return false
+	if peek_count==PEEK_LIMIT and not peek_out and withdraw<=0:
+		_back_off()
+	if withdraw > 0:
+		if peek_count==PEEK_LIMIT:
+			if sees_actor() and not _still_sheltered(actor.global_position):
+				begin_chase(false)
+				return false
+			if global_position.distance_to(watch_point)>1:
+				move_toward_point(watch_point,delta)
+			rotation = global_position.angle_to_point(lanes.edges[peek_road])
+			return true
+		if sees_actor() and not _still_sheltered(actor.global_position):
+			withdraw = 0
+			return false
+		var home := _start + _route.sample_baked(_distance)
+		move_toward_point(encounter.door_waypoint(self,home),delta)
+		return true
+	if mode not in [Mode.CHASE,Mode.SEARCH,Mode.INVESTIGATE]: return false
+	var target := sound_origin if mode==Mode.INVESTIGATE else last_seen
+	if mode==Mode.CHASE and not pursuing_decoy and sees_actor(): target = actor.global_position
+	var road := lanes.mouth(target)
+	if not road.is_finite() or road.distance_to(global_position)>65:
+		lane_wait = maxf(0,lane_wait-delta*.5)
+		return false
+	lane_wait += delta
+	if lane_wait >= 1.6:
+		_back_off()
+	elif mode==Mode.CHASE and not pursuing_decoy and sees_actor():
+		attack_wait = maxf(0,attack_wait-delta)
+		rotation = global_position.angle_to_point(target)
+		last_seen = target
+		plan_attack(target-global_position,delta)
+	else:
+		rotation = global_position.angle_to_point(target)+sin(lane_wait*4)*.5
+	return true
+
 func _update_behavior(delta: float) -> void:
 	if act == Act.FREE:
+		if rest > 0 or _guard_lane(delta) or tactics.steer(self,delta): return
+		if pursuing_decoy and encounter.decoy and global_position.distance_to(encounter.decoy.global_position)<=attack_radius:
+			lure_time += delta
+			if lure_time >= [1.2,.6,.3][fooled]:
+				fooled = mini(2,fooled+1)
+				provoked_chase = true
+				pursuing_decoy = false
+				lure_time = 0
+				memory_left = minf(memory_left,2)
+		else: lure_time = 0
 		super(delta)
 		return
 	if not encounter.can_engage() or actor.being_escorted:
@@ -165,9 +461,11 @@ func _update_behavior(delta: float) -> void:
 	left = maxf(0,left-delta)
 	var offset := actor.global_position-global_position
 	if act == Act.BREACH:
-		if panel.opened or global_position.distance_to(panel.global_position)>85:
+		if panel.opened: tactics.opened(self,panel)
+		if panel.breached or (panel.opened and not tactics.forcing(self,panel)) or global_position.distance_to(panel.global_position)>85:
 			act = Act.FREE
 		elif left<=0:
+			_art.resolve(self,panel.global_position,true)
 			panel.break_panel()
 			act = Act.FREE
 		if act == Act.FREE: panel = null
@@ -184,59 +482,189 @@ func _update_behavior(delta: float) -> void:
 			else: _cycle()
 		return
 	if act == Act.CHARGE:
-		var hit := move_and_collide(aim*active_delta*210)
-		if hit or left<=0:
-			if hit and hit.get_collider()==actor:
-				encounter.damage_player(22)
-				actor._land_fall(Actor.Posture.SUPINE,true)
-			elif hit:
-				down_duration = 2.4
-				down_left = down_duration
-			release()
-			face_last_sighting()
+		_advance_charge(active_delta)
 		return
 	if actor.invisible_left>0 or not has_line_to(actor.global_position):
-		release()
+		_finish(false)
 		return
+	if act == Act.WINDUP and left>.3:
+		aim = aim.rotated(clampf(aim.angle_to(offset),-delta*1.8,delta*1.8))
+		rotation = aim.angle()
+		last_seen = actor.global_position
 	if left>0: return
+	if act == Act.WINDUP:
+		act = Act.CHARGE
+		left = charge_duration()
+		return
+	_resolve_strike(offset)
+
+func _clear_stool(seat: Stool, direction: Vector2) -> bool:
+	var start := seat.global_position
+	seat.kick(direction,start-global_position,hull_radius+safe_margin)
+	return seat.global_position!=start
+
+func _travel_target(target: Vector2, delta: float) -> Vector2:
+	var goal := super(target,delta)
+	if mode!=Mode.CHASE or goal!=target or not goal.is_finite() or tactics.move!=Tactics.Move.NONE: return goal
+	# Approach the first movable obstacle before the grid routes around it.
+	var toward := goal-global_position
+	var hit := move_and_collide(toward,true)
+	if hit and hit.get_collider() is Stool:
+		var travel := hit.get_travel()
+		if travel.length()>2.0: return global_position+travel.limit_length(travel.length()-1.0)
+		_clear_stool(hit.get_collider(),toward)
+	return goal
+
+func _advance_charge(delta: float) -> void:
+	var hit := move_and_collide(aim*delta*CHARGE_SPEED)
+	# Each successful push clears that seat from the remaining sweep.
+	while hit and hit.get_collider() is Stool and _clear_stool(hit.get_collider(),aim):
+		hit = move_and_collide(hit.get_remainder())
+	if not hit and left>0: return
+	var obstacle = hit.get_collider() if hit else null
+	if obstacle == lanes.barrier:
+		release()
+		_back_off()
+		return
+	_art.resolve(self,hit.get_position() if hit else global_position,hit!=null)
+	var landed := false
+	if obstacle == actor:
+		landed = actor.invisible_left <= 0 and not _dodged()
+		if landed:
+			_hit_player(22,true,aim*14)
+	elif obstacle:
+		var door = obstacle if obstacle in world.openables else obstacle.get_parent()
+		if obstacle in encounter.units:
+			obstacle.take_hit(0,true,2)
+		elif door in world.openables and door!=encounter.exit_gate and door.has_method("break_panel"):
+			door.break_panel()
+		else:
+			heat = minf(100,heat+30)
+			down_duration = 3
+			down_left = down_duration
+	_finish(landed)
+	face_last_sighting()
+
+func pickup_point(target: Vector2) -> Vector2:
+	var road := lanes.mouth(target)
+	if not road.is_finite(): return target
+	if global_position.distance_to(target) <= attack_radius and has_line_to(target):
+		return global_position
+	# The chassis stops outside the barrier. Test the tether from there, not through the wall.
+	var entrance: Vector2 = lanes.edges[road].move_toward(road,hull_radius+1.0)
+	if entrance.distance_to(target) > attack_radius or not sight.room.clear_between(entrance,target,eye_height):
+		return Vector2.INF
+	return entrance
+
+func _hit_player(damage: float, knockdown: bool, shove := Vector2.ZERO) -> void:
+	var depleted: bool = encounter.damage_player(damage)>0 and actor.stamina==0
+	if not shove.is_zero_approx(): actor.perform_motion(shove)
+	if knockdown: actor._land_fall(Actor.Posture.SUPINE,true)
+	if depleted: encounter.try_iron_escort(true)
+
+func _dodged() -> bool:
+	return actor.step.active or actor.dodge_attack()
+
+func _resolve_strike(offset: Vector2) -> void:
+	var distance := offset.length()
+	var hit := false
 	match act:
-		Act.CLAW:
-			if Geometry2D.get_closest_point_to_segment(offset,Vector2.ZERO,aim).distance_to(offset)<12 and not actor.step.active: grab()
-			if act == Act.HOLD: return
+		Act.CLAW,Act.JAB,Act.LEAD:
+			var near := Geometry2D.get_closest_point_to_segment(offset,Vector2.ZERO,aim)
+			if near.distance_to(offset)<claw_width() and not lanes.mouth(actor.global_position).is_finite() and not _dodged():
+				_art.resolve(self,actor.global_position,true)
+				grab()
+				if act == Act.HOLD:
+					misses = 0
+					return
+			_art.resolve(self,global_position+aim,false)
 		Act.PULSE:
-			if offset.length()<=96:
+			hit = distance<=PULSE_RADIUS and not _dodged()
+			_art.resolve(self,actor.global_position,hit)
+			if hit:
 				actor.cancel_cast()
 				actor.mana = maxf(0,actor.mana-15)
-		Act.SWEEP:
-			if offset.length()<=47 and offset.dot(aim)>=0:
-				encounter.damage_player(14)
-				actor._land_fall(Actor.Posture.SUPINE,true)
-		Act.WINDUP:
-			act = Act.CHARGE
-			left = minf(.84,(global_position.distance_to(last_seen)+8.0)/210.0)
-			return
+				actor.delay_active_spells(2)
+		Act.SWEEP,Act.HAMMER:
+			var slam := act==Act.HAMMER
+			var inside := distance<=HAMMER_RADIUS if slam else distance<=SWEEP_RADIUS and absf(aim.angle_to(offset))<=SWEEP_HALF
+			hit = inside and not _dodged()
+			_art.resolve(self,actor.global_position,hit)
+			if hit:
+				var damage := (25 if distance<=CORE_RADIUS else 10) if slam else 16
+				_hit_player(damage,not slam or actor.posture in [Actor.Posture.STANDING,Actor.Posture.CROUCHING])
+	_finish(hit)
+
+func _finish(hit: bool) -> void:
+	var move := act
 	release()
+	misses = 0 if hit else mini(2,misses+1)
+	if mode==Mode.ESCORT: return
+	if move==Act.HAMMER or (move==Act.SWEEP and not hit):
+		rest = 1.8 if move==Act.HAMMER else 1.2
+		attack_wait = 0
+	elif move==Act.SWEEP and hit and phase>=2:
+		follow = true
+		attack_wait = .45
+
+func finish_anchor(hit: bool) -> void:
+	_finish(hit)
+	attack_wait = .75 if hit else 1.2
+
+func claw_width() -> float:
+	return 7.0 if act == Act.JAB else CLAW_RADIUS
+
+func windup_time() -> float:
+	return MOVES[act].x if MOVES.has(act) else STRIKE_TIME
+
+func charge_duration() -> float:
+	return minf(.84,(global_position.distance_to(last_seen)+8.0)/CHARGE_SPEED)
+
+func _offer(pool: Dictionary, move: Act, weight: float) -> void:
+	if cooldowns.get(move,0.0)<=0: pool[move] = weight
 
 func plan_attack(offset: Vector2, delta: float) -> bool:
-	# Door steering may already have committed this tick to a breach.
-	if act == Act.BREACH: return true
-	distant = distant+delta if offset.length()>attack_radius else 0.0
-	if attack_wait>0: return false
-	if distant>=1.5:
-		# Check the full hull only before committing. A late dodge can still bait a crash.
-		var obstacle := move_and_collide(offset,true)
-		if obstacle and obstacle.get_collider() != actor: return false
-		act = Act.WINDUP
-		distant = 0
-	elif offset.length()<=attack_radius:
-		act = [Act.CLAW,Act.SWEEP,Act.CLAW,Act.PULSE][turn]
-		if act == Act.SWEEP and offset.length()>44: act=Act.CLAW
-		turn = (turn+1)%4
-	else: return false
-	rotation = offset.angle()
-	aim = offset.normalized()
-	if act == Act.CLAW: aim *= minf(98,offset.length()+10)
-	left = .9 if act == Act.WINDUP else .72
+	if act != Act.FREE or special.phase != special.Phase.IDLE or rest>0: return true
+	var d := offset.length()
+	distant = distant+delta if d>attack_radius else 0.0
+	if attack_wait>0 or d<.001: return false
+	var pool := {}
+	var branch := lanes.mouth(actor.global_position).is_finite()
+	var weak := actor.posture==Actor.Posture.SUPINE or actor.stamina<35
+	var area := misses>=2
+	if d<=PULSE_RADIUS and (actor.casting or actor.mana>=15):
+		_offer(pool,Act.PULSE,14 if actor.casting else 1)
+	if phase>=2 and d>44 and d<=special.IRON_RANGE and special.cooldown<=0 and not is_instance_valid(actor.tow_source):
+		_offer(pool,Act.ANCHOR,6 if d>attack_radius or branch else 2)
+	if not branch:
+		if d<=attack_radius:
+			_offer(pool,Act.CLAW,8 if weak else 3)
+			_offer(pool,Act.JAB,2 if d<40 else 1)
+			if phase>=2 and _track.length()>8: _offer(pool,Act.LEAD,7)
+		if d<=SWEEP_RADIUS: _offer(pool,Act.SWEEP,15 if area else 5)
+		if d<=HAMMER_RADIUS and phase>=2: _offer(pool,Act.HAMMER,14 if area else 4)
+		if distant>=.8 and d<175 and cooldowns.get(Act.WINDUP,0.0)<=0:
+			var obstacle := move_and_collide(offset,true)
+			if not obstacle or obstacle.get_collider()==actor: _offer(pool,Act.WINDUP,6)
+	if pool.is_empty(): return false
+	var pick: Act = Act.CLAW if follow and pool.has(Act.CLAW) else pool.keys()[encounter.rng.rand_weighted(PackedFloat32Array(pool.values()))]
+	return _start_attack(pick,offset)
+
+func _start_attack(move: Act, offset: Vector2) -> bool:
+	if move==Act.ANCHOR:
+		if not special.begin(self,offset): return false
+	else:
+		act = move
+		cooldowns[move] = MOVES[move].y
+		var target := offset + _track*.5 if move==Act.LEAD else offset
+		rotation = target.angle()
+		aim = Vector2.RIGHT.rotated(rotation)
+		if act in [Act.CLAW,Act.LEAD,Act.JAB]: aim *= minf(98,target.length()+10)
+		left = windup_time()
+	heat = minf(100,heat+MOVES[move].z)
+	idle_heat = 0
+	distant = 0
+	follow = false
 	echo_action = true
 	return true
 
@@ -244,48 +672,19 @@ func _box_action(delta: float) -> void:
 	_animate_travel(delta,0)
 
 func description() -> String:
-	return super()+"\n捕缚强化  %d / 4" % upgrade
+	return super()+"\n阶段 %d · 热量 %d / 100" % [phase,roundi(heat)]+"\n捕缚强化  %d / 4" % upgrade
+
+func unit_portrait() -> Texture2D:
+	return _art.portrait
 
 func _draw() -> void:
-	draw_set_transform(Vector2.ZERO,-global_rotation)
-	var point := actor.global_position-global_position
-	var hot := Color("#fff2a4") if fault>0 else Amber
-	if health<=0: hot=Steel
-	if act == Act.PULSE: draw_arc(Vector2.ZERO,96,0,TAU,64,Color("#ba9eff"),1.3)
-	if act == Act.SWEEP: draw_arc(Vector2.ZERO,47,rotation-PI/2,rotation+PI/2,32,Amber,2)
-	if act in [Act.CLAW,Act.WINDUP]:
-		var end := aim if act==Act.CLAW else aim*176
-		draw_line(Vector2.ZERO,end,Color("#ff76582e"),18)
-		draw_line(Vector2.ZERO,end,Color("#ff8769"),.8)
-		draw_arc(end,9,0,TAU,24,Amber,1)
-	if act == Act.BREACH:
-		var hit: Vector2 = panel.global_position-global_position
-		draw_line(Vector2.ZERO,hit,Amber,2)
-		draw_arc(hit,13,-PI*.5,TAU*(1-left/4)-PI*.5,32,Amber,2)
-	draw_circle(Vector2(0,6),14,Color("#0d102482"))
-	for side in [-1,1]:
-		var foot := Vector2(6*side,7+roundf(sin(_drive_phase)*_drive*2*side))
-		draw_rect(Rect2(foot-Vector2(4,4),Vector2(9,10)),Ink)
-		draw_rect(Rect2(foot-Vector2(3,3),Vector2(7,6)),Steel)
-		var arm := Vector2(13*side,-5)
-		var claw := arm+Vector2(2*side,11)
-		if act==Act.HOLD: claw=point+Vector2(side*4,0)
-		elif act==Act.CLAW: claw=claw.lerp(aim,clampf(1-left/.2,0,1))
-		var elbow := arm.lerp(claw,.5)+Vector2(side*5,2)
-		for width in [6,3]:
-			draw_polyline(PackedVector2Array([arm,elbow,claw]),Ink if width==6 else Steel,width)
-		draw_circle(claw,3,Ink)
-		draw_circle(claw,1.7,hot)
-		draw_rect(Rect2(arm-Vector2(5,7),Vector2(10,13)),Ink)
-		draw_rect(Rect2(arm-Vector2(4,6),Vector2(8,10)),Steel)
-		draw_rect(Rect2(arm-Vector2(4,6),Vector2(8,2)),hot)
-	draw_rect(Rect2(-10,-11,20,19),Ink)
-	draw_rect(Rect2(-8,-9,16,14),Color("#a9bfcb") if _flash_left>0 else Steel)
-	draw_rect(Rect2(-6,-16,12,9),Ink)
-	draw_rect(Rect2(-4,-13,8,2),hot)
-	draw_circle(Vector2.ZERO,7,Ink)
-	draw_circle(Vector2.ZERO,5.6,Color(hot,.5))
-	draw_circle(Vector2.ZERO,3.5,hot)
-	draw_circle(Vector2.ZERO,1.8,Color.WHITE)
-	for i in upgrade: draw_rect(Rect2(-7+i*4,6,3,1.4),hot)
-	_draw_status(-21)
+	_art.paint(self)
+	draw_set_transform(Vector2.ZERO)
+	special.draw(self)
+	var lift := 7 if down_left>0 else 0
+	draw_set_transform(Vector2(0,-lift).rotated(-global_rotation),-global_rotation)
+	_draw_status(-24+lift)
+	if health>0:
+		var shade := Color("#ff5346") if overheat>0 or phase==3 else Color("#ff9044") if phase==2 else Color("#ffd064")
+		draw_rect(Rect2(-9,-21+lift,18,1.6),Color("#161e29"))
+		draw_rect(Rect2(-9,-21+lift,18*(overheat/5 if overheat>0 else heat/100),1.6),shade)

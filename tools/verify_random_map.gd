@@ -206,6 +206,7 @@ func run() -> void:
 		for tick in 200: gate.advance(1.0/60,actor)
 		check(gate.opened and not stage.escaped,"card scan")
 		actor.global_position = gate.to_global(Vector2(0,18))
+		check(not actor.blink_allowed.call(gate.to_global(Vector2(0,-36))),"no blink through scanned exit "+str(plan.exit_direction))
 		actor.perform_motion(plan.exit_direction*56.0)
 		stage._physics_process(0.016)
 		check(stage.escaped and stage.report.visible,"cross exit "+str(plan.exit_direction))

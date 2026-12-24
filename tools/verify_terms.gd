@@ -35,11 +35,13 @@ func check_opening() -> void:
 		rules.value=step
 		var choice:={"mask":1,"finger":1,"harness":1,"heels":1,"sleeve":2,"extra":3,"suit":2,"shackles":1}
 		rules.prune(choice)
-		check(not choice.has("shackles") and choice.has("mask")== (step<70) and choice.has("harness")== (step<40) and choice.has("sleeve")== (step<90) and choice.has("suit")== (step<100),"equipment pool gate")
+		check(not choice.has("shackles") and choice.has("mask")== (step<70) and choice.has("harness")== (step<40) and choice.has("sleeve")== (step<90) and choice.get("suit")==2,"equipment pool gate")
+		check(rules.unavailable("suit",1,choice).is_empty()==(step<100),"type I is redundant only at full alert")
 		for run_seed in 12:
 			body=Alert.Body.new()
 			body.primary_family=Alert.Binding.Family.ROPE if run_seed&1 else Alert.Binding.Family.LEATHER
 			rules.opening(body,choice,run_seed)
+			check(body.sealed_suit,"explicit type II at every alert")
 			for pair in [["mask",&"eyes"],["finger",&"fingers"],["sleeve",&"armbinder"],["heels",&"footwear"],["harness",&"mouth"],["suit",&"suit"]]:
 				check(not choice.has(pair[0]) or body.is_worn(pair[1]),"issue "+pair[0])
 			body.free()

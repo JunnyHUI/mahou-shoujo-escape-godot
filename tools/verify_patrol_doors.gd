@@ -358,6 +358,36 @@ func check_repeated_closing(enc) -> void:
 	check(not hinge.is_gripped() and hinge.to_local(box.global_position).y > 0, "push past a partly held leaf")
 	check(actor.global_position.distance_to(held) > 1.0 and not box.has_line_to(actor.global_position) and box.last_seen == observed, "screening leaf still blocks sight")
 
+func check_sighting_at_door(enc) -> void:
+	var actor = enc.actor
+	var origin: Vector2 = actor.global_position
+	var drone: Patrol = enc._create_unit(Patrol.Kind.DRONE)
+	drone.set_physics_process(false)
+	for door in enc._doors_by_room["试制间"]:
+		var side: float = enc._inside_side(door)
+		actor.global_position = door.to_global(Vector2(-3,side*45))
+		drone.global_position = door.to_global(Vector2(-3,-side*35))
+		drone._start = door.to_global(Vector2(-3,side*60))
+		drone._distance = 0.0
+		drone.mode = Patrol.Mode.RETURN
+		drone.rotation = drone.global_position.angle_to_point(actor.global_position)
+		drone.spotted_for = 0.0
+		await physics_frame
+		var openings := 0
+		for tick in 100:
+			var was_open: bool = door.opened
+			drone._update_behavior(1.0/60)
+			if door.opened and not was_open: openings += 1
+			enc._close_passages()
+		check(openings==1 and drone.mode==Patrol.Mode.CHASE,"one opening while confirming workshop sighting")
+		check(door.to_local(drone.global_position).y*side>0,"pursuer crosses after confirming sighting")
+		drone.disengage()
+		drone.global_position = door.to_global(Vector2(-3,side*75))
+		enc._close_passages()
+		check(door.is_closed(),"close when the sighting and crossing end")
+	actor.global_position = origin
+	drone.free()
+
 func check_exit_reversals() -> void:
 	# These sight lines depend on room growth and furniture placement.
 	unload_current_scene()
@@ -416,6 +446,7 @@ func check_exit_reversals() -> void:
 		door.close_for_enemy(actor)
 	await check_chase_queue(enc)
 	await check_mixed_traffic(enc)
+	await check_sighting_at_door(enc)
 
 func check_mixed_traffic(enc) -> void:
 	const Dt := 1.0 / 60.0

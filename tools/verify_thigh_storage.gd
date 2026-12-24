@@ -9,6 +9,7 @@ const Second := First + 1
 
 func give(p, item, hand := Left) -> void:
 	check(p.inventory.receive(item, hand, p.held_height(hand), p.held_height(hand)), "thigh: hand fixture")
+	check(p.inventory.item_at(hand) == item, "thigh: fixture must reach the requested hand without merging")
 
 func fitted(p, ratio: float) -> bool:
 	var piece = p.body.binding_at(Root)
@@ -137,15 +138,16 @@ func run() -> void:
 	check(bag.thigh_count()==0 and current_scene.pickups.any(func(node):return node.item==last),"thigh: drop on last removal")
 	b.equip_binding(&"above_knee")
 	give(p,Loot.garter())
+	# The right hand still holds a restraint key after reloading and emptying both slots.
 	check(p.equip_garter(),"thigh: other thigh sites do not block equipping")
-	give(p,Loot.restraint_key())
+	give(p,Loot.master_key())
 	check(p.move_thigh(Left,First),"thigh: supply before removal")
 	var old_ring = bag.garter
 	var remembered = b.inspection_snapshot()
 	check(p.escape.can_untie(Root) and b.take_off(Root),"garter: removable by hand")
 	b.restore_missing(remembered)
 	check(not b.wears_garter() and not bag.garter and bag.thigh_count()==0 and current_scene.pickups.any(func(node):return node.item==old_ring),"garter: no duplication at inspection")
-	give(p,Loot.restraint_key())
+	give(p,Loot.master_key())
 	check(p.move_thigh(Left,First),"thigh: above knee only")
 	b.equip_binding(b.Binding.SUIT_FRONT)
 	check(not b.thigh_storage_site() and not p.take_from_thigh(First) and bag.thigh_count()==1,"thigh: inaccessible under suit")

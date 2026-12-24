@@ -2,6 +2,7 @@ extends RefCounted
 
 # One ID per skill. Tape rarity and learned rank are independent.
 const Firearm := preload("res://player/magic_firearm.gd")
+const MIRACLE_SECONDS := 10.0
 const BASE_SLOTS := 3
 const MAX_SLOTS := 18
 const MAX_EXTRA := MAX_SLOTS - BASE_SLOTS
@@ -29,7 +30,7 @@ const COST := {&"home":1,&"swift":1,&"eye":2,&"sense":2,&"reserve":1,&"breath":2
 	&"affinity":2,&"current":3,&"focus":2,&"stride":1,&"patience":2,&"wave":1,&"balance":2,&"projection":2,
 	&"toes":2,&"endurance":2,&"lucid":2,&"pyramid":1,&"contortion":3,&"luck":1,&"speaker":1,&"ecstasy":4,&"firearms":3,&"miracle":0}
 const RANKS := {
-	&"miracle":["星辉满时变身 15 秒，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。","变身期间免疫新增拘束，瞬发法术，\n魔力消耗减半。","变身期间可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。"],
+	&"miracle":["星辉满时变身 %d 秒，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。" % MIRACLE_SECONDS,"变身期间免疫新增拘束，瞬发法术，\n魔力消耗减半。","变身期间可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。"],
 	&"ecstasy":["快感不足一半时，越低越难施法。","高潮时损失的魔力减半。","高潮后获得「大贤者」，上限 1 层。\n下次施法不限部位，必定成功。"],
 	&"plumber":["本局多生成 1 条通风管道。","本局多生成 2 条通风管道。","本局多生成 2 条通风管道。发现通风口时，显示出口房间。"],
 	&"speaker":["战败后播放《关羽之歌》至收押完毕。","近身打附带随机肘击音效。","战斗中，体力 ≤25% 时播放《雨爱》。"],

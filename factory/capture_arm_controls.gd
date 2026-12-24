@@ -63,7 +63,8 @@ func detach() -> void:
 func _layout() -> void:
 	var area := Field.rect(get_viewport_rect().size)
 	var at: Vector2 = actor.get_global_transform_with_canvas().origin
-	var x := at.x+88 if at.x+size.x+102 < area.end.x else at.x-size.x-88
+	var prefer_left: bool = arm is CharacterBody2D and arm.global_position.x>actor.global_position.x and at.x-size.x-88>=6
+	var x := at.x+88 if not prefer_left and at.x+size.x+102 < area.end.x else at.x-size.x-88
 	var panel := Vector2(x,at.y-95).clamp(Vector2(6,Field.HEADER+4),area.end-size-Vector2(6,6)).round()
 	board.size = Vector2(minf(570,area.size.x-24),216)
 	var origin := Vector2(area.get_center().x-board.size.x*.5,area.end.y-board.size.y-82).round()

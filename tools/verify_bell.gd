@@ -185,6 +185,13 @@ func run() -> void:
 	b.equip_binding(&"nipples",Kind.BELL_RING)
 	await process_frame
 	check(panel.rings.texture == panel.BellArt,"portrait")
+	var family = b.primary_family
+	b.primary_family = State.Binding.Family.LEATHER
+	b.equip_binding(&"nipples_outer",Kind.BELT,false,false,false,true)
+	check(panel.bell_mount.current == panel.ChestLayers.get_frame_texture(&"tension_rings", panel.RingFrame.BELT) and panel.ring_material.get_shader_parameter("pendant_only"),"belt cutout with swinging bells")
+	b._remove_binding(&"nipples_outer")
+	b.primary_family = family
+	check(not panel.bell_mount.current and not panel.ring_material.get_shader_parameter("pendant_only"),"restore standalone bells after belt removal")
 	p.bells.walk(50.0,false,1.0)
 	check(cues == [Cue.BELL_SMALL,Cue.BELL_SMALL,Cue.BELL_SMALL],"three steps")
 	check(panel.bell_speed != 0,"swing")

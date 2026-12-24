@@ -38,7 +38,7 @@ const RULES = {
 	"floor":[5,"地面湿滑","移动时摔倒积蓄增加 %s",[["20%","1"],["40%","2"],["60%","3"],["80%","4"]]],
 	"chest":[5,"箱盖机关","首次开补给箱有 %s 几率触发拘束机关，每轮限 2 次",[["10%","1"],["20%","2"]]],
 	"traps":[6,"加密布防","地板陷阱数量增加 %s",[["25%","1"],["50%","2"],["75%","3"],["100%","4"],["150%","5"]]],
-	"hidden":[6,"隐蔽布防","远处的陷阱色差降低 %s，靠近后恢复",[["50%","1"]]],
+	"hidden":[6,"隐蔽布防","压板、绊线和红外线更难察觉，远处的压板更淡",[["开启","1"]]],
 	"plate_range":[6,"灵敏压板","地板陷阱触发范围扩大 %s",[["15%","1"],["30%","2"],["50%","3"]]],
 	"rearm":[6,"自动复位","压板和绊线触发 %s 后复位",[["120秒","2"],["60秒","3"],["30秒","4"]]],
 	"chain":[6,"连锁机关","触发陷阱时，有 %s 几率追加另一种陷阱效果",[["20%","2"],["40%","3"],["60%","5"]]],
@@ -95,6 +95,14 @@ static func alert_points(alert: int) -> int:
 
 static func effective(raw: int, hardcore: bool) -> int:
 	return raw*2 if hardcore else raw
+
+# Older settlements only recorded the selected rules and opening alert bonus.
+static func settlement_danger(row: Dictionary) -> int:
+	if row.get("danger") is int: return maxi(0,row.danger)
+	if not valid(row.get("terms")): return 0
+	var opening = row.get("alert_danger",0)
+	if not opening is int: return 0
+	return effective(points(row.terms)+opening,row.get("hard",false)==true)
 
 # Cumulative gains in basis points before the common and uncommon reserves.
 static func bonus(score: int) -> Vector2i:

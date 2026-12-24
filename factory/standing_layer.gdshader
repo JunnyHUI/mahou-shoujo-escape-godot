@@ -24,9 +24,11 @@ uniform int thigh_ropes = 0;
 varying vec2 wand_pos;
 #endif
 #ifdef RING_LAYER
+uniform bool pendant_only = false;
 uniform float bell_angle = 0.0;
 #endif
 #ifdef COLLAR_LAYER
+uniform bool over_straps = false;
 uniform float bell_angle = 0.0;
 #endif
 uniform bool rope_rings = false;
@@ -60,9 +62,11 @@ void vertex() {
 		UV += shift * TEXTURE_PIXEL_SIZE;
 	}
 	#ifdef RING_LAYER
+	bool left = p.x < 331.0;
+	if (pendant_only) p += left ? vec2(8.,11.) : vec2(-6.,9.);
 	if (bell_angle != 0.0) {
-		bool left = p.x < 331.0;
 		vec2 pivot = left ? vec2(194.,812.) : vec2(506.,801.);
+		if (pendant_only) pivot = left ? vec2(202.,833.) : vec2(498.,818.);
 		float a = bell_angle * (left ? 1.0 : 0.85) * smoothstep(pivot.y-5.,pivot.y+19.,p.y);
 		vec2 d = p - pivot;
 		p = pivot + vec2(d.x*cos(a)-d.y*sin(a),d.x*sin(a)+d.y*cos(a));
@@ -87,14 +91,38 @@ void vertex() {
 #include "res://factory/motor_light.gdshaderinc"
 uniform float insert_light = 0.0;
 uniform bool upper_band = false;
+uniform bool garter = false;
 #endif
 
 void fragment() {
+#ifdef COLLAR_LAYER
+	if (over_straps) {
+		// Keep the choker and pendant, but let the shoulder straps meet their ring.
+		vec2 collar_px = UV / TEXTURE_PIXEL_SIZE;
+		float edge = min(collar_px.y - 45., length(collar_px - vec2(71.,65.)) - 21.);
+		COLOR.a *= 1. - smoothstep(0., 2., edge);
+	}
+#endif
+#ifdef RING_LAYER
+	if (pendant_only) {
+		vec2 px = UV / TEXTURE_PIXEL_SIZE;
+		vec2 hook = px.x < 192.0 ? vec2(40.,110.) : vec2(350.,97.);
+		COLOR.a *= smoothstep(-2.,0., px.y - hook.y)
+			* (1. - smoothstep(3.,5.,abs(px.x - hook.x)) * (1. - smoothstep(5.,10.,px.y - hook.y)));
+	}
+#endif
 #ifdef INSERT_LAYER
 	vec2 pixel = UV / TEXTURE_PIXEL_SIZE;
 	COLOR.rgb = motor_light(COLOR.rgb, pixel - vec2(104.5,97.0), insert_light);
 	// Fade the backing cloth before the upper thigh plate, including its knot.
-	if (upper_band) {
+	if (garter) {
+		// The single-leg strap sits higher than the paired belts, beside the tip.
+		float side = 89.0 + (pixel.y - 105.0) * 0.24;
+		float fade = smoothstep(102.0, 112.0, pixel.y);
+		COLOR.a *= mix(1.0, smoothstep(side - 5.0, side, pixel.x), fade);
+		float end = 142.0 - smoothstep(6.0, 32.0, abs(pixel.x - 104.5)) * 20.0;
+		COLOR.a *= 1.0 - smoothstep(end, end + 5.0, pixel.y);
+	} else if (upper_band) {
 		float hem = 145.0 - min(30.0, abs(pixel.x - 104.5) * 0.46);
 		COLOR.a *= 1.0 - smoothstep(hem, hem + 7.0, pixel.y);
 	}

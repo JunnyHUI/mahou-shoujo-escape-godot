@@ -6,7 +6,7 @@ const Costume := preload("res://factory/art/miracle.png")
 const Emblem := preload("res://factory/art/miracle_icon.svg")
 const Gold := Color("#ffe098")
 const Lilac := Color("#c7a4ff")
-const Duration := 15.0
+const Duration := preload("res://player/skills.gd").MIRACLE_SECONDS
 const Charge := 0.55
 const Beam := 2.0
 var stage

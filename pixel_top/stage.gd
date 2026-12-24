@@ -96,7 +96,8 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	elif subject is SceneFurnishing:kind=subject.kind
 	elif subject is Patrol:
 		if subject.kind==Patrol.Kind.TURRET:return info
-		kind="patrol-drone" if subject.kind==Patrol.Kind.DRONE else "patrol-box"
+		if subject.iron:kind="patrol-iron"
+		else:kind="patrol-drone" if subject.kind==Patrol.Kind.DRONE else "patrol-box"
 	elif subject is Rect2:kind="wall"
 	elif not subject is Node:return info
 	elif subject==bed:kind="cot"
@@ -110,7 +111,7 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	if pixel_info.size()==3:pixel_info.append("")
 	if subject is WallCrevice:
 		pixel_info[2] = preload("res://pixel_top/crevice.svg")
-	var extension := ".tscn" if kind in ["alarm-gate","crevice","mop-cart","monitor-console","electronic-safe","electronic-safe-open"] else ".glb"
+	var extension := ".tscn" if kind in ["patrol-iron","alarm-gate","crevice","mop-cart","monitor-console","electronic-safe","electronic-safe-open"] else ".glb"
 	pixel_info.append(SceneArt.model(kind+extension))
 	if info.back() is Dictionary:pixel_info.append(info.back())
 	return pixel_info

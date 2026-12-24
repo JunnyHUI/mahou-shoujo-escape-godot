@@ -1,6 +1,9 @@
 extends ColorRect
 
 const Terms := preload("res://factory/terms.gd")
+const Medal := preload("res://factory/medal_art.gd")
+var new_medal := 0
+var medal_message := ""
 
 const Keys := preload("res://factory/key_bindings.gd")
 
@@ -70,7 +73,7 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 	cargo = carried
 	alert = alert_value
 	searched = boxes
-	preview = debug or profile.preset
+	preview = debug
 	before = progress.credit
 	target = mini(Progress.LIMIT, before + progress.unclaimed(cargo.earned(alert)))
 	for entry in tapes.get_children(): entry.free()
@@ -115,7 +118,7 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 	summary = {"date":Time.get_datetime_string_from_system(false,true),"seconds":int(seconds),
 		"terms":Terms.active.duplicate(),"alert_danger":Terms.alert_points(initial),"initial":initial,"alert":alert,"hard":hard,"searched":searched,"before":before,"target":target,
 		"tiers":cargo.tiers.duplicate(),"coins":coins,"alert_bonus":alert_bonus,"bound":paid_bonus,
-		"custody_count":cargo.custody_count,"custody_bonus":reward.custody_bonus,
+		"custody_count":cargo.custody_count,"custody_bonus":reward.custody_bonus,"gross_coins":reward.gross_coins,
 		"spare":spare.duplicate(),"relic_coins":cargo.relics.size()*Progress.Pool.RATES[2],
 		"items":entries.slice(0,item_rows),"bonus":entries.slice(item_rows)}
 	_save()
@@ -168,7 +171,18 @@ func _glow(amount: float) -> void:
 
 func _save() -> void:
 	pending_exit = -1
+	new_medal = 0
+	var previous_best := progress.best_danger()
 	saved = not preview and progress.bank(target,cargo.recordings,cargo,alert,summary)
+	if saved:
+		var best := progress.best_danger()
+		var tier := Progress.medal_tier(best)
+		if tier>Progress.medal_tier(previous_best):
+			new_medal = progress.medal_number(tier)
+			medal_message = tr("获得徽章　%s") % tr(Medal.Titles[Progress.MEDALS.find(tier)])
+		elif tier==100 and best>previous_best:
+			new_medal = best
+			medal_message = tr("徽章新纪录　%d") % best
 	retry.visible = not preview and not saved
 	error = "进度未保存，请重试后再离开。" if retry.visible else ""
 	if is_visible_in_tree(): (retry if retry.visible else home).grab_focus()
@@ -288,6 +302,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Style.make_theme(Body, 19)
 	add_child(page)
+	page.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	page.set_anchors_preset(Control.PRESET_CENTER)
 	page.size = Vector2(980,560)
 	page.position = (size - page.size) * .5
@@ -424,11 +439,15 @@ func _draw_page() -> void:
 	page.draw_rect(Rect2(1,1,978,110),Style.Plate)
 	page.draw_line(Vector2(0,111),Vector2(980,111),Style.Edge)
 	var crest := Vector2(77,56)
-	page.draw_circle(crest,33,Style.Gold,false,1.5,true)
-	page.draw_arc(crest,39,.22,PI-.22,48,Style.Gold,1,true)
-	page.draw_arc(crest,39,PI+.22,TAU-.22,48,Style.Gold,1,true)
-	Style.draw_key(page,crest+Vector2(-10,8),10,-.65,Style.Gold)
-	for side in [-1,1]: Style.spark(page,crest+Vector2(39*side,0),6,Style.Gold)
+	if new_medal:
+		Medal.paint(page,crest,112,new_medal)
+		_text(352,42,medal_message,19,Style.Gold)
+	else:
+		page.draw_circle(crest,33,Style.Gold,false,1.5,true)
+		page.draw_arc(crest,39,.22,PI-.22,48,Style.Gold,1,true)
+		page.draw_arc(crest,39,PI+.22,TAU-.22,48,Style.Gold,1,true)
+		Style.draw_key(page,crest+Vector2(-10,8),10,-.65,Style.Gold)
+		for side in [-1,1]: Style.spark(page,crest+Vector2(39*side,0),6,Style.Gold)
 	_text(141,62 if exit_line else 71,"撤离成功",40,Style.Gold,-1,true)
 	if exit_line: _text(143,92,exit_line,16,Style.Paper)
 	_text(450,42 if tape_scroll.visible else 64,"已打开 %d 个箱柜" % searched,19,Style.Quiet,486)
@@ -477,8 +496,9 @@ func _draw_reward() -> void:
 	var level := Progress.level_at(shown_xp)
 	var full := level == Progress.MAX_LEVEL
 	_text(525,166,"角色等级",26,Style.Paper,-1,true)
-	if preview: _text(693,164,tr("预设局 · 独立进度") if progress.preset else "调试预览 · 不保存",17,Style.Quiet,243)
+	if preview: _text(693,164,"调试预览 · 不保存",17,Style.Quiet,243)
 	elif level > old and saved: _text(734,164,"天赋点 +%d" % (level-old),22,Style.Mint,202)
+	elif progress.preset: _text(693,164,tr("预设局 · 独立进度"),17,Style.Quiet,243)
 	if level > old:
 		_text(527,252,str(old),52,Style.Quiet)
 		page.draw_line(Vector2(620,234),Vector2(689,234),Style.Edge,2)
@@ -511,9 +531,15 @@ func _draw_reward() -> void:
 	if level > old: points = "%d  →  %s" % [Progress.capacity(before),points]
 	_text(716,386,points,22,Style.Mint,220)
 	if shown_xp != target: return
-	if cargo.custody_count and (preview or (saved and coins > 0)):
-		_text(525,457,"收押 %d 次" % cargo.custody_count,17,Style.Quiet)
-		_text(660,457,"魔法币  %d × %.1f → %d" % [coins-summary.custody_bonus,Progress.custody_percent(cargo.custody_count)/100.0,coins],17,Style.Gold,276)
+	var gross: int = summary.gross_coins
+	if (cargo.custody_count or gross > coins) and (preview or (saved and coins > 0)):
+		var formula := str(gross)
+		if cargo.custody_count:
+			var rate := Progress.custody_percent(cargo.custody_count)/100.0
+			formula = "%d × %.1f" % [gross-summary.custody_bonus,rate]
+			if gross > coins: formula += " → %d" % gross
+		_text(525,457,tr("收押 %d 次") % cargo.custody_count if cargo.custody_count else tr("奖励折算"),17,Style.Quiet)
+		_text(660,457,"%s → %d" % [formula,coins],17,Style.Gold,276)
 	if preview or not saved: return
 	if full or coins:
 		_text(525,426,"魔法币",19,Style.Paper)

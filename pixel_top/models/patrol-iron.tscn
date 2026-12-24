@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://pixel_top/models/patrol-iron.glb" id="1_iron"]
+
+[node name="Iron" type="Node3D"]
+metadata/inspection_angles = Vector2(-0.38, 0.22)
+
+[node name="Chassis" parent="." instance=ExtResource("1_iron")]

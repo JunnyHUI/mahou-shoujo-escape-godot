@@ -130,8 +130,39 @@ zh	en	ja
 撤离收益	Escape rewards	脱出報酬
 闪现	Blink	瞬間移動
 耀光	Flare	閃光
-18 级预设局	Lv. 18 preset	Lv.18 プリセット
-独立进度	Separate progress	独立した進行状況
+个人档	Personal	個人
+预设档	Preset	プリセット
+切换到个人档	Switch to personal profile	個人データに切り替え
+切换到预设档	Switch to preset profile	プリセットに切り替え
+徽章	Medals	勲章
+收押徽章	Detention medals	収容勲章
+已解锁  %d / 9　　最高撤离危险值  %d	Unlocked  %d / 9    Best escape danger  %d	獲得  %d / 9　　脱出時の最高危険度  %d
+%s  ·  危险值 %d	%s  ·  Danger %d	%s  ·  危険度 %d
+佩戴	Equip	装着
+摘下	Remove	外す
+危险值 ≥ %d 时撤离	Escape at danger %d or higher	危険度 %d 以上で脱出
+无法读取档案	Could not load profile	データ読込失敗
+佩戴状态未保存，请重新打开徽章页	Reopen medals and try again	勲章画面を開き直してください
+获得徽章　%s	Medal earned: %s	勲章獲得　%s
+徽章新纪录　%d	New medal record  %d	勲章新記録　%d
+收押 %d 次	Captures  %d	収容 %d 回
+奖励折算	Conversion	報酬換算
+铜星	Bronze Star	銅星
+银辉	Silver Glow	銀光
+翠桂	Jade Laurel	翠桂
+霜羽	Frost Feather	霜羽
+幻蝶	Phantom Butterfly	幻蝶
+绯焰	Crimson Flame	緋炎
+日冕	Corona	日輪
+夜之冠	Night Crown	夜の冠
+星月之翼	Astral Wings	星月の翼
+刺破	Puncture	穴を開ける
+用针或锋利的铁片刺破拘束衣	Pierce the suit with a needle or sharp metal shard	針か鋭い鉄片で拘束衣に穴を開ける
+用针或锋利的铁片刺破	Use a needle or sharp metal shard	針か鋭い鉄片で穴を開ける
+已破损 · 可切割手部	Damaged · Cut at the hands	破損・手元を切断可能
+用针或锋利的铁片刺破手部	Pierce the gloves with a needle or sharp metal shard	針か鋭い鉄片で手元に穴を開ける
+挣扎或切割手部	Struggle or cut at the hands	もがくか手元を切断
+已充满电	Fully charged	充電完了
 预设局	Preset	プリセット
 预设局 · 独立进度	Preset · Separate progress	プリセット・独立進行
 拖动窗口，双击复位	Drag to move, double-click to reset	ドラッグで移動、ダブルクリックでリセット

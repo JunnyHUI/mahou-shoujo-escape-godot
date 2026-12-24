@@ -7,6 +7,8 @@ const PATROL_ROOMS := ["监控室", "档案室"]
 const HALL := "环廊"
 const HALF := 30
 const SPUR := 16
+const SPUR_NECK := 33
+const NECK_HALF := 24
 var rng := RandomNumberGenerator.new()
 var plan: Dictionary
 var bounds := {}
@@ -229,7 +231,7 @@ func _exit(d: Array) -> void:
 	d[1] = gate.y
 	d[2] = direction.x!=0
 	d[3] = "基地大门"
-	var across := direction.orthogonal().abs()*24
+	var across := direction.orthogonal().abs()*NECK_HALF
 	_floor(Rect2(gate-across,direction*43+across*2).abs(),"出口")
 	_neck(gate,-direction,length)
 
@@ -258,7 +260,7 @@ func _floor(rect: Rect2, room := HALL) -> void:
 	plan.floors.append([snappedf(rect.position.x,0.1),snappedf(rect.position.y,0.1),snappedf(rect.size.x,0.1),snappedf(rect.size.y,0.1),room])
 
 func _neck(p: Vector2, n: Vector2, length: float) -> Vector2:
-	var across := n.orthogonal().abs()*24
+	var across := n.orthogonal().abs()*NECK_HALF
 	_floor(Rect2(p-across,n*length+across*2).abs())
 	var street := p+n*length
 	mouths.append(street)
@@ -274,13 +276,13 @@ func _room_circuit(door: Vector2, street: Vector2) -> Array:
 func _spur(room: String, p: Vector2, n: Vector2, street: float) -> void:
 	var bend := p+n*rng.randi_range(49,56)
 	var path := [p,bend]
-	_neck(p,n,33)
+	_neck(p,n,SPUR_NECK)
 	if n.y:
 		var side: int = branches[room][1]
 		path.append(bend+Vector2(side*rng.randi_range(100,112),0))
 	path.append(Vector2(path.back().x,street))
 	for i in range(1,path.size()):
-		var start: Vector2 = p+n*33 if i==1 else path[i-1]
+		var start: Vector2 = p+n*SPUR_NECK if i==1 else path[i-1]
 		_floor(Rect2(start,path[i]-start).abs().grow(SPUR))
 	mouths.append(path.back())
 	plan.branches[room] = path

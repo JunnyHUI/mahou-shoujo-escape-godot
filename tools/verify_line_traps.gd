@@ -167,6 +167,16 @@ func run():
 	clear_gear()
 	for slot in [1,2]:p.inventory.remove_at(slot)
 	var wire=wires[1]
+	place(wire,-6)
+	check(p.can_switch_gait() and not p.uses_standing_hop(),"free legs default to walking")
+	p.toggle_gait()
+	check(p.uses_standing_hop() and State.capture(stage).actor.values._free_hop,"unbound hop selection saved")
+	p._prepare_hop(8.0,p.base_move_speed(),false,1.0,p.hop_windup_duration())
+	lines._physics_process(.016)
+	var axis:=Vector2.RIGHT if wire.strip.size.y else Vector2.DOWN
+	check((p.global_position-wire.strip.get_center()).dot(axis)>0 and not wire.spent,"landing segment clears tripwire")
+	p.toggle_gait()
+	check(not p.uses_standing_hop(),"back to walking")
 	place(wire,-14)
 	await physics_frame
 	await process_frame
