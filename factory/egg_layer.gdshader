@@ -25,6 +25,7 @@ void vertex() {
 }
 
 void fragment() {
+#include "res://factory/portrait_guard.gdshaderinc"
 	int unit = int(UV.x * 5.0);
 	if (!middle_band && !behind_wand && (unit == 1 || unit == 2) && point.x > 315.0)
 		COLOR.a *= smoothstep(1392.5, 1393.6, point.y);

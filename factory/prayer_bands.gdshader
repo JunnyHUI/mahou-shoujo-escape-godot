@@ -24,6 +24,7 @@ float loop_distance(vec2 p, vec2 a, vec2 control, vec2 b) {
 }
 
 void fragment() {
+#include "res://factory/portrait_guard.gdshaderinc"
 	vec2 px = TEXTURE_PIXEL_SIZE;
 	vec2 p = UV / px - vec2(300.0, 1120.0);
 	vec2 dx = dFdx(UV);

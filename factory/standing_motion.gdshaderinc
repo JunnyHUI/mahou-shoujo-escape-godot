@@ -1,3 +1,5 @@
+// Portrait atlases reserve a transparent outer margin, even on white costumes.
+#define CLEAR_MARGIN(tex) (texelFetch(tex, ivec2(0), 0).a < 0.1)
 #ifdef PORTRAIT_COMPAT
 #define PLATE_FILTER filter_linear
 #define SAMPLE_PLATE(tex, coords, dx, dy) texture(tex, coords)
@@ -5,14 +7,14 @@
 #define PLATE_FILTER filter_linear_mipmap
 #define SAMPLE_PLATE(tex, coords, dx, dy) textureGrad(tex, coords, dx, dy)
 uniform sampler2D pose_field : filter_linear, repeat_disable;
-uniform sampler2D gaze_field : filter_linear, repeat_disable;
 #ifdef LEG_MOTION_ATLAS
 uniform sampler2D motion_fields : filter_linear, repeat_disable;
 vec4 motion_sample(vec2 uv, vec2 extent, float top) {
 	vec2 pixel = clamp(uv * extent, vec2(0.5), extent - 0.5);
-	return textureLod(motion_fields, (pixel + vec2(0.0, top)) / vec2(128.0, 524.0), 0.0);
+	return textureLod(motion_fields, (pixel + vec2(0.0, top)) / vec2(248.0, 1224.0), 0.0);
 }
 #else
+uniform sampler2D gaze_field : filter_linear, repeat_disable;
 uniform sampler2D chest_field : filter_linear, repeat_disable;
 uniform sampler2D turn_field : filter_linear, repeat_disable;
 #endif
@@ -106,7 +108,12 @@ vec2 standing_position(vec2 p) {
 	if (suit_enabled && (suit_rear || eye_profile == 1)) return result;
 	vec2 eye = (p - vec2(212.0, 250.0)) / vec2(248.0, 100.0);
 	if (eye_profile >= 0 && all(greaterThanEqual(eye, vec2(0.0))) && all(lessThanEqual(eye, vec2(1.0)))) {
-		float weight = textureLod(gaze_field, vec2(eye.x, (float(eye_profile) + eye.y) / 7.0), 0.0).r;
+		vec2 gaze_uv = vec2(eye.x, (float(eye_profile) + eye.y) / 7.0);
+#ifdef LEG_MOTION_ATLAS
+		float weight = motion_sample(gaze_uv, vec2(248.0, 700.0), 524.0).r;
+#else
+		float weight = textureLod(gaze_field, gaze_uv, 0.0).r;
+#endif
 		result += weight * vec2(6.0, 2.7) * look;
 	}
 	return result;

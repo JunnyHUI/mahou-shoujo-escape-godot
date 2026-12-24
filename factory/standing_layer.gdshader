@@ -95,6 +95,7 @@ uniform bool garter = false;
 #endif
 
 void fragment() {
+#include "res://factory/portrait_guard.gdshaderinc"
 #ifdef COLLAR_LAYER
 	if (over_straps) {
 		// Keep the choker and pendant, but let the shoulder straps meet their ring.

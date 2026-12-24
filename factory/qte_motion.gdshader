@@ -54,6 +54,7 @@ vec2 iris_offset(vec2 p) {
 }
 
 void fragment() {
+#include "res://factory/portrait_guard.gdshaderinc"
 	if (back_look != vec2(0.0)) {
 		// Atlas UVs follow the animated face and stay valid on downsampled imports.
 		vec2 atlas = vec2(2048.0, 4096.0);
@@ -64,7 +65,8 @@ void fragment() {
 			COLOR = motion_tint * textureGrad(TEXTURE, UV - iris_offset(p) / atlas, dx, dy);
 		}
 	}
-	if ((hide_upper_band || hide_wrist_band) && textureSize(leather, 0).x > 1) {
+	if ((hide_upper_band || hide_wrist_band) && textureSize(leather, 0) == ivec2(576, 352)
+		&& texelFetch(leather, ivec2(575, 351), 0).a < 0.1) {
 		// Torso and glove are separate atlas islands. Leave filtering margins on both patches.
 		vec2 px = UV / TEXTURE_PIXEL_SIZE;
 		vec2 patch_size = vec2(textureSize(leather, 0));

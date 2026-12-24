@@ -24,6 +24,7 @@ void vertex() {
 }
 
 void fragment() {
+#include "res://factory/portrait_guard.gdshaderinc"
 	vec2 dx = dFdx(UV), dy = dFdy(UV);
 	// Use the same deforming triangles for both variations. Bounds lie in
 	// identical texels on either side of the relevant detail.
