@@ -17,7 +17,34 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	run.call_deferred()
 
+func _check_portable() -> void:
+	var home := "user://prefix_test_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+	var folder := home.path_join("Saves")
+	DirAccess.make_dir_absolute(home)
+	check(Progress.windows_prefix(home,folder) == home.path_join("g2_"),"new user keeps default path")
+	DirAccess.make_dir_absolute(folder)
+	check(Progress.windows_prefix(home,folder) == folder.path_join("g2_"),"empty portable folder on fresh install")
+	var files := ["v0.03_talents.cfg","v0.03_run_1.sav","v0.03_run_1.sav.bak","v0.03_escape_progress_preset.cfg"]
+	for name in files:
+		var f := FileAccess.open(home.path_join(name),FileAccess.WRITE)
+		f.store_string(name)
+		f.close()
+	var old := home.path_join("v0.03_")
+	var moved := folder.path_join("v0.03_")
+	check(Progress.windows_prefix(home,folder) == old,"empty Saves cannot hide existing progress")
+	check(Progress.windows_prefix(home,folder,func(dir): return dir == folder) == moved,"read-only home moves to portable storage")
+	for name in files:
+		check(FileAccess.get_file_as_string(home.path_join(name)) == name and FileAccess.get_file_as_string(folder.path_join(name)) == name,"backup and copy: "+name)
+	check(Progress.windows_prefix(home,folder) == moved,"portable revision survives restart")
+	check(Progress.windows_prefix(home,folder,func(dir): return dir == home) == old,"unwritable portable with previous local save")
+	for name in files:
+		DirAccess.remove_absolute(folder.path_join(name))
+		DirAccess.remove_absolute(home.path_join(name))
+	DirAccess.remove_absolute(folder)
+	DirAccess.remove_absolute(home)
+
 func run() -> void:
+	_check_portable()
 	check(Progress.select_prefix(["g2_run_24.sav","v0.03_talents.cfg"]) == "user://g2_", "prefer published saves")
 	check(Progress.select_prefix(["v0.03_run_5.sav.bak"]) == "user://v0.03_", "revision fallback")
 	var prefix := "user://preset_test_%d_%d_" % [OS.get_process_id(),Time.get_ticks_usec()]

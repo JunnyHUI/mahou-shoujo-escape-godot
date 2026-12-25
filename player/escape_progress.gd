@@ -20,15 +20,63 @@ const PER_LEVEL := 1000
 const MAX_LEVEL := 1 + MAXIMUM - INITIAL
 const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
 # 0.03 shipped with g2_. Some local revision builds used v0.03_ instead.
-static func select_prefix(files: PackedStringArray) -> String:
+static func _save_file(file: String) -> bool:
+	return file.ends_with(".cfg") or file.ends_with(".sav") or file.ends_with(".sav.bak")
+
+static func select_prefix(files: PackedStringArray, folder := "user://", fallback := "g2_") -> String:
 	var revision := false
 	for file in files:
-		if not (file.ends_with(".cfg") or file.ends_with(".sav") or file.ends_with(".sav.bak")): continue
-		if file.begins_with("g2_"): return "user://g2_"
+		if not _save_file(file): continue
+		if file.begins_with("g2_"): return folder.path_join("g2_")
 		if file.begins_with("v0.03_"): revision = true
-	return "user://v0.03_" if revision else "user://g2_"
+	if revision: return folder.path_join("v0.03_")
+	return "" if fallback.is_empty() else folder.path_join(fallback)
 
-static var profile_prefix := select_prefix(DirAccess.get_files_at("user://"))
+static func _writable(folder: String) -> bool:
+	var path := folder.path_join(".save_probe_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()])
+	var probe := FileAccess.open(path,FileAccess.WRITE)
+	if not probe: return false
+	probe.store_8(1)
+	probe.close()
+	return DirAccess.remove_absolute(path) == OK
+
+# Copy only into a fresh save set. Never remove the original or merge two profiles.
+static func _copy_profile(files: PackedStringArray, source: String, folder: String) -> bool:
+	var copied: Array[String] = []
+	for file in files:
+		if not _save_file(file) or not file.begins_with(source.get_file()): continue
+		var src := source.get_base_dir().path_join(file)
+		var dst := folder.path_join(file)
+		if not FileAccess.file_exists(dst):
+			copied.append(dst)
+			if DirAccess.copy_absolute(src,dst) == OK and FileAccess.get_sha256(src) == FileAccess.get_sha256(dst):
+				continue
+		for path in copied: DirAccess.remove_absolute(path)
+		return false
+	return not copied.is_empty()
+
+static func windows_prefix(home: String, folder: String, writable := _writable) -> String:
+	var files := DirAccess.get_files_at(home)
+	var existing := select_prefix(files,home,"")
+	var has_folder := DirAccess.dir_exists_absolute(folder)
+	var portable := select_prefix(DirAccess.get_files_at(folder),folder,"") if has_folder else ""
+	if not portable.is_empty() and writable.call(folder): return portable
+	var local := home.path_join("g2_") if existing.is_empty() else existing
+	if not existing.is_empty() and writable.call(home): return existing
+	if not portable.is_empty(): return portable
+	if not has_folder:
+		if existing.is_empty() and writable.call(home): return local
+		if DirAccess.make_dir_absolute(folder) != OK: return local
+	if not writable.call(folder): return local
+	if existing.is_empty(): return folder.path_join("g2_")
+	return folder.path_join(existing.get_file()) if _copy_profile(files,existing,folder) else existing
+
+static func _profile_prefix() -> String:
+	if OS.has_feature("windows") and OS.has_feature("public_release"):
+		return windows_prefix("user://",OS.get_executable_path().get_base_dir().path_join("Saves"))
+	return select_prefix(DirAccess.get_files_at("user://"))
+
+static var profile_prefix := _profile_prefix()
 static var storage_path := profile_prefix + "escape_progress.cfg"
 static var active_preset := false
 
@@ -182,7 +230,7 @@ func _read() -> int:
 	var error := config.load(profile_path(storage_path,preset))
 	if error == ERR_FILE_NOT_FOUND:
 		# Revision players could save a build or run before their first settlement.
-		if preset or storage_path == "user://v0.03_escape_progress.cfg": _starter()
+		if preset or storage_path.get_file() == "v0.03_escape_progress.cfg": _starter()
 		return credit
 	if error != OK: return -1
 	var awards = config.get_value("escape", "awards", {})
