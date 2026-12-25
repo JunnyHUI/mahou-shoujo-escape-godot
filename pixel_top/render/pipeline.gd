@@ -6,6 +6,7 @@ const Playfield := preload("res://factory/playfield.gd")
 const Resolve := preload("res://pixel_top/render/resolve.gdshader")
 const Relief := preload("res://pixel_top/render/relief.gd")
 const Bolt := preload("res://factory/magic_bolt.gd")
+const Capsule := preload("res://factory/capsule_flight.gd")
 const Patrol := preload("res://factory/patrol.gd")
 const COMBAT_LIGHTS := 2
 const MAX_LIGHTS := 12
@@ -26,6 +27,7 @@ var compact := false
 var old_mask: int
 var old_layer: int
 var bolts: Array[Bolt] = []
+var capsules: Array[Capsule] = []
 var fixture_region := Rect2()
 var nearby := PackedInt32Array()
 var lamps := PackedVector4Array()
@@ -96,31 +98,81 @@ func _watch_shot(node: Node) -> void:
 	if node is Bolt:
 		bolts.append(node)
 		node.tree_exiting.connect(func(): bolts.erase(node),CONNECT_ONE_SHOT)
+	elif node is Capsule:
+		capsules.append(node)
+		node.tree_exiting.connect(func(): capsules.erase(node),CONNECT_ONE_SHOT)
 
-func _spill(index: int, at: Vector2, strength: float, radius: float) -> void:
+func _spill(index: int, at: Vector2, strength: float, radius: float, color: Color) -> int:
+	if strength < .01 or not stage.get_node("RoomSight").contains_exposed_point(at): return index
+	var tint := color.srgb_to_linear()
 	lamps[index] = Vector4(at.x,at.y,10.,radius)
-	hues[index] = Vector4(.54,.24,1.,strength)
+	hues[index] = Vector4(tint.r,tint.g,tint.b,strength)
+	return index+1
+
+func _action_light(view: Rect2, count: int) -> int:
+	var player = stage.player
+	var moves = player.techniques
+	var origin: Vector2 = player.marker.global_position
+	if player.casting:
+		var energy: float = player.cast_progress
+		if player.casting == player.BOLT:
+			var direction: Vector2 = player.bolt_aim
+			if direction.is_zero_approx(): direction = Vector2.UP.rotated(player.marker.global_rotation)
+			origin += direction*10.
+			energy *= .52+.48*player.bolt_charge
+		else:
+			energy *= .46
+		if view.has_point(origin):
+			return _spill(count,origin,energy*1.8,23.+energy*28.,stage.spell_fx.TINT[player.casting.effect])
+	if moves.swing_left <= 0.: return count
+	var kick: bool = moves.swing == moves.Move.KICK
+	if not kick and moves.gun_rank:
+		var nose := origin+Vector2.UP.rotated(moves.swing_angle)*float(moves.muzzle_offset())
+		var heat := pow(moves.swing_left/moves.swing_seconds(),2.)
+		if view.has_point(nose):
+			return _spill(count,nose,heat*1.65,26.+moves.Firearm.RECOIL[moves.gun_rank],moves.Firearm.TINT[moves.gun_rank])
+	elif moves.contact_point.is_finite() and view.has_point(moves.contact_point):
+		return _spill(count,moves.contact_point,1.45*(1.-moves.contact_progress()),31. if kick else 23.,moves.HEEL if kick else moves.FIST)
+	return count
 
 func _spell_lights(view: Rect2, count: int) -> int:
-	var first := count
-	var player = stage.player
-	if player.casting == player.BOLT:
-		var direction: Vector2 = player.bolt_aim
-		if direction.is_zero_approx(): direction = Vector2.UP.rotated(player.marker.global_rotation)
-		var energy: float = player.cast_progress * (.52+.48*player.bolt_charge)
-		_spill(count,player.marker.global_position+direction*10.,energy*1.8,23.+energy*28.)
-		count += 1
-	for shot in bolts:
-		if count-first == SPELL_LIGHTS: break
-		if shot.wave or shot.gun_rank or not shot.is_visible_in_tree() or not view.has_point(shot.global_position): continue
+	var limit := count+SPELL_LIGHTS
+	count = _action_light(view,count)
+	# Prefer the newest shot when a burst overlaps a fading hit.
+	for i in range(bolts.size()-1,-1,-1):
+		var shot := bolts[i]
+		if not shot.is_visible_in_tree() or not view.has_point(shot.global_position): continue
+		var tint := Color("#c49bff")
 		var power := 1.6+shot.charge
 		var radius := 36.+shot.charge*12.
+		if shot.wave:
+			tint = Color("#68dfff")
+			power *= 1.-shot.windup/Bolt.Moves.WAVE_WINDUP
+		elif shot.gun_rank:
+			tint = Bolt.Moves.Firearm.TINT[shot.gun_rank]
+			power = 1.1 if shot.gun_rank == Bolt.Moves.Firearm.SNIPER else .72
+			radius = 22.
 		if shot._impact_left > 0.:
 			var remaining := shot._impact_left / Bolt.IMPACT_SECONDS
 			power *= remaining*remaining*1.9
 			radius += 18.*(1.-remaining)
-		_spill(count,shot.global_position+shot._normal*2.,power,radius)
-		count += 1
+		count = _spill(count,shot.global_position+shot._normal*2.,power,radius,tint)
+		if count == limit: return count
+	for item in capsules:
+		var point := item.global_position
+		if not item.landed: point += item._point(item.progress)
+		if not view.has_point(point): continue
+		var power := 2.1*(1.-item.progress) if item.landed else .55
+		count = _spill(count,point,power,54. if item.landed else 20.,Capsule.MINT)
+		if count == limit: return count
+	var fx = stage.spell_fx
+	for f in fx.flashes:
+		if not fx.TINT.has(f.effect): continue
+		var point: Vector2 = fx.to_global(f.origin)
+		if not view.has_point(point): continue
+		var power := (2.5 if f.radius>0. else 1.)*pow(1.-f.age/f.duration,2.)
+		count = _spill(count,point,power,maxf(32.,f.radius*1.35),fx.TINT[f.effect])
+		if count == limit: break
 	return count
 
 # Fired rounds can remain visible after the turret itself leaves sight.

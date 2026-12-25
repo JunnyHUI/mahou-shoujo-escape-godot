@@ -193,9 +193,15 @@ func _draw_wave() -> void:
 		for i in 12:
 			var ray := Vector2.from_angle(i*TAU/12)*size
 			draw_line(ray*t,ray*(t+1.0)*(1.0 if i%2 else 1.5),Color(0.8,1,1,1-t),1.2,true)
+		for side in [-1,1]:
+			var a: float = side*PI*.5
+			draw_arc(Vector2.ZERO,size*(1.+1.75*t),a-.94,a+.94,18,Color("#81faff",1.-t),1.5*(1.-t),true)
 		size *= 1.0 - t
 	elif windup > 0.0:
 		var progress := 1.0 - windup/Moves.WAVE_WINDUP
+		for i in 6:
+			var d := Vector2.from_angle(i*TAU/6.+progress*.75)
+			draw_line(d*size*(1.6-progress),d*size*(2.3-progress),Color("#90ffff",progress),1.,true)
 		draw_arc(Vector2.ZERO,size*(2.0-progress),-progress*PI,PI-progress*PI,18,Color("#99eaff"),0.85,true)
 		size *= 0.22 + 0.65 * progress
 	else:
@@ -237,23 +243,62 @@ func _draw_wave() -> void:
 	draw_circle(Vector2.ZERO,size*0.78,Color("#81eeff"))
 	draw_circle(Vector2(size*0.16,0),size*0.57,Color.WHITE)
 
+func _draw_round() -> void:
+	var tint: Color = Moves.Firearm.TINT[gun_rank]
+	var sniper := gun_rank == Moves.Firearm.SNIPER
+	var t := 1.-_impact_left/IMPACT_SECONDS if _impact_left > 0. else 0.
+	var fade := 1.-t
+	# Use the swept path so a hit never extends its tracer beyond the wall.
+	var span := global_position.distance_to(_trail[0]) if not _trail.is_empty() else 0.
+	var length := minf(span,82. if sniper else 24. if gun_rank == Moves.Firearm.RIFLE else 18.)
+	var tail := -direction*length*fade
+	if length > .1:
+		var wing := direction.orthogonal()*(2.6 if sniper else 1.5)
+		draw_colored_polygon(PackedVector2Array([tail,wing,-wing]),Color(tint,.64*fade))
+		draw_line(tail,Vector2.ZERO,Color(tint,.25*fade),5. if sniper else 3.,true)
+		draw_line(tail*.84,Vector2.ZERO,Color(Color.WHITE,fade),1.1,true)
+		if sniper:
+			for signum in [-1,1]:
+				var edge: Vector2 = wing*signum
+				draw_line(tail*.94+edge*.65,tail*.36+edge,Color(tint,.85*fade),.68,true)
+	if _impact_left <= 0.:
+		draw_circle(Vector2.ZERO,3.8,Color(tint,.2))
+		draw_line(-direction*4.,Vector2.ZERO,Color.WHITE,2.,true)
+		return
+	var spread := PI if _hit_patrol else 1.34
+	var radius := 17. if sniper else 9.
+	var angle := _normal.angle()
+	var reach := radius*(1.-fade*fade)
+	draw_circle(Vector2.ZERO,radius*.56*fade,Color(tint,.5*fade))
+	draw_arc(Vector2.ZERO,2.+reach,angle-spread,angle+spread,32,Color(tint,fade),1.4*fade,true)
+	for i in (14 if sniper else 8):
+		var ray := Vector2.from_angle(angle+spread*(fmod(.618*i,1.)*2.-1.))
+		var point := ray*reach*(.62+(i*7%5)*.26)
+		draw_line(point,point+ray*radius*.52*fade,Color(tint,fade),1.35*fade,true)
+		draw_circle(point,.74*fade,Color.WHITE)
+	if sniper:
+		var streak := direction.orthogonal()*radius*fade
+		draw_line(-streak,streak,Color(Color.WHITE,fade),1.25,true)
+
 func _draw() -> void:
-	if gun_rank and _impact_left <= 0.0:
-		var tint: Color = Moves.Firearm.TINT[gun_rank]
-		var tail := -direction * minf(12.0 + gun_rank * 5.0, Moves.Firearm.RANGE[gun_rank] - _remaining)
-		draw_line(tail,Vector2.ZERO,Color(tint,0.25),3.6,true)
-		draw_line(tail,Vector2.ZERO,tint,1.5,true)
-		draw_line(tail*.35,Vector2.ZERO,Color.WHITE,1.0,true)
+	if gun_rank:
+		_draw_round()
 		return
 	if wave:
 		_draw_wave()
 		return
-	var radius := lerpf(1.35, 2.6, charge)
+	var radius := lerpf(1.65, 3.6, charge)
 	if _impact_left > 0.0:
 		var t := 1.0 - _impact_left / IMPACT_SECONDS
 		# A wall sheds fragments back into the room. A direct hit blooms in all directions.
 		var ink := Color("#ffdc96") if _hit_patrol else Color("#ceb6ff")
 		draw_circle(Vector2.ZERO,radius*(2.0+t),Color(ink,0.28*(1.0-t)))
+		if charge > 0.:
+			for i in 6:
+				var a := i*PI/3.+.5*t
+				var center := Vector2.from_angle(a)*radius*(1.5+3.8*t)
+				var edge := Vector2.from_angle(a+.84)*radius*(1.-t)*charge
+				draw_line(center-edge,center+edge,Color("#f2cdff",1.-t),1.2,true)
 		var arc := PI if _hit_patrol else 1.23
 		var start := _normal.angle() - arc
 		for i in 9:
@@ -284,5 +329,8 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, radius * 1.2, Color("#c49bff"), true, -1, true)
 	draw_circle(Vector2.ZERO, radius * 0.74, Color("#fff8ff"), true, -1, true)
 	if charge > 0.0:
+		for i in 3:
+			var a := i*TAU/3.+_remaining*.032
+			draw_arc(Vector2.ZERO,radius*2.2,a,a+.84,12,Color("#f6d6ff",charge),.86,true)
 		var axis := direction.orthogonal() * radius * (1.0 + charge)
 		draw_line(-axis, axis, Color(1, 1, 1, charge), 0.55, true)

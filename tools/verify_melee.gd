@@ -127,7 +127,10 @@ func run() -> void:
 	var tech = p.techniques
 	var post = s.get_node("PracticePost")
 	var origin: Vector2 = p.global_position
-	check(s.debug_factory and s.get_node("Patrols").get_child_count()==0, "post is not a patrol")
+	var roster = s.get_node("PatrolEncounter")
+	check(s.debug_factory and post.get_parent()==s and not roster.enemies.has(post), "post is not a patrol")
+	# The debug loadout can trigger Iron on the first physics tick.
+	check(s.get_node("Patrols").get_children().all(func(unit):return unit==roster.iron_unit),"no scheduled patrols in debug")
 	p.marker.rotation = PI
 	await _capture("start")
 	_action(&"punch",true)

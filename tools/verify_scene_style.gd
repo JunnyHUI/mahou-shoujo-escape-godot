@@ -30,12 +30,24 @@ func check_bolt_light(stage: Node2D) -> void:
 	shot.show()
 	check(render._spell_lights(view,8)==9,"lighting: bolt preserves full fixture budget")
 	check(render._spell_lights(Rect2(),8)==8,"lighting: offscreen bolt omitted")
+	shot.gun_rank = shot.Moves.Firearm.RIFLE
+	check(render._spell_lights(view,8)==9 and render.hues[8].z>render.hues[8].x,"lighting: rifle tracer")
+	shot.gun_rank = 0
+	shot.wave = true
+	check(render._spell_lights(view,8)==9 and render.hues[8].y>render.hues[8].x,"lighting: shock wave")
+	shot.wave = false
 	shot.hide()
 	check(render._spell_lights(view,8)==8,"lighting: hidden bolt omitted")
 	shot.queue_free()
 	await process_frame
 	await process_frame
 	check(render.bolts.is_empty(),"lighting: release projectile reference")
+	var fx = stage.spell_fx
+	for effect in [fx.Effect.DAZZLE,fx.Effect.BURST,fx.Effect.PERCEPTION]:
+		fx.flash(effect,stage.player.global_position,20.)
+	check(render._spell_lights(view,8)==10,"lighting: simultaneous spells share two lights")
+	fx._process(1.)
+	check(render._spell_lights(view,8)==8,"lighting: finished spells release both lights")
 	var geometry = render.geometry
 	check(geometry.finishes.size()==stage.get_node("Floor").patches.size(),"lighting: all ground patches have a finish")
 	check(geometry.FINISH.weave.b > geometry.FINISH.deck.b and geometry.FINISH.deck.g > geometry.FINISH.ceramic.g,"lighting: porous and metallic floors differ")

@@ -56,12 +56,21 @@ func _draw() -> void:
 			var u := t - i * 0.052
 			if u <= 0.0: break
 			draw_line(_point(u), _point(maxf(0.0, u-0.052)), Color(MINT, 0.7 - 0.13*i), 1.5 - i*0.24, true)
+		draw_circle(_point(t),5.4,Color(MINT,.22))
 		draw_set_transform(_point(t), t * TAU * signf(travel.x))
 		draw_texture_rect(icon, Rect2(-4.2,-4.2,8.4,8.4), false)
 		return
 	var radius := Capsule.RADIUS * lerpf(0.25, 1.0, minf(1.0, t * 0.41 / 0.18))
 	var fade := 1.0 - smoothstep(0.44, 1.0, t)
 	draw_circle(Vector2.ZERO, radius, Color(MINT, 0.09 * fade))
+	draw_arc(Vector2.ZERO,radius-2.,0,TAU,80,Color(MINT,.22*fade),4.,true)
+	for i in 8:
+		var d := Vector2.from_angle(TAU*i/8.+.18)
+		var r := radius*(.64+.12*(i%3))
+		var kink := d.orthogonal()*(2.2*fade if i%2 else -2.2*fade)
+		var path := PackedVector2Array([d*r*.32,d*r*.56+kink,d*r*.72-kink,d*r])
+		draw_polyline(path,Color("#b2fff4",fade*.86),.75,true)
+		draw_circle(d*r,1.2*fade,Color.WHITE)
 	draw_arc(Vector2.ZERO, radius, 0, TAU, 80, Color(MINT, fade), 1.0, true)
 	for i in 12:
 		var a := i * TAU / 12.0
