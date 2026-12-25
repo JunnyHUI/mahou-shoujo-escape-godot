@@ -6,6 +6,9 @@ const Title := "res://factory/title_screen.tscn"
 func check_style(foundry: bool) -> void:
 	var stage = current_scene
 	var floor_node = stage.get_node("Floor")
+	var lit := foundry and Settings.scene_quality!=Settings.Quality.CLASSIC and DisplayServer.get_name()!="headless"
+	check(stage.has_node("FoundryRender")==lit,"lighting: renderer follows quality and backend")
+	check(root.get_canvas_cull_mask_bit(1)!=lit,"lighting: only active renderer isolates stage")
 	check((floor_node.lamps != null) == foundry and (floor_node.material != null) == foundry, "lighting")
 	check(floor_node.patches.front().sheet.resource_path.contains("/foundry/") == foundry, "floor texture")
 	check(stage.stools.front().picture.resource_path.contains("/foundry/") == foundry, "stool texture")
@@ -27,6 +30,16 @@ func run() -> void:
 	await process_frame
 	check(not current_scene.has_node("Menu/SceneStyle"), "classic switch retired")
 	check(Settings.foundry and not Settings.pixel_enabled(), "legacy style ignored independently of marker")
+	tap(current_scene.more)
+	await process_frame
+	var lighting := current_scene.get_node("Menu/Lighting") as Button
+	check(lighting.is_visible_in_tree(),"lighting: visible in menu")
+	var start := Settings.scene_quality
+	for i in 3:
+		tap(lighting)
+		await process_frame
+		Settings.settings_path = Settings.settings_path
+		check(Settings.scene_quality==(start+i+1)%3 and not Settings.pixel_enabled(),"lighting: cycle saved without changing marker")
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
 	await physics_frame
@@ -43,6 +56,7 @@ func run() -> void:
 		check_style(foundry)
 		check(current_scene.vault_seed == snapshot.vault_seed, "same vault seed")
 		snapshot = State.capture(current_scene)
+	Settings.scene_quality = Settings.Quality.CLASSIC
 	change_scene_to_file("res://pixel_top/debug_factory.tscn")
 	await scene_changed
 	await physics_frame

@@ -331,6 +331,18 @@ func _make_navigation() -> void:
 	history.pressed.connect(_open_history.bind(history))
 	$Menu.add_child(history)
 	utility_controls.append(history)
+	var lighting := _appearance_button("Lighting",268)
+	lighting.position = Vector2(232,426)
+	lighting.size.y = 64
+	var names := ["场景光影　原版","场景光影　均衡","场景光影　精细"]
+	lighting.text = names[DisplayOptions.scene_quality]
+	lighting.pressed.connect(func():
+		var next := (DisplayOptions.scene_quality+1)%names.size()
+		var saved := DisplayOptions.store_option("map","lighting",next)
+		lighting.text = names[next]
+		lighting.tooltip_text = "" if saved else "本次生效，尚未保存"
+	)
+	utility_controls.append(lighting)
 	utility_controls.append_array([$Menu/Warehouse,$Menu/Catalog,$Menu/Help,$Menu/Audio,$Menu/MapMarker])
 	if debug_button: utility_controls.append(debug_button)
 	if $Menu/Resolution.visible: utility_controls.append($Menu/Resolution)

@@ -8,6 +8,7 @@ static var settings_path := "user://display.cfg":
 		pearl = _saved_fabric()
 		suit_black = _saved_suit_black()
 		marker_style = _saved_marker()
+		scene_quality = _saved_quality()
 
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
@@ -50,6 +51,16 @@ static func _portrait_default() -> bool:
 	if cfg.load(settings_path) != OK: return fallback
 	return cfg.get_value("portrait", "compatibility", fallback)
 
+enum Quality { CLASSIC, BALANCED, HIGH }
+static var scene_quality := _saved_quality()
+
+static func _saved_quality() -> int:
+	var preset := Quality.BALANCED if OS.has_feature("mobile") else Quality.HIGH
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_path) != OK: return preset
+	var value = cfg.get_value("map","lighting",preset)
+	return value if value is int and value in Quality.values() else preset
+
 enum MarkerStyle { ORIGINAL, PR4, ARROW }
 # Existing profiles store a bool. Named styles share the same key and pending writes.
 const MARKER_VALUES := [true, "pr4", false]
@@ -73,6 +84,8 @@ static func store_option(section: String, key: String, value: Variant) -> bool:
 	# Keep session changes across scenes and retry them together on the next write.
 	if section == "map" and key == "pixel_actor":
 		marker_style = maxi(0, MARKER_VALUES.find(value))
+	elif section == "map" and key == "lighting":
+		scene_quality = value
 	elif section == "portrait" and key == "suit_black":
 		suit_black = value
 	_pending.set_value(section, key, value)
