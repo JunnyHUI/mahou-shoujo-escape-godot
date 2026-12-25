@@ -72,6 +72,8 @@ func run() -> void:
 	stroke(KEY_TAB,true)
 	check(menu.keyboard.visible and not menu.compare.visible,"audio: ctrl tab opens keyboard")
 	stroke(KEY_TAB,true)
+	check(menu.video_page.visible and menu.qualities[Options.scene_quality].has_focus(),"settings: ctrl tab focuses active quality")
+	stroke(KEY_TAB,true)
 	check(track.has_focus() and menu.audio_page.visible,"audio: restores channel focus")
 	stroke(KEY_HOME)
 	check(track.value==0,"audio: home silences track")

@@ -93,6 +93,36 @@ func check_bolt_light(stage: Node2D) -> void:
 	boss.left *= .5
 	check(render._combat_lights(view,14)==15 and render.hues[14].x > render.hues[14].z,"lighting: amber sweep windup")
 
+func check_live_switch(stage: Node2D) -> void:
+	var pause = stage.get_node("Overlay/Location/PauseMenu")
+	check(pause.open_menu(),"lighting: open pause")
+	await process_frame
+	await process_frame
+	var at: Vector2 = stage.player.global_position
+	var seed_before = stage.vault_seed
+	tap(pause.home.get_node("Audio"))
+	await process_frame
+	var menu = pause.get_node("AudioMenu")
+	await process_frame
+	tap(menu.video_tab)
+	await process_frame
+	await process_frame
+	for level in [Settings.Quality.BALANCED,Settings.Quality.CLASSIC,Settings.Quality.HIGH,Settings.Quality.CLASSIC,Settings.Quality.BALANCED,Settings.Quality.HIGH]:
+		tap(menu.qualities[level])
+		await process_frame
+		await process_frame
+		check(Settings.scene_quality==level and menu.qualities[level].button_pressed,"lighting: live choice")
+		check(paused and current_scene==stage and stage.vault_seed==seed_before and stage.player.global_position==at,"lighting: same paused run")
+		check_style(true)
+		var render = stage.get_node_or_null("FoundryRender")
+		if render:
+			check(render.compact==(level==Settings.Quality.BALANCED) and render.frame>0,"lighting: quality applied during pause")
+	menu._back()
+	await process_frame
+	pause._resume()
+	await process_frame
+	check(not paused,"lighting: resume after live change")
+
 func run() -> void:
 	Settings.settings_path = "user://scene-test-%d.cfg" % Time.get_ticks_usec()
 	check(Settings.foundry, "foundry default")
@@ -106,14 +136,20 @@ func run() -> void:
 	check(Settings.foundry and not Settings.pixel_enabled(), "legacy style ignored independently of marker")
 	tap(current_scene.more)
 	await process_frame
-	var lighting := current_scene.get_node("Menu/Lighting") as Button
-	check(lighting.is_visible_in_tree(),"lighting: visible in menu")
-	var start := Settings.scene_quality
-	for i in 3:
-		tap(lighting)
+	tap(current_scene.get_node("Menu/Audio"))
+	await process_frame
+	var menu = current_scene.get_node("AudioMenu")
+	await process_frame
+	tap(menu.video_tab)
+	await process_frame
+	await process_frame
+	check(menu.video_page.is_visible_in_tree() and not menu.audio_page.visible, "lighting: video tab in settings")
+	for quality in [Settings.Quality.CLASSIC,Settings.Quality.BALANCED,Settings.Quality.HIGH]:
+		tap(menu.qualities[quality])
 		await process_frame
 		Settings.settings_path = Settings.settings_path
-		check(Settings.scene_quality==(start+i+1)%3 and not Settings.pixel_enabled(),"lighting: cycle saved without changing marker")
+		check(Settings.scene_quality==quality and not Settings.pixel_enabled(),"lighting: choice persists independently of marker")
+		check(menu.qualities[quality].button_pressed and menu.qualities.filter(func(b):return b.button_pressed).size()==1,"lighting: one selection")
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
 	await physics_frame
@@ -130,6 +166,7 @@ func run() -> void:
 		check_style(foundry)
 		check(current_scene.vault_seed == snapshot.vault_seed, "same vault seed")
 		snapshot = State.capture(current_scene)
+	await check_live_switch(current_scene)
 	await check_bolt_light(current_scene)
 	Settings.scene_quality = Settings.Quality.CLASSIC
 	change_scene_to_file("res://pixel_top/debug_factory.tscn")

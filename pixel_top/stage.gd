@@ -84,8 +84,19 @@ func _ready()->void:
 
 	if $Floor.lamps:
 		$Floor.lamps.dress(self,$Floor.ground_effects)
-		if DisplayServer.get_name() != "headless" and $Floor.Options.scene_quality != $Floor.Options.Quality.CLASSIC:
-			add_child(preload("res://pixel_top/render/pipeline.gd").new())
+		apply_lighting()
+
+func apply_lighting() -> void:
+	if not $Floor.lamps or DisplayServer.get_name() == "headless": return
+	const Pipeline := preload("res://pixel_top/render/pipeline.gd")
+	var pipeline := get_node_or_null("FoundryRender") as Pipeline
+	if $Floor.Options.scene_quality == $Floor.Options.Quality.CLASSIC:
+		# Restore the main canvas before the next draw, including while paused.
+		if pipeline: pipeline.free()
+	elif pipeline:
+		pipeline.apply_quality()
+	else:
+		add_child(Pipeline.new())
 
 func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	var info:=super(subject,inspect_contents)

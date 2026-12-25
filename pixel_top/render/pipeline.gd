@@ -48,7 +48,6 @@ func _ready() -> void:
 	name = "FoundryRender"
 	layer = 0
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	compact = Settings.scene_quality == Settings.Quality.BALANCED
 	var main := get_viewport()
 	old_mask = main.canvas_cull_mask
 	old_layer = stage.visibility_layer
@@ -61,7 +60,7 @@ func _ready() -> void:
 	shader.shader = Resolve
 	shader.set_shader_parameter("steel",preload("res://pixel_top/render/steel_nr.png"))
 	shader.set_shader_parameter("warehouse",preload("res://pixel_top/render/warehouse_rgbm.png"))
-	shader.set_shader_parameter("compact",compact)
+	apply_quality()
 	for i in 2:
 		var target := _target("History%d"%i)
 		history.append(target)
@@ -82,6 +81,12 @@ func _ready() -> void:
 	for child in stage.get_children(): _watch_shot(child)
 	stage.child_entered_tree.connect(_watch_shot)
 	RenderingServer.frame_pre_draw.connect(_frame)
+
+func apply_quality() -> void:
+	compact = Settings.scene_quality == Settings.Quality.BALANCED
+	shader.set_shader_parameter("compact",compact)
+	# The previous lighting pass may have the same size but a different exposure.
+	frame = 0
 
 func _process(_delta: float) -> void:
 	var main := get_viewport()

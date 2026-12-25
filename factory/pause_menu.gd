@@ -548,6 +548,8 @@ func _open_pairing(origin: Button) -> void:
 func _open_audio(origin: Button) -> void:
 	panel.hide()
 	var menu := AudioMenu.new()
+	if hud.factory.has_method("apply_lighting"):
+		menu.lighting_changed.connect(Callable(hud.factory,"apply_lighting"))
 	menu.closed.connect(_restore_panel.bind(origin))
 	add_child(menu)
 
