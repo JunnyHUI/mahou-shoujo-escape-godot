@@ -76,14 +76,26 @@ func _draw() -> void:
 		var muzzle := to_local(gun.global_position)
 		var target := to_local(gun.last_seen)
 		var red := Color("#ff544a")
-		var radius := 5.0 + 7.0 * gun.warning_left / Turret.WARNING
+		var closing := gun.warning_left / Turret.WARNING
+		var radius := 8.5 + 7.5 * closing
 		var edge := target.move_toward(muzzle, radius)
 		if gun.visible:
 			muzzle = muzzle.move_toward(edge, 14.0)
 		if muzzle != edge:
-			draw_line(muzzle, edge, Color("#ff403a4d"), 1.8 if gun.firing else 2.7, true)
-			draw_line(muzzle, edge, red, 0.72, true)
-		draw_arc(target, radius, 0, TAU, 24, red, 0.85, true)
+			if gun.firing:
+				draw_dashed_line(muzzle,edge,Color(red,.68),.65,3.5,false,true)
+			else:
+				draw_line(muzzle,edge,Color("#ff403a42"),2.7,true)
+				draw_line(muzzle,edge,red,.65,true)
+		# Leave the target center clear. The ticks contract in time with each shot.
+		var gap := 3.*gun.attack_wait/Turret.INTERVAL if gun.firing else 0.
+		for i in 4:
+			var a := PI*.5*i + PI*.25 + closing*.7
+			draw_arc(target,radius,a-.42,a+.42,8,Color("#431e31"),1.9,true)
+			draw_arc(target,radius,a-.42,a+.42,8,red,1.1,true)
+			var ray := Vector2.from_angle(a)
+			var at := target+ray*(radius+gap)
+			draw_line(at,at+ray*2.5,Color("#ffdfaa"),.95,true)
 
 func _draw_pulse(pulse: Pulse) -> void:
 	var center := to_local(pulse.origin.snappedf(6.0))

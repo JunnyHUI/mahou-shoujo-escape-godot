@@ -253,14 +253,16 @@ func _draw() -> void:
 		draw_dashed_line(Vector2.ZERO, to_local(last_seen), gold, 0.85, 4.0, true)
 		draw_arc(Vector2.ZERO, 12, -PI/2, TAU * spotted_for / TRACK[encounter.alert.tier] - PI/2, 32, gold, 1.5, true)
 	var recoil := _recoil_time / RECOIL_TIME
-	var flash := maxf(0.0, 2.0*recoil - 1.0)
-	if flash > 0.0:
-		var muzzle := _launch_dir * 14.0
-		var hue: Color = SHOT_COLORS[_launch_grade]
-		draw_circle(muzzle, 8.0*flash, Color(hue.lerp(Color.WHITE,0.35),0.4*flash))
-		for i in [-2,-1,0,1,2]:
-			var ray := _launch_dir.rotated(i*0.47)
-			draw_line(muzzle,muzzle+ray*flash*(11.0 if i==0 else 6.0),Color("#fff5cf",flash),1.35,true)
+	if warning_left > 0.:
+		var charge := 1.-warning_left/WARNING
+		var nose := dir * 13.
+		draw_circle(nose,3.+4.*charge,Color(red,.12+.22*charge))
+		draw_circle(nose,1.+charge*1.7,Color("#fff1ae"))
+		for i in 3:
+			var a := dir.angle()+TAU*i/3.+charge*1.6
+			draw_arc(nose,10.-6.*charge,a,a+.92,10,Color("#ffcd79"),.8,true)
+	if recoil > 0.:
+		_draw_blast(recoil)
 	draw_set_transform(-dir * 3.2 * recoil * recoil, dir.angle())
 	draw_rect(Rect2(0,-3.6,14,7.2), Color("#142534"))
 	draw_rect(Rect2(1,-2.4,12,4.8), Color("#728d98") * tint)
@@ -278,6 +280,25 @@ func _draw() -> void:
 		for i in stock_limit:
 			draw_rect(Rect2(-9.4 + step * i,16.5,step - 0.6,2.5), gold if i < stock else Color("#435461"))
 
+# Grade 3 keeps a dark shell but throws a visible steel-blue glint.
+func tracer_color(grade: int) -> Color:
+	return Color("#96dcff") if grade == 3 else SHOT_COLORS[grade].lerp(Color.WHITE,.32)
+
+func _draw_blast(recoil: float) -> void:
+	var muzzle := _launch_dir*14.
+	var angle := _launch_dir.angle()
+	var side := _launch_dir.orthogonal()
+	var glow := tracer_color(_launch_grade)
+	var flash := recoil*recoil
+	var tip := muzzle+_launch_dir*16.*flash
+	draw_circle(muzzle,9.*recoil,Color(glow,.38*recoil))
+	draw_arc(muzzle,4.+12.*(1.-flash),angle-1.12,angle+1.12,22,Color(glow,recoil),.9,true)
+	draw_colored_polygon(PackedVector2Array([muzzle+side*3.,tip,muzzle-side*3.]),Color("#fff7d6",flash))
+	for i in [-2,-1,1,2]:
+		var ray := _launch_dir.rotated(i*.51)
+		var at := muzzle+ray*(1.-flash)*(8. if absi(i)==1 else 12.)
+		draw_line(at,at+ray*6.*recoil,Color("#ffde99",recoil),1.3,true)
+
 func _shot_grade(shot: Dictionary) -> int:
 	# Legacy rounds did not record a grade. Match their contact rule when drawing.
 	return shot.get("grade", maxi(2, encounter.alert.tier + 1))
@@ -289,7 +310,9 @@ func _draw_round() -> void:
 		var t: float = spark.age / SPARK_TIME
 		var fade := 1.0 - t
 		var hue: Color = SHOT_COLORS[spark.grade]
-		var edge := hue.lerp(Color.WHITE,0.68)
+		var edge := tracer_color(spark.grade).lerp(Color.WHITE,.38)
+		if t < .42:
+			encounter.draw_circle(center,7.+11.*t,Color(edge,.35*(1.-t/.42)))
 		var spread := PI if spark.direct else 1.15
 		var axis: float = spark.dir.angle() + PI
 		encounter.draw_arc(center, 2.0 + 8.0 * (1.0-fade*fade), axis-spread, axis+spread, 32, Color(edge, fade), 0.85, true)
@@ -302,14 +325,15 @@ func _draw_round() -> void:
 		_draw_projectile(shot.dir, shot.travel, _shot_grade(shot))
 
 func _draw_projectile(dir: Vector2, travel: float, grade: int) -> void:
+	if travel < 14.: return
 	var point := global_position + dir * travel
 	if not sight.can_see(point, false, true): return
 	var at: Vector2 = encounter.to_local(point)
 	var tint: Color = SHOT_COLORS[grade]
-	var length := minf(travel, 19.0)
+	var length := minf(travel-14., 25.0)
 	var tail := at - dir * length
 	var side := dir.orthogonal()
-	var glint := tint.lerp(Color.WHITE, 0.62)
+	var glint := tracer_color(grade)
 	var rim := Color("#dce4f2") if grade == 3 else Color("#172035")
 	if length > 0.1:
 		encounter.draw_colored_polygon(PackedVector2Array([tail,at-side*4.2,at+side*4.2]),Color(rim,0.56))
@@ -317,8 +341,14 @@ func _draw_projectile(dir: Vector2, travel: float, grade: int) -> void:
 		for signum in [-1,1]:
 			var offset: Vector2 = side * signum * (3.4 + sin(travel*0.22)*0.6)
 			encounter.draw_line(tail.lerp(at,0.33)+offset*0.5, at-dir*2.0+offset, Color(glint,0.8), 0.55, true)
-	encounter.draw_circle(at, 7.5, Color(glint,0.14))
-	encounter.draw_circle(at, 4.8, rim, true, -1.0, true)
-	encounter.draw_circle(at, 4.0, tint, true, -1.0, true)
-	encounter.draw_arc(at, 3.4, dir.angle()-1.1, dir.angle()+1.1, 12, glint, 0.8, true)
-	encounter.draw_circle(at + dir * 2.2, 1.1, Color.WHITE, true, -1.0, true)
+	# A banded shell with a bright nose stays legible over its own tracer.
+	encounter.draw_circle(at,7.,Color(glint,.16))
+	var back := at-dir*5.
+	var nose := at+dir*1.5
+	encounter.draw_line(back,nose,rim,9.,true)
+	encounter.draw_line(back+dir*.6,nose,tint,7.,true)
+	encounter.draw_line(back+side*2.,nose+side*2.,glint,.85,true)
+	encounter.draw_line(back+dir*1.8-side*4.,back+dir*1.8+side*4.,Color("#fff1ca"),1.15,true)
+	encounter.draw_arc(nose,3.8,dir.angle()-PI*.5,dir.angle()+PI*.5,16,rim,1.4,true)
+	encounter.draw_arc(nose,3.,dir.angle()-PI*.5,dir.angle()+PI*.5,16,tint,1.3,true)
+	encounter.draw_arc(nose,3.,dir.angle()-.95,dir.angle()+.95,10,Color.WHITE,.95,true)

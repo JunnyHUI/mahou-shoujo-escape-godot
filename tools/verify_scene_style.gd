@@ -52,6 +52,25 @@ func check_bolt_light(stage: Node2D) -> void:
 	drone.global_position = stage.player.global_position
 	drone.hide()
 	check(render._combat_lights(view,14)==14,"lighting: hidden hit omitted")
+	var box = encounter._create_unit(stage.Patrol.Kind.BOX)
+	box.global_position = stage.player.global_position
+	box.show()
+	box.special.phase = box.special.Phase.HOOK
+	box.special.axis = Vector2.RIGHT
+	box.special.travel = 12.
+	check(render._combat_lights(view,14)==15 and is_equal_approx(render.lamps[14].x,box.global_position.x+12.),"lighting: follow hook head")
+	box.special.cancel(box)
+	check(render._combat_lights(view,14)==14,"lighting: cancelled hook leaves no glow")
+	box.hide()
+	var gun = encounter.turrets.front()
+	gun.global_position = stage.player.global_position-Vector2.RIGHT*22.
+	gun.rounds.append({"dir":Vector2.RIGHT,"travel":22.,"grade":3,"reach":120.})
+	gun.hide()
+	check(render._combat_lights(view,14)==15 and render.hues[14].z > render.hues[14].x,"lighting: dark shell has steel tracer independent of mount visibility")
+	check(render._combat_lights(Rect2(),14)==14,"lighting: no offscreen tracer")
+	gun._impact(gun.rounds.pop_front(),stage.player.global_position,true)
+	check(render._combat_lights(view,14)==15 and render.hues[14].w > 1.,"lighting: direct impact replaces tracer")
+	gun._sparks.clear()
 	var boss = encounter._create_unit(stage.Patrol.Kind.BOX,true)
 	boss.global_position = stage.player.global_position
 	boss.show()

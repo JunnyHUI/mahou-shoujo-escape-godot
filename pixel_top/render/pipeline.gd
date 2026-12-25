@@ -123,12 +123,41 @@ func _spell_lights(view: Rect2, count: int) -> int:
 		count += 1
 	return count
 
+# Fired rounds can remain visible after the turret itself leaves sight.
+func _round_light(gun, view: Rect2, count: int) -> int:
+	var pos: Vector2
+	var grade: int
+	var power := .82
+	var radius := 21.
+	if not gun._sparks.is_empty():
+		var spark: Dictionary = gun._sparks.back()
+		pos = spark.at
+		grade = spark.grade
+		var fade: float = 1.-spark.age/gun.SPARK_TIME
+		power = (2.15 if spark.direct else 1.4)*fade*fade
+		radius = 37.-9.*fade
+	elif not gun.rounds.is_empty():
+		var shot: Dictionary = gun.rounds.front()
+		if shot.travel < 14.: return count
+		pos = gun.global_position+shot.dir*shot.travel
+		grade = gun._shot_grade(shot)
+	else:
+		return count
+	if not view.has_point(pos) or not gun.sight.can_see(pos,false,true): return count
+	var tone: Color = gun.tracer_color(grade).srgb_to_linear()
+	lamps[count] = Vector4(pos.x,pos.y,9.,radius)
+	hues[count] = Vector4(tone.r,tone.g,tone.b,power)
+	return count+1
+
 # Read the same timers as the enemy sprites. Pauses and interrupted attacks
 # stop the lighting with the animation, including on the frame of defeat.
 func _combat_lights(view: Rect2, count: int) -> int:
 	var first := count
 	for unit in stage.get_node("PatrolEncounter").enemies:
 		if count-first == COMBAT_LIGHTS: break
+		if unit.kind == Patrol.Kind.TURRET:
+			count = _round_light(unit,view,count)
+			if count-first == COMBAT_LIGHTS: break
 		if not view.has_point(unit.global_position) or not unit.is_visible_in_tree(): continue
 		var pos: Vector2 = unit.global_position
 		var tint := Vector3(1.,.095,.028)
@@ -151,6 +180,14 @@ func _combat_lights(view: Rect2, count: int) -> int:
 			elif move.phase == move.Phase.AIM:
 				power = .26+1.14*smoothstep(0.,1.,1.-move.left/move.duration)
 				pos += move.axis*10.
+			elif not unit.iron and move.phase == move.Phase.HOOK:
+				pos += move.axis*maxf(move.travel,10.)
+				power = 1.5-.8*smoothstep(10.,38.,move.travel)
+				reach = 24.
+			elif not unit.iron and move.phase == move.Phase.PULL:
+				pos = unit.actor.global_position.move_toward(pos,7.)
+				power = .46+1.68*smoothstep(move.PULL_TIME-.2,move.PULL_TIME,move.left)
+				reach = 30.
 			elif move.phase == move.Phase.DASH:
 				power = 1.38
 				pos += move.axis*8.
@@ -170,9 +207,16 @@ func _combat_lights(view: Rect2, count: int) -> int:
 				if not pulse:
 					var axis: Vector2 = unit.aim if windup else fx.direction
 					pos += axis.normalized()*13.
-			elif unit.kind == Patrol.Kind.TURRET and unit.warning_left > 0.:
-				power = 1.-unit.warning_left/unit.WARNING
+			elif unit.kind == Patrol.Kind.TURRET:
+				if unit._recoil_time > 0.:
+					pos += unit._launch_dir*14.
+					power = 2.4*pow(unit._recoil_time/unit.RECOIL_TIME,2.)
+				elif unit.warning_left > 0.:
+					pos += unit._direction()*12.
+					tint = Vector3(1.,.06,.025)
+					power = smoothstep(0.,1.,1.-unit.warning_left/unit.WARNING)
 		if power <= .001 or not stage.get_node("RoomSight").contains_exposed_point(unit.global_position): continue
+		if pos != unit.global_position and not stage.get_node("RoomSight").contains_exposed_point(pos): continue
 		lamps[count] = Vector4(pos.x,pos.y,11.,reach)
 		hues[count] = Vector4(tint.x,tint.y,tint.z,power)
 		count += 1
