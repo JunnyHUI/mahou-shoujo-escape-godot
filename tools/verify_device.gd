@@ -438,6 +438,80 @@ func run():
 	reloaded.free()
 	link.set_channel_config("c30", 0, "random", false)
 
+	# A/B channel sync (Option A: merged A+B row, identical rolled values clamped per channel).
+	check(not link.get_device_config("c30").ab_sync and not link.get_device_config("ovc").ab_sync, "ab_sync defaults off")
+	link.set_editing_slot("c30")
+	await settle()
+	tap(ui.buttons.ab_sync)
+	await settle()
+	check(link.get_device_config("c30").ab_sync and ui._ch_ui.size() == 1 and ui.buttons.ch0_toggle.text.contains("A+B"), "ab_sync hides B row and shows A+B")
+	check(link.get_device_config("c30").channels[1].waveform == &"pulsating" and link.get_device_config("c30").channels[1].strength == 80, "ab_sync mirrors A to B immediately")
+	link.set_channel_config("c30", 1, "strength", 11)
+	check(link.get_device_config("c30").channels[1].strength == 80, "direct B write ignored while synced")
+	link.set_channel_config("c30", 0, "random", true)
+	link.set_channel_config("c30", 0, "rand_min", 20)
+	var sync_hit_ok := true
+	for _i in 8:
+		link._hit_last_ms.clear()
+		relay.sent.clear()
+		if link.trigger_hit(25.0):
+			var sops := parsed_ops(relay)
+			var va := -1
+			var vb := -1
+			for op in sops:
+				if op.data.t == 4 and op.data.c == 0: va = int(op.data.v)
+				if op.data.t == 4 and op.data.c == 1: vb = int(op.data.v)
+			if va < 20 or vb != mini(va, 50): sync_hit_ok = false
+		else:
+			sync_hit_ok = false
+	check(sync_hit_ok, "synced hit rolls one shared value clamped to B cap 50")
+	relay.sent.clear()
+	check(link.send_test_pulse("c30", 0), "synced test pulse succeeds")
+	var t_ops := parsed_ops(relay)
+	check(t_ops.size() == 4 and t_ops[0].data.c == 0 and t_ops[0].data.v == 60 and t_ops[2].data.c == 1 and t_ops[2].data.v == 50, "synced test pulse fires both A and B")
+	await settle()
+	check_page(ui)
+	await capture("paired_coyote_ab_sync")
+
+	# OVC_1 empathy sync: identical value on A (cap 80) and B (cap 100), dual clear on stop.
+	link.set_editing_slot("ovc")
+	await settle()
+	tap(ui.buttons.ab_sync)
+	await settle()
+	link.set_channel_config("ovc", 0, "follow", false)
+	link.set_channel_config("ovc", 0, "random", true)
+	link.set_channel_config("ovc", 0, "rand_min", 20)
+	link.sync_vibration({})
+	relay.sent.clear()
+	link.sync_vibration({"wand": 2})
+	var oe_ops := parsed_ops(relay)
+	var ova := -1
+	var ovb := -1
+	for op in oe_ops:
+		if op.data.t == 4 and op.data.c == 0: ova = int(op.data.v)
+		if op.data.t == 4 and op.data.c == 1: ovb = int(op.data.v)
+	check(ova >= 20 and ova <= 80 and ova % 10 == 0 and ova == ovb, "synced OVC empathy sends identical multiple-of-10 value to A and B")
+	relay.sent.clear()
+	link.sync_vibration({})
+	var oc_ops := parsed_ops(relay)
+	check(oc_ops.size() >= 2 and oc_ops[0].m == "device.op.clear", "synced OVC stop clears device")
+	await settle()
+	check_page(ui)
+	await capture("paired_ovc_ab_sync")
+
+	# Persist ab_sync round-trip & restore independent state for remaining checks.
+	var re_ab := OfflineLink.new()
+	re_ab.load_settings()
+	check(re_ab.device_configs["c30"].ab_sync and re_ab.device_configs["ovc"].ab_sync, "persists ab_sync flag")
+	re_ab.free()
+	link.set_ab_sync("c30", false)
+	link.set_ab_sync("ovc", false)
+	check(link.get_device_config("c30").channels[1].strength == 80, "disabling ab_sync retains mirrored B settings")
+	link.set_channel_config("c30", 0, "random", false)
+	link.set_channel_config("c30", 1, "enabled", false)
+	link.set_channel_config("ovc", 0, "random", false)
+	link.set_channel_config("ovc", 0, "follow", true)
+
 	# Both mute and overheat block output.
 	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [{"slotId": "c30", "slotState": {"channelA": {"isMuted": true}}}]}})
 	link._hit_last_ms.clear()

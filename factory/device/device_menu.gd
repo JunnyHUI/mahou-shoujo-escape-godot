@@ -340,6 +340,9 @@ func _paired_panel() -> void:
 		editing_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		editing_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		head_row.add_child(editing_lbl)
+		var ab_btn := _make_button("ab_sync", "", _toggle_ab_sync, "mint" if bool(cfg.get("ab_sync", false)) else "normal", 15)
+		ab_btn.custom_minimum_size = Vector2(118, 36)
+		head_row.add_child(ab_btn)
 		var toggle := _make_button("toggle_enabled", "", _toggle_enabled, "mint" if cfg.enabled else "normal", 15)
 		toggle.custom_minimum_size = Vector2(148, 36)
 		head_row.add_child(toggle)
@@ -377,10 +380,10 @@ func _paired_panel() -> void:
 			_dur_label.custom_minimum_size = Vector2(90, 0)
 			_dur_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			dur_row.add_child(_dur_label)
-			for ch in 2:
+			for ch in (1 if bool(cfg.get("ab_sync", false)) else 2):
 				_build_hit_channel_row(cfg_box, sid, dev_type, ch)
 		elif cur_mode == Net.Mode.EMPATHY:
-			for ch in 2:
+			for ch in (1 if bool(cfg.get("ab_sync", false)) else 2):
 				_build_empathy_channel_row(cfg_box, sid, dev_type, ch)
 		else:
 			var hint := Style.label("请选择「共感模式」或「受击模式」以配置该设备", 16, MUTED)
@@ -567,6 +570,13 @@ func _build_empathy_channel_row(parent: VBoxContainer, sid: String, dev_type: St
 		"test": test_btn,
 	})
 
+func _toggle_ab_sync() -> void:
+	var sid := net.editing_slot
+	var cfg := net.get_device_config(sid)
+	if cfg.is_empty(): return
+	net.set_ab_sync(sid, not bool(cfg.get("ab_sync", false)))
+	_rebuild()
+
 func _toggle_enabled() -> void:
 	var sid := net.editing_slot
 	var cfg := net.get_device_config(sid)
@@ -632,6 +642,10 @@ func _sync_controls() -> void:
 		return
 	var cfg := net.get_device_config(sid)
 	var has_mode: bool = int(cfg.mode) != Net.Mode.NONE
+	var synced := bool(cfg.get("ab_sync", false))
+	if buttons.has("ab_sync"):
+		buttons.ab_sync.text = "✓ AB 同步" if synced else "AB 同步"
+		_select(buttons.ab_sync, synced)
 	if buttons.has("toggle_enabled"):
 		buttons.toggle_enabled.disabled = not has_mode or not net.device_ready(sid)
 		buttons.toggle_enabled.tooltip_text = "" if has_mode else "请先选择模式"
@@ -655,7 +669,8 @@ func _sync_controls() -> void:
 		var flags := ""
 		if net.channel_muted(sid, ch): flags += tr("  [静音]")
 		if net.channel_overheat(sid, ch): flags += tr("  [过热]")
-		ui.toggle.text = tr("✓ %s 通道" if ch_cfg.enabled else "%s 通道") % ui.name
+		var ch_label: String = "A+B" if (synced and ch == 0) else str(ui.name)
+		ui.toggle.text = tr("✓ %s 通道" if ch_cfg.enabled else "%s 通道") % ch_label
 		_select(ui.toggle, bool(ch_cfg.enabled))
 		var can_test: bool = can_control and ch_cfg.enabled and net.channel_ready(sid,ch)
 		var rand_on := bool(ch_cfg.random)

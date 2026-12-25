@@ -104,6 +104,7 @@ static func _default_config_for(dev_type: String) -> Dictionary:
 	return {
 		"type": dev_type,
 		"enabled": false,
+		"ab_sync": false,
 		"mode": Mode.NONE,
 		"duration_ms": 1000,
 		"channels": [
@@ -141,6 +142,9 @@ static func _sanitize_config(dev_type: String, raw: Dictionary) -> Dictionary:
 				"rand_min": clampi(int(row.get("rand_min", 0)), 0, MAX_LIMIT),
 			}
 	# Output authorization lasts only for this pairing.
+	cfg.ab_sync = bool(raw.get("ab_sync", false))
+	if cfg.ab_sync:
+		_mirror_a_to_b(cfg)
 	return cfg
 
 
@@ -195,6 +199,7 @@ func save_settings() -> bool:
 			})
 		out[slot_id] = {
 			"type": dev_type,
+			"ab_sync": bool(cfg.get("ab_sync", false)),
 			"mode": int(cfg.mode),
 			"duration_ms": clampi(int(cfg.duration_ms), MIN_DURATION_MS, MAX_DURATION_MS),
 			"channels": chans,
@@ -282,11 +287,32 @@ func set_hit_duration_ms(slot_id: String, ms: int) -> void:
 	save_settings()
 
 
+static func _mirror_a_to_b(cfg: Dictionary) -> void:
+	cfg.channels[1] = cfg.channels[0].duplicate(true)
+
+
+func set_ab_sync(slot_id: String, on: bool) -> void:
+	var cfg := get_device_config(slot_id)
+	if cfg.is_empty() or bool(cfg.get("ab_sync", false)) == on:
+		return
+	cfg.ab_sync = on
+	if on:
+		_mirror_a_to_b(cfg)
+		_empathy_state.erase(slot_id + ":1")
+		if not bool(cfg.channels[0].enabled):
+			_clear_channel(slot_id, 1)
+	save_settings()
+	devices_changed.emit()
+
+
 func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -> void:
 	if ch not in [0, 1]:
 		return
 	var cfg := get_device_config(slot_id)
 	if cfg.is_empty():
+		return
+	var synced := bool(cfg.get("ab_sync", false))
+	if synced and ch == 1:
 		return
 	var row: Dictionary = cfg.channels[ch]
 	match key:
@@ -295,6 +321,9 @@ func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -
 			if not row.enabled:
 				_clear_channel(slot_id, ch)
 				_empathy_state.erase(slot_id + ":" + str(ch))
+				if synced:
+					_clear_channel(slot_id, 1)
+					_empathy_state.erase(slot_id + ":1")
 		"strength":
 			row.strength = clampi(int(value), 0, MAX_LIMIT)
 		"cap":
@@ -307,17 +336,23 @@ func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -
 		"binding":
 			row.binding = _valid_binding_id(str(value))
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
 		"follow":
 			row.follow = bool(value)
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
 		"random":
 			row.random = bool(value)
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
 		"rand_min":
 			row.rand_min = clampi(int(value), 0, MAX_LIMIT)
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
 		_:
 			return
+	if synced:
+		_mirror_a_to_b(cfg)
 	save_settings()
 
 
@@ -736,22 +771,41 @@ func trigger_hit(damage: float) -> bool:
 		if now - int(_hit_last_ms.get(slot_id, -100000)) < dur:
 			continue
 		var dev_sent := false
-		for ch in 2:
-			var row: Dictionary = cfg.channels[ch]
-			if not row.enabled:
-				continue
-			var cap := channel_limit(slot_id, ch)
-			var hi := _scaled_hit_strength(int(row.strength), damage, cap)
-			var strength := 0
-			if bool(row.random):
-				var lo := _scaled_hit_strength(mini(int(row.rand_min), int(row.strength)), damage, cap)
-				strength = _roll_intensity(cfg.type, lo, hi, cap)
-			else:
-				strength = _step_for_type(cfg.type, float(hi), cap)
-			if strength <= 0:
-				continue
-			if _send_channel_pulse(slot_id, ch, strength, dur, _waves_for_type(cfg.type, row.waveform)):
-				dev_sent = true
+		if bool(cfg.get("ab_sync", false)):
+			var row: Dictionary = cfg.channels[0]
+			if row.enabled:
+				var cap_a := channel_limit(slot_id, 0)
+				var hi := _scaled_hit_strength(int(row.strength), damage, cap_a)
+				var shared_v := 0
+				if bool(row.random):
+					var lo := _scaled_hit_strength(mini(int(row.rand_min), int(row.strength)), damage, cap_a)
+					shared_v = _roll_intensity(cfg.type, lo, hi, cap_a)
+				else:
+					shared_v = _step_for_type(cfg.type, float(hi), cap_a)
+				if shared_v > 0:
+					var frames := _waves_for_type(cfg.type, row.waveform)
+					for ch in 2:
+						var ch_cap := channel_limit(slot_id, ch)
+						var ch_v := _step_for_type(cfg.type, float(mini(shared_v, ch_cap)), ch_cap)
+						if ch_v > 0 and _send_channel_pulse(slot_id, ch, ch_v, dur, frames):
+							dev_sent = true
+		else:
+			for ch in 2:
+				var row: Dictionary = cfg.channels[ch]
+				if not row.enabled:
+					continue
+				var cap := channel_limit(slot_id, ch)
+				var hi := _scaled_hit_strength(int(row.strength), damage, cap)
+				var strength := 0
+				if bool(row.random):
+					var lo := _scaled_hit_strength(mini(int(row.rand_min), int(row.strength)), damage, cap)
+					strength = _roll_intensity(cfg.type, lo, hi, cap)
+				else:
+					strength = _step_for_type(cfg.type, float(hi), cap)
+				if strength <= 0:
+					continue
+				if _send_channel_pulse(slot_id, ch, strength, dur, _waves_for_type(cfg.type, row.waveform)):
+					dev_sent = true
 		if dev_sent:
 			_hit_last_ms[slot_id] = now
 			any_sent = true
@@ -767,6 +821,54 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 			continue
 		var cfg := get_device_config(slot_id)
 		if not cfg.enabled or cfg.mode != Mode.EMPATHY:
+			continue
+		if bool(cfg.get("ab_sync", false)):
+			var row: Dictionary = cfg.channels[0]
+			var key_a := slot_id + ":0"
+			var key_b := slot_id + ":1"
+			var prev: Dictionary = _empathy_state.get(key_a, {"band": 0, "v": 0, "ms": -100000})
+			if not row.enabled:
+				if prev.v > 0:
+					_clear_device(slot_id)
+				continue
+			var band := _resolve_toy_band(toy_bands, row.binding)
+			if band <= 0:
+				if prev.v > 0:
+					_clear_device(slot_id)
+				continue
+			var eff_cap := mini(int(row.cap), channel_limit(slot_id, 0))
+			var band_changed: bool = band != int(prev.get("band", 0))
+			var shared_v := int(prev.v)
+			if band_changed or shared_v <= 0 or shared_v > eff_cap:
+				var factor := float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0
+				var raw_max := float(eff_cap) * factor
+				if bool(row.random):
+					var hi := _step_for_type(cfg.type, raw_max, eff_cap)
+					var raw_min := float(mini(int(row.rand_min), eff_cap)) * factor
+					var lo := _step_for_type(cfg.type, raw_min, eff_cap) if raw_min > 0.0 else 0
+					shared_v = _roll_intensity(cfg.type, lo, hi, eff_cap)
+				else:
+					shared_v = _step_for_type(cfg.type, raw_max, eff_cap)
+			if shared_v <= 0:
+				if prev.v > 0:
+					_clear_device(slot_id)
+				continue
+			if band_changed or shared_v != int(prev.v) or now - int(prev.ms) >= EMPATHY_REFRESH_MS:
+				var frames := _waves_for_type(cfg.type, row.waveform)
+				var sent_any := false
+				for ch in 2:
+					var ch_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+					var ch_v := _step_for_type(cfg.type, float(mini(shared_v, ch_cap)), ch_cap)
+					if ch_v <= 0 or channel_overheat(slot_id, ch):
+						if _empathy_state.get(slot_id + ":" + str(ch), {}).get("v", 0) > 0:
+							_clear_channel(slot_id, ch)
+							_empathy_state.erase(slot_id + ":" + str(ch))
+						continue
+					if _send_channel_pulse(slot_id, ch, ch_v, EMPATHY_DURATION_MS, frames):
+						_empathy_state[slot_id + ":" + str(ch)] = {"band": band, "v": ch_v, "ms": now}
+						sent_any = true
+				if sent_any:
+					_empathy_state[key_a] = {"band": band, "v": shared_v, "ms": now}
 			continue
 		for ch in 2:
 			var row: Dictionary = cfg.channels[ch]
@@ -814,14 +916,18 @@ func send_test_pulse(slot_id: String, ch: int) -> bool:
 		return false
 	var row: Dictionary = cfg.channels[ch]
 	var cap := channel_limit(slot_id, ch)
-	if cfg.mode == Mode.HIT:
-		var target_v := _step_for_type(cfg.type, float(clampi(int(row.strength), 0, cap)), cap)
-		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, _waves_for_type(cfg.type, row.waveform))
-	if cfg.mode == Mode.EMPATHY:
-		var eff_cap := mini(int(row.cap), cap)
-		var target_v := _step_for_type(cfg.type, float(eff_cap), eff_cap)
-		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, _waves_for_type(cfg.type, row.waveform))
-	return false
+	var base_v := clampi(int(row.strength), 0, cap) if cfg.mode == Mode.HIT else mini(int(row.cap), cap)
+	var target_v := _step_for_type(cfg.type, float(base_v), cap)
+	var frames := _waves_for_type(cfg.type, row.waveform)
+	if bool(cfg.get("ab_sync", false)) and ch == 0:
+		var ok_any := false
+		for target_ch in 2:
+			var ch_cap := channel_limit(slot_id, target_ch)
+			var ch_v := _step_for_type(cfg.type, float(mini(target_v, ch_cap)), ch_cap)
+			if _send_channel_pulse(slot_id, target_ch, ch_v, TEST_DURATION_MS, frames):
+				ok_any = true
+		return ok_any
+	return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, frames)
 
 
 func _clear_channel(slot_id: String, ch: int) -> void:
