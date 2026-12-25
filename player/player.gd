@@ -27,6 +27,8 @@ signal impacted
 signal vibration_started
 var motor_channels: Dictionary[StringName, AudioStreamPlayer] = {}
 var _active_motors: Dictionary[StringName, Body.Binding.Motor] = {}
+var _empathy_sync_cd := 0.0
+var _last_toy_bands: Dictionary = {}
 signal actions_interrupted
 signal action_reported(message: String, cue: StringName)
 # Optional context for synchronous listeners. Audio still receives the original cue.
@@ -585,16 +587,20 @@ func _equipment_changed() -> void:
 		else:
 			body.set_thigh_load(inventory.thigh_count())
 	_sync_stamina_limit()
+	var motors_changed := false
 	for slot in MOTOR_SLOTS:
 		var item := body.binding_at(slot)
 		var motor := item.motor if item else null
 		if motor == _active_motors.get(slot): continue
 		motor_channels[slot].stop()
+		motors_changed = true
 		if motor:
 			_active_motors[slot] = motor
 			motor.special_only = build.skill(&"luck") >= 1
 			motor.set_overdrive(overdrive_left > 0.0)
 		else: _active_motors.erase(slot)
+	if motors_changed:
+		_sync_empathy_device(0.0, true)
 	if casting == BOLT and body.blindfold_level > 0:
 		_cast_target = null
 	pleasure.gain_factor = body.pleasure_factor
@@ -2325,6 +2331,22 @@ func _advance_motors(delta: float) -> void:
 		elif previous != motor.clip or motor.clip_time < delta * 1000.0 or not channel.playing:
 			channel.stream = wand_audio(motor.clip) if motor.wand else motor.Library.CLIPS[motor.clip][0]
 			channel.play(motor.clip_time / 1000.0)
+	_sync_empathy_device(delta)
+
+func _sync_empathy_device(delta: float, force := false) -> void:
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link == null or device_link.phase != device_link.PAIRED:
+		return
+	_empathy_sync_cd -= delta
+	var bands := {}
+	for slot: StringName in _active_motors:
+		var motor := _active_motors[slot]
+		if motor.overdrive or (motor.running and motor.charge > 0.0):
+			bands[String(slot)] = motor.band
+	if force or bands != _last_toy_bands or _empathy_sync_cd <= 0.0:
+		_last_toy_bands = bands
+		_empathy_sync_cd = 0.25
+		device_link.sync_vibration(bands)
 
 func apply_remote(rare: bool, rng: RandomNumberGenerator) -> bool:
 	if overdrive_left > 0.0 and has_motors():

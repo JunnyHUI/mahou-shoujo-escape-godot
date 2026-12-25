@@ -33,6 +33,8 @@ const LinksY := 530
 const Credits := [
 	["@haimian667", "海绵布丁版小人、白布口塞、郊狼配对"],
 	["@qiaolin523", "英日翻译、术语表与本地化插件"],
+	["@JunnyHUI", "Windows 便携存档"],
+	["@Mitki-code", "郊狼与负鼠设备联动"],
 	["@slimelu", "反馈结算、存读档和巡逻问题，提出资源优化建议"],
 	["@XyTT2N2bTc", "反馈项目简介乱码"],
 ]

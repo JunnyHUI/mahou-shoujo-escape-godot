@@ -216,6 +216,9 @@ func _investigate_at(origin: Vector2, fronts: Array[SoundZones.Front], ordinary 
 				break
 
 func _exit_tree() -> void:
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.stop_output()
 	if patrols and patrols.child_order_changed.is_connected(_sync_patrols):
 		patrols.child_order_changed.disconnect(_sync_patrols)
 
@@ -1026,6 +1029,13 @@ func interrupt_custody(unit: Patrol) -> void:
 func is_towing() -> bool:
 	return is_instance_valid(_carrier) and _stage == Transfer.RETURN_PLAYER
 
+func report_device_hit(damage: float) -> void:
+	if not can_engage() or damage <= 0.0:
+		return
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.trigger_hit(damage)
+
 func damage_player(damage: float) -> float:
 	if not can_engage() or damage <= 0.0:
 		return 0.0
@@ -1035,6 +1045,7 @@ func damage_player(damage: float) -> float:
 	if loss > 0.0:
 		actor.impacted.emit()
 		actor.enemy_stamina_lost.emit(loss)
+		report_device_hit(loss)
 	return loss
 
 func _chasing_actor(unit: Patrol) -> bool:

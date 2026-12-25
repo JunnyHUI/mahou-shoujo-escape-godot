@@ -213,6 +213,7 @@ func _advance_round(shot: Dictionary, delta: float) -> bool:
 				if slot != &"":
 					_impact(shot, closest, true)
 					show_contact(true)
+					encounter.report_device_hit(12.0)
 					actor.action_reported.emit("炮台命中 · " + actor.body.binding_at(slot).display_name, &"enemy")
 			return true
 	if shot.travel >= shot.reach: return true

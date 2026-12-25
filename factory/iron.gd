@@ -692,6 +692,7 @@ func _resolve_strike(offset: Vector2) -> void:
 				_art.resolve(self,actor.global_position,true)
 				grab()
 				if act == Act.HOLD:
+					encounter.report_device_hit(12.0)
 					misses = 0
 					return
 			_art.resolve(self,global_position+aim,false)
@@ -702,6 +703,7 @@ func _resolve_strike(offset: Vector2) -> void:
 				actor.cancel_cast()
 				actor.mana = maxf(0,actor.mana-15)
 				actor.delay_active_spells(2)
+				encounter.report_device_hit(15.0)
 		Act.SWEEP,Act.HAMMER:
 			var slam := act==Act.HAMMER
 			_strike_patrols()
