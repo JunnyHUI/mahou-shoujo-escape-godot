@@ -6,6 +6,8 @@ const Playfield := preload("res://factory/playfield.gd")
 const Resolve := preload("res://pixel_top/render/resolve.gdshader")
 const Relief := preload("res://pixel_top/render/relief.gd")
 const Bolt := preload("res://factory/magic_bolt.gd")
+const Patrol := preload("res://factory/patrol.gd")
+const COMBAT_LIGHTS := 2
 const MAX_LIGHTS := 12
 const SPELL_LIGHTS := 2
 const JITTER := [Vector2(-.25,.125),Vector2(.25,-.125),Vector2(.125,.25),Vector2(-.125,-.25)]
@@ -73,8 +75,8 @@ func _ready() -> void:
 	RenderingServer.viewport_attach_canvas(scene.get_viewport_rid(),stage.get_canvas())
 	shader.set_shader_parameter("source",scene.get_texture())
 	shader.set_shader_parameter("height_map",relief.get_texture())
-	lamps.resize(MAX_LIGHTS + SPELL_LIGHTS)
-	hues.resize(MAX_LIGHTS + SPELL_LIGHTS)
+	lamps.resize(MAX_LIGHTS + SPELL_LIGHTS + COMBAT_LIGHTS)
+	hues.resize(lamps.size())
 	for child in stage.get_children(): _watch_shot(child)
 	stage.child_entered_tree.connect(_watch_shot)
 	RenderingServer.frame_pre_draw.connect(_frame)
@@ -121,6 +123,61 @@ func _spell_lights(view: Rect2, count: int) -> int:
 		count += 1
 	return count
 
+# Read the same timers as the enemy sprites. Pauses and interrupted attacks
+# stop the lighting with the animation, including on the frame of defeat.
+func _combat_lights(view: Rect2, count: int) -> int:
+	var first := count
+	for unit in stage.get_node("PatrolEncounter").enemies:
+		if count-first == COMBAT_LIGHTS: break
+		if not view.has_point(unit.global_position) or not unit.is_visible_in_tree(): continue
+		var pos: Vector2 = unit.global_position
+		var tint := Vector3(1.,.095,.028)
+		var power := 0.
+		var reach := 33.
+		if unit._flash_left > 0.:
+			var broken: bool = unit.health <= 0
+			var fade: float = unit._flash_left / (Patrol.SHUTDOWN_FLASH if broken else Patrol.HIT_FLASH)
+			tint = Vector3(1.,.48,.11)
+			power = fade * (2.55 if broken else 1.38)
+			reach = 32.+(1.-fade)*28. if broken else 28.
+			if not broken: pos -= unit._impact_axis*5.
+		elif unit.health > 0 and unit.down_left <= 0.:
+			var move = unit.special
+			var drone: bool = unit.kind == Patrol.Kind.DRONE
+			if not drone: tint = Vector3(1.,.32,.055)
+			if unit._strike_left > 0.:
+				power = 1.6*unit._strike_left/Patrol.STRIKE_FX
+				pos += unit._strike_axis*9.
+			elif move.phase == move.Phase.AIM:
+				power = .26+1.14*smoothstep(0.,1.,1.-move.left/move.duration)
+				pos += move.axis*10.
+			elif move.phase == move.Phase.DASH:
+				power = 1.38
+				pos += move.axis*8.
+			elif move.phase == move.Phase.MELEE:
+				power = move.windup(drone)*1.15
+				pos += unit.global_transform.x*8.
+			elif unit.iron:
+				var fx = unit._art
+				var windup: bool = unit.MOVES.has(unit.act)
+				if not windup and fx.remaining <= 0.: continue
+				var action: int = unit.act if windup else fx.action
+				var pulse: bool = action == unit.Act.PULSE
+				var tone: Color = (fx.Violet if pulse else fx.Amber).srgb_to_linear()
+				tint = Vector3(tone.r,tone.g,tone.b)
+				power = 1.55*smoothstep(0.,1.,1.-unit.left/unit.windup_time()) if windup else 2.*fx.remaining/fx.Duration
+				reach = 62. if pulse else 48.
+				if not pulse:
+					var axis: Vector2 = unit.aim if windup else fx.direction
+					pos += axis.normalized()*13.
+			elif unit.kind == Patrol.Kind.TURRET and unit.warning_left > 0.:
+				power = 1.-unit.warning_left/unit.WARNING
+		if power <= .001 or not stage.get_node("RoomSight").contains_exposed_point(unit.global_position): continue
+		lamps[count] = Vector4(pos.x,pos.y,11.,reach)
+		hues[count] = Vector4(tint.x,tint.y,tint.z,power)
+		count += 1
+	return count
+
 func _lights(view: Rect2) -> void:
 	var area := view.grow(60)
 	var count := 0
@@ -158,7 +215,8 @@ func _lights(view: Rect2) -> void:
 			if count == limit: break
 	# Reserve separate slots so firing cannot make a wall lamp blink out.
 	shader.set_shader_parameter("fixture_count",count)
-	shader.set_shader_parameter("lamp_count",_spell_lights(area,count))
+	count = _spell_lights(area,count)
+	shader.set_shader_parameter("lamp_count",_combat_lights(view,count))
 	shader.set_shader_parameter("lights",lamps)
 	shader.set_shader_parameter("hues",hues)
 

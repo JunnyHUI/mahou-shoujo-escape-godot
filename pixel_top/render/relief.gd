@@ -4,6 +4,15 @@ const Fixture := preload("res://search_fixture.gd")
 var stage: Node2D
 var view: Rect2
 var surfaces: Array[Rect2] = []
+var floors: Array[Rect2] = []
+var finishes := PackedColorArray()
+# Ground height stays zero. G is metalness and B is roughness.
+const FINISH := {
+	"steel": Color(0,.72,.31), "deck": Color(0,.59,.39), "tread": Color(0,.55,.53),
+	"ceramic": Color(0,.02,.23), "terrazzo": Color(0,.03,.33), "lino": Color(0,.04,.43),
+	"rubber": Color(0,.05,.58), "slab": Color(0,.08,.61), "block": Color(0,.06,.68),
+	"planks": Color(0,.025,.72), "brick": Color(0,.02,.82), "weave": Color(0,.01,.89)
+}
 var kinds := PackedColorArray()
 var props: Array[Node2D] = []
 var frames: Array[Rect2] = []
@@ -21,7 +30,12 @@ func setup(root: Node2D) -> void:
 	mask.shader = preload("res://pixel_top/render/silhouette.gdshader")
 	material = mask
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	for wall: Rect2 in stage.get_node("Floor").walls:
+	var floor_node = stage.get_node("Floor")
+	for patch in floor_node.patches:
+		var finish: Dictionary = floor_node.finishes[patch.get("finish",patch.name)]
+		floors.append(patch.area)
+		finishes.append(FINISH[finish.material])
+	for wall: Rect2 in floor_node.walls:
 		surfaces.append(wall)
 	for obj in stage.get_children():
 		var kind := PAINT
@@ -59,7 +73,9 @@ func _velocity(key: Node2D, points: PackedVector2Array) -> PackedColorArray:
 
 func _draw() -> void:
 	moving = {}
-	draw_rect(view,Color(0,.35,.4))
+	draw_rect(view,FINISH.deck)
+	for i in floors.size():
+		if view.intersects(floors[i]): draw_rect(floors[i],finishes[i])
 	for wall in surfaces:
 		if view.intersects(wall): draw_rect(wall,WALL)
 	if stage.bed.custom_art:

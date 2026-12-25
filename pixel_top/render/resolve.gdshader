@@ -16,8 +16,8 @@ uniform bool low_visibility;
 uniform bool compact;
 uniform int lamp_count;
 uniform int fixture_count;
-uniform vec4 lights[14];
-uniform vec4 hues[14];
+uniform vec4 lights[16];
+uniform vec4 hues[16];
 
 // All distances outside the temporal resolve are in factory world units.
 const vec3 Y = vec3(.2126,.7152,.0722);
@@ -84,9 +84,10 @@ vec3 scene_light(vec2 uv, vec2 tap,vec3 c,vec2 world, vec2 px,vec3 data){
 	vec2 detail=(wear.rg-.5)*vec2(.19,.23);
 	vec3 n=normalize(vec3(clamp(bevel*1.15+relief*.86,vec2(-.8),vec2(.8))+detail,1.));
 	vec3 v=normalize(vec3((.5-uv)*.17+vec2(-.12,.34),1.));
-	float rough=clamp(data.b+(wear.b-.5)*mix(.22,.59,floor_weight),.19,.96);
+	float polish=1.-smoothstep(.32,.85,data.b);
+	float rough=clamp(data.b+(wear.b-.5)*mix(.22,.50,polish*floor_weight),.19,.96);
 	float metal=data.g*.84;
-	float wet=(1.-smoothstep(.08,.53,wear.b))*floor_weight;
+	float wet=(1.-smoothstep(.08,.53,wear.b))*floor_weight*polish;
 	vec2 fibre=texture(steel,world/vec2(104.,12.)).rg-.5;
 	n=normalize(n+vec3(fibre*vec2(.032,.11)*wet,0.));
 	vec3 base=c*c;
@@ -120,12 +121,17 @@ vec3 scene_light(vec2 uv, vec2 tap,vec3 c,vec2 world, vec2 px,vec3 data){
 	beam*=1.-.62*(1.-smoothstep(.8,3.8,abs(stripe-29.)));
 	float skylight=smoothstep(-.6,.95,sin(world.x*.0047+world.y*.005));
 	vec3 skylight_tint=mix(vec3(.6,.86,1.),vec3(1.14,.87,.58),skylight*.84);
+	// Diffuse bounce from porous floors, cooler grazing light on metal walkways.
+	float porous=smoothstep(.58,.85,data.b)*floor_weight;
+	skylight_tint=mix(skylight_tint,vec3(1.18,.85,.62),porous*.76);
+	skylight_tint=mix(skylight_tint,vec3(.65,.94,1.14),metal*floor_weight);
+	indirect+=base*porous*vec3(.17,.095,.042);
 	vec3 key=skylight_tint*(.21+beam*.85)*contact;
 	vec3 lit=indirect*(.65+.35*contact)+key*albedo*sat(dot(n,normalize(vec3(.3,-.5,.86))));
 	vec3 mist=beam*skylight_tint*vec3(.016,.021,.026)*contact;
 	float a2=pow(rough,4.);
-	float spell_power=0.;
-	for(int i=0;i<14;i++){
+	vec3 bounce=vec3(0.);
+	for(int i=0;i<16;i++){
 		if(i>=lamp_count) break;
 		vec4 pos=lights[i];
 		vec2 d=pos.xy-world;
@@ -149,13 +155,13 @@ vec3 scene_light(vec2 uv, vec2 tap,vec3 c,vec2 world, vec2 px,vec3 data){
 			float core=1./(1.+dd*.055);
 			lit+=e*(.048+.19*core*floor_weight);
 			mist+=e*(.013+.032*core);
-			spell_power+=power;
+			bounce+=e;
 			continue;
 		}
 		// Rough polished floors broaden the virtual image of a strip light.
-		vec2 delta=d+detail*vec2(10.,25.);
+		vec2 delta=d+detail*vec2(10.,25.)*polish;
 		float smear=1./(1.+dot(delta*vec2(.225,.05),delta*vec2(.225,.05)));
-		lit+=e*floor_weight*(.02+.43*smear)*(.5+wet*1.25);
+		lit+=e*floor_weight*(.011+.43*smear*polish)*(.5+wet*1.25);
 		mist+=e*.022;
 	}
 	vec2 offset=world-actor;
@@ -185,7 +191,7 @@ vec3 scene_light(vec2 uv, vec2 tap,vec3 c,vec2 world, vec2 px,vec3 data){
 	float ink=smoothstep(.43,.93,max(c.r,max(c.g,c.b)));
 	grade=mix(grade,c,ink*.43);
 	grade=mix(grade,c,hero*.74);
-	grade+=vec3(.047,.018,.086)*hero*sat(spell_power)*(1.-ink);
+	grade+=min(bounce,vec3(1.))*.085*hero*(1.-ink);
 	grade+=(c-soft)*(.06+.08*hero);
 	grade=mix(vec3(dot(grade,Y)),grade,1.04);
 	return clamp(grade,0.,1.);

@@ -36,6 +36,31 @@ func check_bolt_light(stage: Node2D) -> void:
 	await process_frame
 	await process_frame
 	check(render.bolts.is_empty(),"lighting: release projectile reference")
+	var geometry = render.geometry
+	check(geometry.finishes.size()==stage.get_node("Floor").patches.size(),"lighting: all ground patches have a finish")
+	check(geometry.FINISH.weave.b > geometry.FINISH.deck.b and geometry.FINISH.deck.g > geometry.FINISH.ceramic.g,"lighting: porous and metallic floors differ")
+	var encounter = stage.get_node("PatrolEncounter")
+	var drone = encounter._create_unit(stage.Patrol.Kind.DRONE)
+	drone.global_position = stage.player.global_position
+	drone.show()
+	drone.take_hit(1,false)
+	check(render._combat_lights(view,14)==15,"lighting: hit with full fixture and spell budgets")
+	check(render._combat_lights(Rect2(),14)==14,"lighting: offscreen hit omitted")
+	var unseen := Rect2(Vector2(-1500,-1500),Vector2(80,80))
+	drone.global_position = unseen.get_center()
+	check(render._combat_lights(unseen,14)==14,"lighting: unexplored hit omitted even inside camera bounds")
+	drone.global_position = stage.player.global_position
+	drone.hide()
+	check(render._combat_lights(view,14)==14,"lighting: hidden hit omitted")
+	var boss = encounter._create_unit(stage.Patrol.Kind.BOX,true)
+	boss.global_position = stage.player.global_position
+	boss.show()
+	boss._start_attack(boss.Act.PULSE,Vector2.RIGHT)
+	boss.left *= .5
+	check(render._combat_lights(view,14)==15 and render.hues[14].z > render.hues[14].x,"lighting: violet pulse windup")
+	boss._start_attack(boss.Act.SWEEP,Vector2.RIGHT)
+	boss.left *= .5
+	check(render._combat_lights(view,14)==15 and render.hues[14].x > render.hues[14].z,"lighting: amber sweep windup")
 
 func run() -> void:
 	Settings.settings_path = "user://scene-test-%d.cfg" % Time.get_ticks_usec()
