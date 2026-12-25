@@ -19,6 +19,24 @@ func check_style(foundry: bool) -> void:
 		if box.passcode:
 			check(box.picture.resource_path.ends_with("electronic-safe.svg" if foundry else "classic-safe.svg"), "vault lid")
 
+func check_bolt_light(stage: Node2D) -> void:
+	var render = stage.get_node_or_null("FoundryRender")
+	if not render: return
+	stage._launch_bolt(Vector2.UP,null,.5,4)
+	check(render.bolts.size()==1,"lighting: register one new bolt")
+	if render.bolts.is_empty(): return
+	var shot = render.bolts.front()
+	var view := Rect2(shot.global_position-Vector2(40,40),Vector2(80,80))
+	shot.show()
+	check(render._spell_lights(view,8)==9,"lighting: bolt preserves full fixture budget")
+	check(render._spell_lights(Rect2(),8)==8,"lighting: offscreen bolt omitted")
+	shot.hide()
+	check(render._spell_lights(view,8)==8,"lighting: hidden bolt omitted")
+	shot.queue_free()
+	await process_frame
+	await process_frame
+	check(render.bolts.is_empty(),"lighting: release projectile reference")
+
 func run() -> void:
 	Settings.settings_path = "user://scene-test-%d.cfg" % Time.get_ticks_usec()
 	check(Settings.foundry, "foundry default")
@@ -56,6 +74,7 @@ func run() -> void:
 		check_style(foundry)
 		check(current_scene.vault_seed == snapshot.vault_seed, "same vault seed")
 		snapshot = State.capture(current_scene)
+	await check_bolt_light(current_scene)
 	Settings.scene_quality = Settings.Quality.CLASSIC
 	change_scene_to_file("res://pixel_top/debug_factory.tscn")
 	await scene_changed

@@ -5,7 +5,9 @@ const Settings := preload("res://factory/display_options.gd")
 const Playfield := preload("res://factory/playfield.gd")
 const Resolve := preload("res://pixel_top/render/resolve.gdshader")
 const Relief := preload("res://pixel_top/render/relief.gd")
+const Bolt := preload("res://factory/magic_bolt.gd")
 const MAX_LIGHTS := 12
+const SPELL_LIGHTS := 2
 const JITTER := [Vector2(-.25,.125),Vector2(.25,-.125),Vector2(.125,.25),Vector2(-.125,-.25)]
 var stage: Node2D
 var scene: SubViewport
@@ -21,6 +23,9 @@ var frame := 0
 var compact := false
 var old_mask: int
 var old_layer: int
+var bolts: Array[Bolt] = []
+var fixture_region := Rect2()
+var nearby := PackedInt32Array()
 var lamps := PackedVector4Array()
 var hues := PackedVector4Array()
 
@@ -68,8 +73,10 @@ func _ready() -> void:
 	RenderingServer.viewport_attach_canvas(scene.get_viewport_rid(),stage.get_canvas())
 	shader.set_shader_parameter("source",scene.get_texture())
 	shader.set_shader_parameter("height_map",relief.get_texture())
-	lamps.resize(MAX_LIGHTS)
-	hues.resize(MAX_LIGHTS)
+	lamps.resize(MAX_LIGHTS + SPELL_LIGHTS)
+	hues.resize(MAX_LIGHTS + SPELL_LIGHTS)
+	for child in stage.get_children(): _watch_shot(child)
+	stage.child_entered_tree.connect(_watch_shot)
 	RenderingServer.frame_pre_draw.connect(_frame)
 
 func _process(_delta: float) -> void:
@@ -81,6 +88,38 @@ func _exit_tree() -> void:
 	RenderingServer.viewport_remove_canvas(scene.get_viewport_rid(),stage.get_canvas())
 	get_viewport().canvas_cull_mask = old_mask
 	stage.visibility_layer = old_layer
+
+# Track live and restored projectiles without traversing the scene every frame.
+func _watch_shot(node: Node) -> void:
+	if node is Bolt:
+		bolts.append(node)
+		node.tree_exiting.connect(func(): bolts.erase(node),CONNECT_ONE_SHOT)
+
+func _spill(index: int, at: Vector2, strength: float, radius: float) -> void:
+	lamps[index] = Vector4(at.x,at.y,10.,radius)
+	hues[index] = Vector4(.54,.24,1.,strength)
+
+func _spell_lights(view: Rect2, count: int) -> int:
+	var first := count
+	var player = stage.player
+	if player.casting == player.BOLT:
+		var direction: Vector2 = player.bolt_aim
+		if direction.is_zero_approx(): direction = Vector2.UP.rotated(player.marker.global_rotation)
+		var energy: float = player.cast_progress * (.52+.48*player.bolt_charge)
+		_spill(count,player.marker.global_position+direction*10.,energy*1.8,23.+energy*28.)
+		count += 1
+	for shot in bolts:
+		if count-first == SPELL_LIGHTS: break
+		if shot.wave or shot.gun_rank or not shot.is_visible_in_tree() or not view.has_point(shot.global_position): continue
+		var power := 1.6+shot.charge
+		var radius := 36.+shot.charge*12.
+		if shot._impact_left > 0.:
+			var remaining := shot._impact_left / Bolt.IMPACT_SECONDS
+			power *= remaining*remaining*1.9
+			radius += 18.*(1.-remaining)
+		_spill(count,shot.global_position+shot._normal*2.,power,radius)
+		count += 1
+	return count
 
 func _lights(view: Rect2) -> void:
 	var area := view.grow(60)
@@ -96,9 +135,17 @@ func _lights(view: Rect2) -> void:
 		if count == limit: break
 	# Equipment first, then wall lights, then light spilling in from outside the camera.
 	var fixtures = stage.get_node("Floor").lamps
+	# Fixed lights never move after dress(). Refresh candidates only when the
+	# camera leaves this margin, while keeping the per-frame priority exact.
+	if not fixture_region.encloses(area):
+		fixture_region = area.grow(64.)
+		nearby.clear()
+		for i in fixtures.emitters.size():
+			var light: Vector4 = fixtures.emitters[i]
+			if fixture_region.has_point(Vector2(light.x,light.y)): nearby.append(i)
 	for priority in 3:
 		if count == limit: break
-		for i in fixtures.emitters.size():
+		for i in nearby:
 			var entry: Vector4 = fixtures.emitters[i]
 			var pos := Vector2(entry.x,entry.y)
 			if not area.has_point(pos): continue
@@ -109,7 +156,9 @@ func _lights(view: Rect2) -> void:
 			hues[count] = Vector4(1.0,.36,.085,1.42) if entry.z<0. else Vector4(.06,.68,1.0,1.14)
 			count += 1
 			if count == limit: break
-	shader.set_shader_parameter("lamp_count",count)
+	# Reserve separate slots so firing cannot make a wall lamp blink out.
+	shader.set_shader_parameter("fixture_count",count)
+	shader.set_shader_parameter("lamp_count",_spell_lights(area,count))
 	shader.set_shader_parameter("lights",lamps)
 	shader.set_shader_parameter("hues",hues)
 
@@ -138,7 +187,7 @@ func _frame() -> void:
 	valid = valid and dt < .12 and not get_tree().paused
 	# Stationary nearest-neighbour sprites must stay on the same texels.
 	var jitter: Vector2 = JITTER[frame%4]*smoothstep(.15,1.5,velocity.length()) if valid else Vector2.ZERO
-	shader.set_shader_parameter("shutter",minf(.40,.004/maxf(dt,.001)))
+	shader.set_shader_parameter("shutter",minf(.40,.004/maxf(get_process_delta_time(),.001)))
 	var sample_matrix := matrix
 	sample_matrix.origin += jitter
 	RenderingServer.viewport_set_canvas_transform(scene.get_viewport_rid(),stage.get_canvas(),sample_matrix)

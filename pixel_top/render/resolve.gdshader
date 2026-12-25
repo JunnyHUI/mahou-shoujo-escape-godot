@@ -15,8 +15,9 @@ uniform bool valid;
 uniform bool low_visibility;
 uniform bool compact;
 uniform int lamp_count;
-uniform vec4 lights[12];
-uniform vec4 hues[12];
+uniform int fixture_count;
+uniform vec4 lights[14];
+uniform vec4 hues[14];
 
 // All distances outside the temporal resolve are in factory world units.
 const vec3 Y = vec3(.2126,.7152,.0722);
@@ -123,7 +124,8 @@ vec3 scene_light(vec2 uv, vec2 tap,vec3 c,vec2 world, vec2 px,vec3 data){
 	vec3 lit=indirect*(.65+.35*contact)+key*albedo*sat(dot(n,normalize(vec3(.3,-.5,.86))));
 	vec3 mist=beam*skylight_tint*vec3(.016,.021,.026)*contact;
 	float a2=pow(rough,4.);
-	for(int i=0;i<12;i++){
+	float spell_power=0.;
+	for(int i=0;i<14;i++){
 		if(i>=lamp_count) break;
 		vec4 pos=lights[i];
 		vec2 d=pos.xy-world;
@@ -134,8 +136,22 @@ vec3 scene_light(vec2 uv, vec2 tap,vec3 c,vec2 world, vec2 px,vec3 data){
 		float decay=1.-dd/(pos.w*pos.w);
 		float power=decay*decay/(1.+dd/575.);
 		float visibility=shadow(uv,d*unit,h,dz/14.);
+		// A door close to the impact point can fall between both shadow taps.
+		if (i>=fixture_count && h<.3){
+			vec2 ray=d*unit;
+			float barrier=max(height_at(uv+ray*.75),height_at(uv+ray*.9));
+			visibility*=1.-.95*smoothstep(.59,.74,barrier);
+		}
 		vec3 e=hues[i].rgb*hues[i].a*power*visibility;
 		lit+=e*(albedo*(.52+sat(dot(n,l))*1.65)+ggx(n,v,l,a2,f0)*1.35);
+		if(i>=fixture_count) {
+			// Compact light on the ground below a moving orb. Keep the bright edge local.
+			float core=1./(1.+dd*.055);
+			lit+=e*(.048+.19*core*floor_weight);
+			mist+=e*(.013+.032*core);
+			spell_power+=power;
+			continue;
+		}
 		// Rough polished floors broaden the virtual image of a strip light.
 		vec2 delta=d+detail*vec2(10.,25.);
 		float smear=1./(1.+dot(delta*vec2(.225,.05),delta*vec2(.225,.05)));
@@ -169,6 +185,7 @@ vec3 scene_light(vec2 uv, vec2 tap,vec3 c,vec2 world, vec2 px,vec3 data){
 	float ink=smoothstep(.43,.93,max(c.r,max(c.g,c.b)));
 	grade=mix(grade,c,ink*.43);
 	grade=mix(grade,c,hero*.74);
+	grade+=vec3(.047,.018,.086)*hero*sat(spell_power)*(1.-ink);
 	grade+=(c-soft)*(.06+.08*hero);
 	grade=mix(vec3(dot(grade,Y)),grade,1.04);
 	return clamp(grade,0.,1.);
@@ -195,14 +212,14 @@ void fragment(){
 		if(valid && all(greaterThan(prev,vec2(0.))) && all(lessThan(prev,vec2(1.)))){
 			vec3 past=texture(last_frame,prev).rgb;
 			float change=length(past-shaded);
-			float feedback=mix(.68,.02,smoothstep(.08,.3,change));
+			float feedback=mix(.62,.015,smoothstep(.045,.22,change));
 			shaded=mix(shaded,clamp(past,shaded-.19,shaded+.19),feedback);
 		}
 		float speed=length(move);
 		if(valid && speed>1.5){
 			vec2 shift=move*px*min(shutter,3./speed);
 			vec3 blur=(texture(source,tap+shift).rgb+texture(source,tap-shift).rgb)*.5;
-			shaded+=(blur-raw)*.31*smoothstep(1.5,7.,speed);
+			shaded+=(blur-raw)*.24*smoothstep(1.5,7.,speed);
 		}
 		// A dark-room rule or blindfold must never gain visibility from relighting.
 		if(low_visibility) shaded*=min(1.,dot(raw,Y)/max(.001,dot(shaded,Y)));
