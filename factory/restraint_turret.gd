@@ -3,8 +3,10 @@ extends "res://factory/patrol.gd"
 const Playfield := preload("res://factory/playfield.gd")
 const Art := preload("res://factory/art/restraint_turret.svg")
 const HEALTH := 23
+const IRON_HEALTH := roundi(HEALTH * 0.5)
 const BASE_COUNT := 4
 const MAX_COUNT := 6
+const IRON_LIMIT := 3
 const SITE_COUNT := 10
 const RANGE := [120.0, 140.0, 160.0, 180.0]
 const TRACK := [0.45, 0.36, 0.28, 0.20]
@@ -62,9 +64,9 @@ func restore_flight(row: Dictionary) -> void:
 		rounds.append({"dir":_direction(), "travel":row.travel, "reach":row.reach})
 	_sync_collision()
 
-func _init() -> void:
+func _init(deployed := false) -> void:
 	kind = Kind.TURRET
-	max_health = HEALTH
+	max_health = IRON_HEALTH if deployed else HEALTH
 	speed = 0.0
 
 func _ready() -> void:

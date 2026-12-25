@@ -65,7 +65,7 @@ func drop_from(actor: Actor, dropped: Item, at_side: bool, wall_point := Vector2
 	queue_redraw()
 
 # Spread recovered items around the defeated unit, including wall rebounds.
-func drop_from_enemy(actor: Actor, dropped: Item, origin: Vector2, avoid: PackedVector2Array) -> Vector2:
+func scatter_from(actor: Actor, dropped: Item, origin: Vector2, avoid: PackedVector2Array) -> Vector2:
 	patrol_delay = 2.0
 	item = dropped
 	_support_height = actor.support_height_at

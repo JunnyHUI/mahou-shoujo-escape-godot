@@ -27,6 +27,7 @@ func choose_rank(id: StringName, rank: int) -> bool:
 
 func skill(id: StringName) -> int:
 	if id == &"miracle": return chosen_rank(id)
+	if id == &"firearms" and missing_gun_slots(): return 0
 	return skills.get(id,0)
 
 func capacity() -> int:
@@ -88,13 +89,14 @@ const NOTES := [
 	"每点加 1 个法术栏，加快咏唱。空间背包初始 1 格。"
 ]
 const TRAITS := ["独力起身", "强力挣脱", "巧手", "稳步", "空间背包与瞬发", "精通咏唱"]
+const MANA_PER_TRAIT := 1.5
 const DETAILS := [
 	"没穿高跟鞋时，仰躺也能直接起身。腿部拘束等级越高，消耗的体力越多。",
 	"挣扎造成的伤害提高 50%。",
 	"撬锁工具的耐久上限 +1。仰躺时手能碰到脚掌和脚趾，日式后缚和后手观音缚除外。",
 	"基础移速 +20%。摔倒上限固定为 200，不受快感影响。仰躺时手还能碰到脚踝。",
-	"空间背包 +1 格。每 5 秒回 1 点魔力。魔法弹点按瞬发，长按蓄力。",
-	"施法成功率 +30 个百分点，咏唱时间 −20%。空间背包 +1 格，每 5 秒额外回 2 点魔力。"
+	"空间背包 +1 格。每 5 秒回 %.1f 点魔力。魔法弹点按瞬发，长按蓄力。",
+	"施法成功率 +30 个百分点，咏唱时间 −20%%。空间背包 +1 格，每 5 秒额外回 %.1f 点魔力。"
 ]
 var points := Vector3i.ZERO
 var sensitivity: Dictionary[StringName, int] = {}
@@ -114,12 +116,20 @@ func spell_hint(spell: Resource) -> String:
 	if rank: return KNIFE_HINT % (2 + rank)
 	return HINTS[OPTIONS.find(spell)]
 
+func missing_gun_slots() -> int:
+	return maxi(0, Skills.Firearm.RESERVED_SLOTS - points.z - extra_spell_slots)
+
 func spell_capacity(delta := 0) -> int:
 	var total := points.z + extra_spell_slots + delta
-	return mini(total,Skills.Firearm.SPELL_LIMIT) if skill(&"firearms") else total
+	return Skills.Firearm.spell_limit(total) if skills.has(&"firearms") else total
 
-func magazine_capacity() -> int:
-	return Skills.Firearm.capacity(skill(&"firearms"),points.z + extra_spell_slots)
+func magazine_capacity(rank := -1) -> int:
+	if rank < 0: rank = skill(&"firearms")
+	if not rank: return 0
+	var total := points.z + extra_spell_slots
+	# Preview the same prefix kept by trim_spells, including multi-slot spells.
+	var used := slot_cost(loadout,Skills.Firearm.spell_limit(total))
+	return Skills.Firearm.capacity(rank,total - used)
 
 func trim_spells() -> PackedStringArray:
 	var removed := PackedStringArray()
@@ -129,18 +139,41 @@ func trim_spells() -> PackedStringArray:
 
 func can_adjust_spell_slots(delta: int) -> bool:
 	var next := extra_spell_slots + delta
-	return next >= 0 and next <= Progress.EXTRA_SPELL_CAP and delta * Progress.SPELL_SLOT_PRICE <= remaining() and spell_capacity(delta) >= used_slots()
+	return next >= 0 and next <= Progress.EXTRA_SPELL_CAP and delta * Progress.SPELL_SLOT_PRICE <= remaining() and (delta > 0 or spell_capacity(delta) >= used_slots())
 
 func adjust_spell_slots(delta: int) -> bool:
 	if not can_adjust_spell_slots(delta): return false
 	extra_spell_slots += delta
+	trim_spells()
 	return true
 
-func used_slots() -> int:
+func restore_spells(paths: Array) -> void:
+	loadout = spells_from_paths(paths)
+	trim_spells()
+
+static func trait_detail(index:int)->String:
+	var text:=String(TranslationServer.translate(DETAILS[index]))
+	return text % MANA_PER_TRAIT if index>=4 else text
+
+static func spells_from_paths(paths: Array) -> Array[Resource]:
+	var spells: Array[Resource] = []
+	for path in paths:
+		if not path is String: continue
+		for spell in OPTIONS:
+			if spell.resource_path == path and spell not in spells:
+				spells.append(spell)
+				break
+	return spells
+
+static func slot_cost(spells: Array, limit := -1) -> int:
 	var count := 0
-	for spell in loadout:
+	for spell in spells:
+		if limit >= 0 and count + spell.slot_cost > limit: break
 		count += spell.slot_cost
 	return count
+
+func used_slots() -> int:
+	return slot_cost(loadout)
 
 func equip(spell: Resource, on: bool) -> void:
 	if not on:
@@ -185,10 +218,7 @@ func _init(preset := Progress.active_preset) -> void:
 				for id in selected:
 					if Skills.NAMES.has(id): set_skill(id,true)
 			var ids = cfg.get_value("build", "spells", [MUSCLE.resource_path] if cfg.get_value("build", "muscle", false) else [])
-			for id in ids:
-				for spell in OPTIONS:
-					if spell.resource_path == id:
-						equip(spell, true)
+			restore_spells(ids)
 
 static func stamina_capacity(force: int) -> int:
 	return 100 + 5 * force

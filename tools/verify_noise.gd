@@ -11,17 +11,162 @@ func check_noise(fall: bool, loud: bool, label: String, simultaneous := false) -
 	var children: int = encounter.get_child_count()
 	cues.clear()
 	p.pleasure.lock_left = 0.0
+	p.pleasure.climax_count = 0
 	p.pleasure.value = p.pleasure.MAXIMUM - 0.01 if simultaneous else 0.0
 	if fall:
 		p._lose_balance()
 	else:
 		p.pleasure.gain(p.pleasure.MAXIMUM)
 	check((p.pleasure.lock_left > 0.0) == (not fall or simultaneous), label + " climax")
-	check(cues == [Actor.NoiseCue.FALL if fall else Actor.NoiseCue.CLIMAX], label + " single cue")
+	var bell := not fall and p.body.loudest_bell() != null
+	if not fall and not bell: check(cues.is_empty(), label + " no early voice")
+	if p.pleasure.lock_left > 0:
+		if simultaneous:
+			p.pleasure.advance(1.0)
+			p.pleasure.try_quiet()
+		p.pleasure.advance(1.8)
+	var expected := Actor.NoiseCue.FALL if fall else (Actor.NoiseCue.BELL_LARGE if bell else Actor.NoiseCue.CLIMAX)
+	check(cues == [expected], label + " single cue")
 	check(encounter.get_child_count() == children + 1, label + " wave count")
 	var wave = encounter.get_child(-1)
 	check(wave.material.get_shader_parameter("loud") == loud, label + " ring")
 	check(is_equal_approx(before - encounter._inspection_left, 20.0 if loud else 0.0), label + " patrol")
+
+func check_quiet(p: Actor, encounter, unit) -> void:
+	var hud = current_scene.get_node("Overlay/Location")
+	var meter := p.pleasure
+	var cutin = hud.get_node("ClimaxCutin")
+	var button := InputEventKey.new()
+	button.keycode = KEY_SPACE
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_A
+	var tap := InputEventScreenTouch.new()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	for sample in [[-0.1,button],[0.0,button],[0.3,click],[0.5,tap],[1.0,pad],[1.1,button]]:
+		meter.advance(meter.lock_left + 100.0)
+		meter.climax_count = 0
+		p.stamina = p.stamina_limit
+		p.exhausted = false
+		unit.mode = unit.Mode.PATROL
+		unit.global_position = p.global_position + Vector2.RIGHT * (Actor.Bells.SMALL_RADIUS + 1.0)
+		var before: float = encounter._inspection_left
+		cues.clear()
+		meter.gain(meter.maximum)
+		var t := lerpf(meter.voice_window.x, meter.voice_window.y, sample[0])
+		meter.advance(t)
+		check(cues.is_empty() and cutin.prompt.is_visible_in_tree(),"pending voice " + str(t))
+		check(cutin.prompt.get_global_rect().end.y <= hud.console.spell_dock.position.y,"clear spell dock")
+		tap.position = cutin.prompt.get_global_rect().get_center()
+		click.position = cutin.stage.get_center()
+		var press = sample[1]
+		press.pressed = true
+		root.push_input(press,true)
+		press.pressed = false
+		root.push_input(press,true)
+		var quiet: bool = sample[0] >= 0.0 and sample[0] <= 1.0
+		check(meter.voice == (meter.Voice.QUIET if quiet else meter.Voice.MISSED),"press window " + str(t))
+		check((unit.mode == unit.Mode.INVESTIGATE) != quiet, "hearing beyond small radius " + str(t))
+		check(is_equal_approx(before - encounter._inspection_left, 0.0 if quiet else 20.0),"inspection after press " + str(t))
+		check(hud.hero_voice.volume_db == (-17.0 if quiet else -5.0),"spoken gain " + str(t))
+		meter.try_quiet()
+		meter.advance(2.0)
+		check(cues == [Actor.NoiseCue.CLIMAX], "one voice on repeated press and timeout")
+
+func check_voice_position() -> void:
+	var meter := Actor.Pleasure.new()
+	meter.rng.seed = 3612
+	for pressure in [0.0, 1.29]:
+		var earliest := meter.VOICE_TIMEOUT
+		var latest := 0.0
+		for i in 64:
+			meter.prepare_voice(1.0, 1.0, pressure)
+			var window := meter.voice_window
+			earliest = minf(earliest, window.x)
+			latest = maxf(latest, window.y)
+			check(is_equal_approx(window.y - window.x, 0.5 - 0.28 * pressure), "position preserves width")
+		check(earliest >= 0.35 - 0.000001 and latest <= 1.40 + 0.000001, "both ends stay clear")
+		check(earliest < 0.45 and latest > 1.30, "same pressure can roll either side")
+	var state := meter.rng.state
+	meter.prepare_voice(1.0, 1.0, 1.30)
+	check(meter.voice_window == Vector2.ZERO and meter.rng.state == state, "no position draw for forced outcome")
+
+func check_voice_pressure(p: Actor) -> void:
+	var meter := p.pleasure
+	for sample in [[0.75,0.0,1.0,0.0],[0.375,0.0,1.0,0.25],[1.0,15.0,1.0,0.15],
+[1.0,0.0,1.1,0.15],[0.10,32.0,1.3,1.0 + 1.0/30.0]]:
+		meter.advance(150.0)
+		meter.climax_count = 0
+		meter.after_left = sample[1]
+		p.stamina = p.stamina_limit * sample[0]
+		meter.gain(meter.maximum * sample[2] / (meter.AFTERGLOW_GAIN if meter.after_left > 0.0 else 1.0))
+		var window := meter.voice_window
+		check(is_equal_approx(window.y - window.x, 0.5 - 0.28 * sample[3]), "voice pressure before costs " + str(sample))
+		p.stamina = p.stamina_limit
+		meter.advance(window.x)
+		check(meter.voice_window == window and meter.in_voice_window(), "recovery keeps the opening boundary")
+		meter.advance(window.y - window.x)
+		check(meter.in_voice_window(), "inclusive closing boundary")
+		meter.advance(0.005)
+		check(not meter.in_voice_window(), "past adaptive window")
+		meter.try_quiet()
+		check(is_equal_approx(meter.voice_stop, window.y + 0.005) and meter.voice == meter.Voice.MISSED, "late input stays visible")
+	meter.advance(150.0)
+	p.stamina = p.stamina_limit
+
+func check_gag_and_count(p: Actor) -> void:
+	var meter := p.pleasure
+	var body := p.body
+	var cutin = current_scene.get_node("Overlay/Location/ClimaxCutin")
+	for sample in [[Kind.BIT_GAG,false,0.04],[Kind.CLOTH_GAG,false,0.04],[Kind.X_GAG,false,0.04],
+			[Kind.OPENER,false,0.08],[Kind.BALL_GAG,false,0.12],[Kind.CLOTH_WAD,false,0.16],
+			[Kind.HARNESS_GAG,false,0.20],[Kind.BALL_GAG,true,0.30],[Kind.MOUTH_PLUG,false,0.30],
+			[Kind.HARNESS_GAG,true,0.40]]:
+		body.equip_binding(&"mouth", sample[0], sample[1])
+		check(is_equal_approx(body.gag_pressure(),sample[2]),"mouth pressure " + str(sample))
+		if sample[0] == Kind.MOUTH_PLUG:
+			body._remove_binding(State.Binding.PLUG_CORE)
+			check(is_equal_approx(body.gag_pressure(),0.12),"open plug matches a regular gag")
+	body.equip_binding(State.Binding.MUZZLE,Kind.MUZZLE)
+	check(is_equal_approx(body.gag_pressure(),0.48),"cover adds difficulty")
+	body._remove_binding(State.Binding.MUZZLE)
+	meter.climax_count = 0
+	for n in range(1,13):
+		meter.advance(150.0)
+		meter.after_left = 30.0
+		p.stamina = p.stamina_limit
+		cues.clear()
+		meter.gain(meter.maximum * 1.2 / meter.AFTERGLOW_GAIN)
+		var expected_count := n % 11
+		check(meter.climax_count == expected_count, "only a forced outcome clears the count " + str(n))
+		meter.gain(1.0)
+		if n != 11:
+			if n == 12:
+				check(is_equal_approx(meter.voice_window.y - meter.voice_window.x, 0.22),"reset restores the first width")
+			check(meter.voice == meter.Voice.WAITING and cues.is_empty(), "playable below limit " + str(n))
+			meter.advance((meter.voice_window.x+meter.voice_window.y)*0.5)
+			if n % 2: meter.try_quiet()
+		else:
+			check(meter.voice == meter.Voice.OVERWHELMED and not cutin.is_processing_input() and
+					cutin.prompt.visible and not cutin.lettering.text.is_empty(), "forced outcome skips input " + str(n))
+			check(cues == [Actor.NoiseCue.CLIMAX],"immediate voice " + str(n))
+			meter.try_quiet()
+		meter.advance(2.0)
+		check(meter.climax_count == expected_count and cues == [Actor.NoiseCue.CLIMAX],"no duplicate voice or count")
+	body._remove_binding(&"mouth")
+	meter.advance(150.0)
+	p.stamina = p.stamina_limit
+	meter.gain(meter.maximum)
+	check(meter.climax_count == 2 and is_equal_approx(meter.voice_window.y - meter.voice_window.x, 0.4916),
+			"rest and removal keep the first count of the new sequence")
+	meter.advance(150.0)
+	meter.climax_count = 14
+	p.stamina = p.stamina_limit
+	meter.gain(meter.maximum)
+	check(meter.climax_count == 15 and is_equal_approx(meter.voice_window.y - meter.voice_window.x, 0.416),
+			"count penalty stops growing after ten events")
+	meter.advance(150.0)
+	p.stamina = p.stamina_limit
 
 func check_cabinet(p: Actor, encounter, unit) -> void:
 	p.pleasure.after_left = 0.0
@@ -240,6 +385,11 @@ func run() -> void:
 	p.body._remove_binding(&"nipples")
 	check(p.body.take_off(&"mouth"), "remove gag")
 	check_noise(false, true, "no gag")
+	encounter._inspection_left = 120.0
+	check_quiet(p,encounter,u)
+	check_voice_position()
+	check_voice_pressure(p)
+	check_gag_and_count(p)
 	check_cabinet(p,encounter,u)
 	check_echo(p, encounter)
 	current_scene.get_node("Overlay/Location/PauseMenu")._return_to_title()

@@ -31,7 +31,6 @@ var stage := Stage.new()
 var page := Control.new()
 var selection := []
 var capacity := Profile.Inventory.pocket_capacity(0)
-var packing_dexterity := 0
 var results := []
 var group := 2
 var voucher := true
@@ -75,7 +74,6 @@ static func prepare(parent: Control, build, cancel: Callable, confirm: Callable,
 	if keys == null and build.progress.archive.stock.is_empty(): return false
 	var menu := new()
 	menu.capacity = Profile.Inventory.pocket_capacity(build.points.z)
-	menu.packing_dexterity = build.points.y
 	menu.view = View.PACK
 	menu.closed.connect(cancel)
 	if keys != null: menu.selection = keys.duplicate()
@@ -617,9 +615,9 @@ func _select_tape(id: StringName) -> void:
 	var count: int = profile.tapes.get(id,0)
 	var rank := profile.skill_level(id)
 	var left: int = Skills.thresholds(id)[rank]-count-1
-	var outcome := "升至 %d 级" % (rank+1) if not left else "兑换后还差 %d 盘" % left
-	tape_title.text = "%s   ×1      %s" % [Skills.NAMES[id],outcome]
-	tape_effect.text = "%d 级   %s" % [rank+1,Skills.description(id,rank+1)]
+	var outcome := tr("升至 %d 级") % (rank+1) if not left else tr("兑换后还差 %d 盘") % left
+	tape_title.text = "%s   ×1      %s" % [tr(Skills.NAMES[id]),outcome]
+	tape_effect.text = tr("%d 级") % (rank+1) + "   " + Skills.description(id,rank+1)
 	tape_confirm.disabled = not tape_affordable
 
 func _redeem() -> void:
@@ -659,7 +657,7 @@ func _depot() -> void:
 		return id < other
 	)
 	for key in keys:
-		var item := Loot.stocked(key,packing_dexterity)
+		var item := Loot.stocked(key)
 		if not item: continue
 		var category := 3 if Pool.is_card_key(key) else (2 if item.category() == item.Category.KEY else 1)
 		filters[category].disabled = false

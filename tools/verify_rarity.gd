@@ -126,7 +126,9 @@ func inventory() -> void:
 				var hard_outcomes := [0,0,0]
 				for roll in 10000:
 					hard_outcomes[Loot.roll_rarity(tier,roll/100.0,luck,alert,true)-1]+=1
-				check(hard_outcomes==outcomes,"hardcore leaves zero danger rates unchanged")
+				var rare := int(outcomes[2])+1400
+				var uncommon := mini(8000-rare,int(outcomes[1])+2400)
+				check(hard_outcomes==[10000-rare-uncommon,uncommon,rare],"hardcore adds eight steps before reserves")
 
 func check_stock(box) -> void:
 	check(Loot.ROOM_STOCK.has(box.room),"missing room profile "+box.room)

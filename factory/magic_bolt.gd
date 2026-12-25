@@ -138,8 +138,9 @@ func _travel_to(end: Vector2) -> void:
 	else:
 		_hit_patrol = hit.collider is Patrol or ((wave or gun_rank) and hit.collider.is_in_group(&"melee_targets"))
 		if _hit_patrol:
-			if hit.collider is Patrol and hit.collider.iron: hit.collider.on_lane_hit(direction)
 			hit.collider.take_hit(damage, false)
+			if damage > 0 and hit.collider is Patrol and hit.collider.iron:
+				hit.collider.on_ranged_hit(direction)
 			if wave and charge > 0.0 and hit.collider is Patrol:
 				hit.collider.push_back(direction * Moves.PUSH_DISTANCE)
 	target = null

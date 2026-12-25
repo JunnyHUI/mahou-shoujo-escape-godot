@@ -89,32 +89,56 @@ var credit := 0
 var run_id := ""
 var _awards := {}
 var _settlements := {}
-var _best_danger := -1
+var _best_danger := Vector2i(-1,-1)
+var _cleared_terms := {}
 
-func best_danger() -> int:
-	if _best_danger>=0: return _best_danger
-	_best_danger = 0
+func _record_clear(row: Dictionary) -> void:
+	var mode := int(row.get("hard",false)==true)
+	_best_danger[mode] = maxi(_best_danger[mode],Terms.settlement_danger(row))
+	var terms = row.get("terms")
+	if Terms.valid(terms):
+		for key in terms:
+			_cleared_terms[key] = maxi(_cleared_terms.get(key,0),terms[key])
+
+func _index_clears() -> void:
+	if _best_danger.x>=0: return
+	_best_danger = Vector2i.ZERO
 	for id in _settlements:
 		if _awards.has(id) and _settlements[id] is Dictionary:
-			_best_danger = maxi(_best_danger,Terms.settlement_danger(_settlements[id]))
-	return _best_danger
+			_record_clear(_settlements[id])
 
-func medal_number(tier: int) -> int:
-	return maxi(tier,best_danger()) if tier==MEDALS.back() else tier
+func best_danger(hard := false) -> int:
+	_index_clears()
+	return _best_danger[int(hard)]
+
+func cleared_term_level(key: String) -> int:
+	_index_clears()
+	return _cleared_terms.get(key,0)
+
+func medal_limit(hard := false) -> int:
+	return medal_tier(best_danger(true) if hard else maxi(best_danger(),best_danger(true)))
+
+func medal_number(tier: int, hard := false) -> int:
+	return maxi(tier,best_danger(hard)) if tier==MEDALS.back() else tier
 
 static func medal_tier(score: int) -> int:
 	for i in range(MEDALS.size()-1,-1,-1):
 		if score>=MEDALS[i]: return MEDALS[i]
 	return 0
 
-func worn_medal() -> int:
-	var tier = archive.get("medal",0)
-	return tier if tier is int and tier in MEDALS and tier<=best_danger() else 0
+func medal_mode() -> bool:
+	return archive.get("medal_mode",false)==true
 
-func wear_medal(tier: int) -> bool:
-	if tier!=0 and (tier not in MEDALS or tier>best_danger()): return false
+func worn_medal(hard := false) -> int:
+	var tier = archive.get("hard_medal" if hard else "medal",0)
+	return tier if tier is int and tier in MEDALS and tier<=medal_limit(hard) else 0
+
+func wear_medal(tier: int, hard := false) -> bool:
+	if tier!=0 and (tier not in MEDALS or tier>medal_limit(hard)): return false
 	var next := archive.duplicate()
-	next.medal = tier
+	next.medal = worn_medal(false) if hard else tier
+	next.hard_medal = tier if hard else worn_medal(true)
+	next.medal_mode = hard
 	return _commit(next,tapes)
 
 func settled_runs() -> Array:
@@ -255,6 +279,14 @@ func _read() -> int:
 	_awards = awards
 	var saved = config.get_value("escape","settlements",{})
 	if saved is Dictionary: _settlements = saved
+	# Resolve the legacy shared slot before a new settlement can change its provenance.
+	if archive.has("medal") and not archive.has("medal_mode"):
+		var tier = archive.medal
+		var hard: bool = tier is int and tier in MEDALS and tier<=best_danger(true) and (tier>best_danger() or (tier==MEDALS.back() and best_danger(true)>best_danger()))
+		archive.medal_mode = hard
+		if hard:
+			archive.hard_medal = tier
+			archive.medal = 0
 	var amount = config.get_value("escape", "credit", -1)
 	return amount if amount is int and amount >= 0 and amount <= LIMIT else -1
 
@@ -322,7 +354,7 @@ func bank(target: int, carried := {}, cargo: Cargo = null, alert := 0, summary :
 	if not run_id.is_empty() and not summary.is_empty():
 		if first:
 			var snapshot := summary.duplicate(true)
-			snapshot["danger"] = Terms.settlement_danger(summary)
+			snapshot["danger"] = Terms.settlement_danger(summary,true)
 			snapshot["order"] = awards.size()
 			records[run_id] = snapshot
 		elif records.has(run_id) and records[run_id] is Dictionary:
@@ -333,8 +365,8 @@ func bank(target: int, carried := {}, cargo: Cargo = null, alert := 0, summary :
 			record["extras"] = extras
 			records[run_id] = record
 	if not _commit(next,totals,target,awards,history,records): return false
-	if first and not summary.is_empty() and not run_id.is_empty() and _best_danger>=0:
-		_best_danger = maxi(_best_danger,Terms.settlement_danger(records[run_id]))
+	if first and not summary.is_empty() and not run_id.is_empty() and _best_danger.x>=0:
+		_record_clear(records[run_id])
 	return true
 
 # Award the boss separately from the evacuation shipment. All saves share run_id.

@@ -21,6 +21,7 @@ const SLIDE := ["dexterity","lead","held","phase","pose","origin","return_to","r
 	"feedback","last_grade","displayed_durability","exhausted","_zone_stage","green","safe","dwell","hold_factor","_base_hold"]
 
 const VERSION := 2
+const SKILL_REVISION := 2
 const CHEST_REVISION := 2
 const DURABILITY_REVISION := 3
 const BINDING_REVISION := DURABILITY_REVISION
@@ -218,9 +219,15 @@ static func _can_restore(data: Dictionary) -> bool:
 		if not shot is Dictionary or not shot.get("start") is Vector2 or not shot.get("at") is Vector2: return false
 		if not shot.start.is_finite() or not shot.at.is_finite(): return false
 		if not shot.get("progress") is float or not (shot.progress >= 0.0 and shot.progress <= 1.0): return false
+	var iron_sites = data.shift.get("iron_sites", [])
+	if not iron_sites is Array or iron_sites.size() > Turret.IRON_LIMIT: return false
+	if not iron_sites.is_empty():
+		if not data.shift.get("turrets") is Array or data.shift.turrets.size() < iron_sites.size(): return false
+		for at in iron_sites:
+			if not at is Vector2 or not at.is_finite(): return false
 	if data.shift.has("mount_indices"):
 		var indices = data.shift.mount_indices
-		if not indices is Array or not data.shift.get("turrets") is Array or indices.size() != data.shift.turrets.size(): return false
+		if not indices is Array or not data.shift.get("turrets") is Array or indices.size() + iron_sites.size() != data.shift.turrets.size(): return false
 		# Accept existing seven-mount saves without shifting active projectile targets.
 		if indices.size() < Turret.BASE_COUNT or indices.size() > Turret.BASE_COUNT + 3: return false
 		var used := {}
@@ -241,6 +248,9 @@ static func _can_restore(data: Dictionary) -> bool:
 		if not security.get("remaining") is float or not is_finite(security.remaining) or security.remaining < 0.0: return false
 		if security.remaining > (Security.DURATIONS[security.command] if security.command >= 0 else 0): return false
 	var a: Dictionary = data.actor
+	if not a.effects is Dictionary: return false
+	var count = a.effects.get("climax_count", 0)
+	if not count is int or count < 0: return false
 	if not _valid_bindings(a,a.wear) or not _valid_bindings(data.shift,data.shift.loadout):
 		return false
 	for rows in [a.wear, data.shift.loadout]:
@@ -255,6 +265,8 @@ static func _can_restore(data: Dictionary) -> bool:
 	if not data.prior is Array or not data.build.points is Vector3i or not data.build.sensitivity is Dictionary or not data.build.spells is Array:
 		return false
 	# Unversioned runs could spend all 30 points on extra slots. Restore trims their loadout.
+	var skill_revision: Variant = data.build.get("skill_revision",0)
+	if not skill_revision is int or skill_revision < 0 or skill_revision > SKILL_REVISION: return false
 	var legacy_slots: bool = not data.build.has("skill_revision")
 	if not preload("res://player/skills.gd").valid(data.build.get("skills",{}),data.build.get("extra_slots",0),legacy_slots): return false
 	var spell_slots: Variant = data.build.get("extra_spell_slots",0)
@@ -270,14 +282,26 @@ static func _can_restore(data: Dictionary) -> bool:
 	var axis = a.values.get("finale_axis",Vector2.UP)
 	if not light is int or light < 0 or light > 100: return false
 	# Earlier saves can have up to 15 seconds left. Restore clamps to the current duration.
-	if not duration is float or not (duration >= 0 and duration <= 15.0): return false
+	if not duration is float or not (duration >= 0 and duration <= Miracle.Skills.MIRACLE_SECONDS[3]): return false
 	if not beam is float or not (beam >= 0 and beam <= Miracle.Beam+Miracle.Charge): return false
 	if not axis is Vector2 or not axis.is_normalized(): return false
 	if beam > 0 and (duration <= 0 or data.build.get("skills",{}).get(&"miracle",0) != 3): return false
 	var rank: int = data.build.get("skills",{}).get(&"firearms",0)
 	var firearm := preload("res://player/magic_firearm.gd")
 	var rounds: Variant = a.cooldowns.get("rounds",0)
-	if not rounds is int or rounds < 0 or rounds > firearm.capacity(rank,data.build.points.z + spell_slots): return false
+	if not rounds is int or rounds < 0: return false
+	if rank:
+		const Talents := preload("res://player/talent_build.gd")
+		var spells := Talents.spells_from_paths(data.build.spells)
+		if spells.size() != data.build.spells.size(): return false
+		var used := Talents.slot_cost(spells)
+		var total: int = data.build.points.z + spell_slots
+		if skill_revision < SKILL_REVISION:
+			# Older runs reserved all slots above three and always allowed one shot.
+			var base := maxi(0,total - 3)
+			if used > mini(3,total) or rounds > maxi(1,[0,base,base*2,base>>1][rank]): return false
+		elif used > firearm.spell_limit(total) or rounds > firearm.capacity(rank,total-used): return false
+	elif rounds: return false
 	var burst: Variant = a.cooldowns.get("burst_index",0)
 	if not burst is int or burst < 0 or burst >= firearm.SPRAY.size(): return false
 	var reset: Variant = a.cooldowns.get("reset_left",0.0)

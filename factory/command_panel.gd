@@ -33,6 +33,9 @@ var side := Panel.new()
 var bead_view := preload("res://factory/bead_view.gd").new()
 var portrait := Portrait.new()
 var portrait_flip := Button.new()
+var opacity_rail := Control.new()
+var suit_slider := VSlider.new()
+var blindfold_slider := VSlider.new()
 var portrait_facing := Portrait.Facing.AUTO
 var portrait_back_slot: StringName
 var _before_preview_slot: StringName
@@ -128,6 +131,55 @@ func _button(b: Button, label: String) -> void:
 	b.add_theme_color_override("font_pressed_color", Highlight)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
+func _opacity_control(slider: VSlider, title: String, mark: Gear.Mark, accent: Color, change: Callable) -> void:
+	var rail := VBoxContainer.new()
+	rail.add_theme_constant_override("separation", 3)
+	rail.mouse_filter = Control.MOUSE_FILTER_STOP
+	opacity_rail.add_child(rail)
+	var badge := PanelContainer.new()
+	var backing := _skin(Color("#161a31dc"), Color(accent,0.72), 3)
+	backing.set_corner_radius_all(12)
+	badge.add_theme_stylebox_override("panel", backing)
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rail.add_child(badge)
+	var icon := TextureRect.new()
+	icon.texture = Gear.texture(mark)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.custom_minimum_size = Vector2(19,19)
+	icon.modulate = accent
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(icon)
+	slider.value = 100
+	slider.scrollable = false
+	slider.size_flags_horizontal = Control.SIZE_FILL
+	slider.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	slider.accessibility_name = tr("%s不透明度") % tr(title)
+	slider.tooltip_text = tr("%s不透明度 · 向下拖动查看内层") % tr(title)
+	rail.tooltip_text = slider.tooltip_text
+	slider.mouse_default_cursor_shape = Control.CURSOR_VSIZE
+	for key in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var fill := accent.lightened(0.22) if key == "grabber_area_highlight" else accent
+		var track := _skin(Color("#20223bd9") if key == "slider" else fill, Color("#1b1d34d9"))
+		track.content_margin_right = 6
+		slider.add_theme_stylebox_override(key, track)
+	for key in ["grabber","grabber_highlight"]:
+		slider.add_theme_icon_override(key,preload("res://factory/art/mana_pointer.svg"))
+	rail.add_child(slider)
+	var readout := Label.new()
+	_text(readout,"100%",13,accent)
+	readout.add_theme_stylebox_override("normal",_skin(Color("#11152ae6"),Color(accent,0.55),3))
+	readout.position = Vector2(-43,0)
+	readout.hide()
+	slider.add_child(readout)
+	slider.drag_started.connect(readout.show)
+	slider.drag_ended.connect(func(_changed: bool): readout.hide())
+	slider.visibility_changed.connect(readout.hide)
+	slider.value_changed.connect(func(percent: float):
+		readout.text = "%d%%" % int(percent)
+		slider.tooltip_text = tr("%s不透明度  %d%%") % [tr(title),int(percent)]
+		change.call(percent / 100.0))
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -143,6 +195,10 @@ func _ready() -> void:
 	portrait_flip.add_theme_constant_override("icon_max_width",24)
 	portrait_flip.hide()
 	portrait_flip.pressed.connect(_flip_portrait)
+	portrait.add_child(opacity_rail)
+	opacity_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_opacity_control(blindfold_slider, "眼罩", Gear.Mark.MASK, Style.Mint, portrait.set_blindfold_opacity)
+	_opacity_control(suit_slider, "拘束衣", Gear.Mark.ZIP, Style.Gold, func(value: float): portrait.set_suit_opacity(actor.body,value))
 	status_home = sheet.effects.get_parent()
 	sheet.selection_changed.connect(_sync_selection)
 	sheet.rope_preview_changed.connect(_show_rope_preview)
@@ -499,6 +555,10 @@ func _sync_portrait() -> void:
 	_sync_beads()
 	portrait_flip.visible = slot != &"" and not actor.body.miracle_rank
 	portrait.show_facing(sheet.body, sheet.selected, portrait_facing)
+	var front: bool = portrait.figure.visible and portrait.get_parent() == self and not actor.body.miracle_rank
+	suit_slider.get_parent().visible = front and slot == Binding.SUIT_FRONT
+	blindfold_slider.get_parent().visible = front and portrait.blindfold.visible
+	opacity_rail.visible = suit_slider.get_parent().visible or blindfold_slider.get_parent().visible
 	portrait_flip.text = "看背面" if portrait.figure.visible else "看正面"
 	portrait_flip.tooltip_text = "显示背后立绘" if portrait.figure.visible else "显示正面立绘"
 	portrait_flip.accessibility_name = portrait_flip.tooltip_text
@@ -548,7 +608,10 @@ func _sync_equipment_label() -> void:
 			var both: bool = actor.body.jacket_upper() and actor.body.jacket_wrist()
 			equipment_meta.text = belt + (" · 挣扎减半" if both else "") + (" · 借力 ×2" if selected_item.hook_assisted else "")
 		elif selected_item.kind == Binding.Kind.CHASTITY_BELT:
-			equipment_meta.text = "开锁后徒手解开" if selected_item.has_lock else ("可徒手解开" if actor.escape.can_untie(sheet.selected) else "行动不便需降至低")
+			if actor.body.miracle_rank:
+				equipment_meta.text = "变身中无法徒手解开"
+			else:
+				equipment_meta.text = "开锁后徒手解开" if selected_item.has_lock else ("可徒手解开" if actor.escape.can_untie(sheet.selected) else "行动不便需降至低")
 		elif selected_item.kind in [Binding.Kind.ANAL_HOOK, Binding.Kind.BEADS, Binding.Kind.INSERT_WAND, Binding.Kind.VIBRATION_EGG] and actor.body.inner_cover():
 			equipment_meta.text = "先解开" + actor.body.inner_cover().display_name
 		elif sheet.selected == Binding.WAND and actor.body.is_worn(Binding.CHASTITY):
@@ -647,8 +710,15 @@ func _layout() -> void:
 	var flip_h := maxf(40.0, portrait_flip.get_combined_minimum_size().y) if portrait_flip.visible else 0.0
 	if portrait.get_parent() == self:
 		var bar_h := bead_view.BAR_HEIGHT if bead_view.visible else 0.0
-		var frame := Playfield.portrait_size(size, flip_h + bar_h)
-		_place(portrait, width, (stats_height + rail_top - frame.y - flip_h - bar_h) * 0.5, frame.x, frame.y)
+		var controls_h := flip_h + bar_h
+		var frame := Playfield.portrait_size(size, controls_h)
+		_place(portrait, width, (stats_height + rail_top - frame.y - controls_h) * 0.5, frame.x, frame.y)
+		if opacity_rail.visible:
+			# Keep the touch targets inside the portrait without reducing the figure's height.
+			var length := minf(168.0, frame.y * 0.27)
+			_place(opacity_rail,frame.x - 38,0,36,frame.y)
+			_place(blindfold_slider.get_parent(),0,22,36,length)
+			_place(suit_slider.get_parent(),0,frame.y - length - 22,36,length)
 		if portrait_flip.visible:
 			_place(portrait_flip, width, portrait.get_rect().end.y + bar_h, frame.x, flip_h)
 	else:

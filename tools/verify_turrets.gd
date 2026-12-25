@@ -206,16 +206,42 @@ func run() -> void:
 	var fresh := State.capture(stage)
 	var spare: Vector2 = e._mount_sites[4]
 	stage.player.global_position = spare
+	e.deploy_iron_turret(e._mount_sites[9])
+	var first: Turret = e.iron_mounts.front()
+	check(first.health==12 and first.max_health==12 and e.turrets[0].health==23, "only Iron mounts have half health rounded up")
+	check(first.stock == 4 and first.view_distance == 120 and first in e.enemies, "counter uses current alert")
 	for level in [19,20,39,40,20,40,69,70,90,100]:
 		e.change_alert(level - e.alert.value)
 		var expected := mini(6, 4 + Alert.tier_for(level))
 		if level == 20 and positions.size() == 6: expected = 6
-		check(e.turrets.size() == expected, "turret: reinforcement threshold %d" % level)
-		while positions.size() < e.turrets.size():
+		check(e.turrets.size() == expected+1 and e.turrets.back() == first, "turret: reinforcement threshold %d" % level)
+		while positions.size() < expected:
 			var point: Vector2 = e.turrets[positions.size()].global_position
 			check(point.distance_to(spare) > Turret.RANGE.back(), "turret: no deployment on player")
 			positions.append(point)
+	check(first.stock == 10 and first.view_distance == 180, "counter follows alert increases")
+	for index in [8,7,6]: e.deploy_iron_turret(e._mount_sites[index])
+	check(first.is_queued_for_deletion() and first not in e.enemies and first.collision_layer == 0, "replace oldest live turret")
+	check(e.iron_mounts.size() == 3 and e.turrets.size() == 9, "three counters independent of six fixed mounts")
+	var survivor: Turret = e.iron_mounts[0]
+	e.iron_mounts[1].take_hit(11, false)
+	check(e.iron_mounts[1].health==1, "counter survives eleven damage")
+	e.iron_mounts[1].take_hit(1, false)
+	check(e.iron_mounts[1].health==0, "counter falls at twelve damage")
+	e.deploy_iron_turret(e._mount_sites[9])
+	check(e.iron_mounts[0] == survivor and e.iron_mounts[1].global_position == e._mount_sites[6], "a wreck frees a place before oldest live mount")
+	survivor.take_hit(4,false)
+	for mount in e.iron_mounts: positions.append(mount.global_position)
 	var reinforced := State.capture(stage)
+	reinforced.shift.turrets[-1].health = Turret.HEALTH
+	check(State.Slots._can_restore(reinforced), "deployed turrets save")
+	var broken_sites := reinforced.duplicate(true)
+	broken_sites.shift.iron_sites[1] = Vector2.INF
+	check(not State.Slots._can_restore(broken_sites), "reject nonfinite deployment")
+	broken_sites = reinforced.duplicate(true)
+	broken_sites.shift.iron_sites.append(spare)
+	broken_sites.shift.turrets.append(reinforced.shift.turrets.back())
+	check(not State.Slots._can_restore(broken_sites), "reject fourth deployment")
 	var invalid := reinforced.duplicate(true)
 	invalid.shift.mount_indices[5] = invalid.shift.mount_indices[0]
 	check(not State.Slots._can_restore(invalid), "turret: duplicate mount rejected")
@@ -229,6 +255,10 @@ func run() -> void:
 	await physics_frame
 	e = current_scene.get_node("PatrolEncounter")
 	check(e.mount_indices.size() == 6 and PackedVector2Array(e.turrets.map(func(gun): return gun.global_position)) == positions, "turret: same mounts in same order on reload")
+	check(e.iron_mounts.size()==3 and e.iron_mounts[0].health==8 and e.iron_mounts[0].max_health==12, "counter damage restored")
+	check(e.iron_mounts.back().health==12 and e.turrets[0].max_health==23, "legacy deployment clamped without touching fixed guns")
+	e.deploy_iron_turret(spare)
+	check(e.iron_mounts.size()==3 and e.iron_mounts[0].global_position==positions[7] and e.iron_mounts.back().global_position==spare, "counter age order survives reload")
 	# Exercise the fixed door and long-aisle fixtures from a pre-randomization save.
 	fresh.shift.erase("mount_indices")
 	if not State.Slots.load_run(self, fresh):

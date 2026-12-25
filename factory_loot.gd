@@ -226,6 +226,21 @@ static func master_key()->Item:
 	key.inspection_note="可开一次门锁、保险柜锁或拘束具锁。刷卡门除外。"
 	return key
 
+static func prepared_needle()->Item:
+	var item:Item=Needle.duplicate()
+	item.reusable=false
+	item.maximum_uses=1
+	return item
+
+static func prepared_supplies(rank:int,run_seed:int)->Array[Item]:
+	var items:Array[Item]=[]
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=run_seed ^ 0x50524550
+	for pool in [Supplies.COMMON,Supplies.UNCOMMON].slice(0,mini(rank,2)):
+		items.append(supply(pool[rng.randi_range(0,pool.size()-1)]))
+	if rank>=3:items.append(prepared_needle())
+	return items
+
 static func supply(id:StringName)->Item:
 	match id:
 		&"capsule": return Capsule.duplicate()

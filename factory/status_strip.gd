@@ -1,6 +1,5 @@
 extends Control
 
-const Readout := preload("res://factory/spell_readout.gd")
 const Catalog := preload("res://player/status_effect.gd")
 const Id := Catalog.Id
 const Atlas := preload("res://factory/art/commands/status_atlas.png")
@@ -237,7 +236,8 @@ func _refresh() -> void:
 	if not actor.focus_active: skills &= ~skill_bits[&"focus"]
 	if not actor.home_rank: skills &= ~skill_bits[&"home"]
 	if skills & skill_bits[&"breath"] and actor.breathing_bonus() <= 0: skills &= ~skill_bits[&"breath"]
-	if skills & skill_bits[&"wave"] and actor.techniques.gun_rank: skills &= ~skill_bits[&"wave"]
+	if actor.techniques.gun_rank: skills &= ~skill_bits[&"wave"]
+	else: skills &= ~skill_bits[&"firearms"]
 	if actor.sage_ready: mask |= 1 << Id.SAGE
 	if actor.exhausted: mask |= 1 << Id.EXHAUSTED
 	if actor.pleasure.penalty()>0: mask |= 1 << Id.AROUSAL
@@ -377,14 +377,14 @@ func _update_caption() -> void:
 	if named == Id.NECK_PRESSURE: detail = "行动体力消耗 +%d%%" % count
 	if skill:
 		var rank: int = actor.build.skill(skill)
-		detail = "%d 级 · " % rank
+		detail = tr("%d 级") % rank + " · "
 		if skill == &"breath": detail += "体力恢复 +%s%%" % String.num(count/10.0,1).trim_suffix(".0")
 		elif skill == &"blade" and count: detail += "魔力切割剩余 %d 次" % count
 		elif skill == &"focus":
 			detail += "体力恢复不中断 · 速度 %d%%" % roundi(Skills.FOCUS_RECOVERY[rank] * 100)
 			if rank >= 3: detail += "　闪避 1 次" if count else "　闪避已用"
 		elif skill == &"firearms":
-			detail += "%s　%d / %d 发" % [Skills.Firearm.NAMES[rank],count,actor.build.magazine_capacity()]
+			detail += tr("%s　%d / %d 发") % [tr(Skills.Firearm.NAMES[rank]),count,actor.build.magazine_capacity()]
 		elif skill == &"ecstasy":
 			detail += "快感低于一半时施法成功率下降"
 			if rank >= 2: detail += "，高潮时魔力损失减半"
@@ -400,7 +400,7 @@ func _update_caption() -> void:
 		elif skill == &"luck":
 			detail += Skills.rank_effect(skill, rank)
 		elif skill == &"wave":
-			detail += "远程冷却 " + Readout.time_text(actor.skill_cooldown(actor.Techniques.WAVE_COOLDOWN))
+			detail += tr("远程冷却 %s 秒") % str(actor.skill_cooldown(actor.Techniques.WAVE_COOLDOWN))
 			if rank >= 2: detail += " · 近战击退"
 			if rank >= 3: detail += " · 强化消耗 %d 魔力" % int(actor.Techniques.WAVE_MANA)
 		elif skill == &"eye":
@@ -423,7 +423,7 @@ func _update_caption() -> void:
 		else:
 			detail = "快感停止增长，降至施法时的 20%% · %d 秒" % count
 	elif named >= first_trait:
-		detail = Build.DETAILS[named - first_trait]
+		detail = Build.trait_detail(named - first_trait)
 	elif named == Id.INTERFERENCE:
 		var gag = actor.body.binding_at(&"mouth")
 		var parts := "口部和手部" if gag.kind == actor.body.Binding.Kind.CLOTH_GAG else "口部"

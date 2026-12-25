@@ -431,7 +431,7 @@ func _no_hands(kind: Binding.Kind, family: Binding.Family) -> void:
 	var p = stage.player
 	var body: Body = p.body
 	var encounter = stage.get_node("PatrolEncounter")
-	# The same seed rolls a jacket in leather runs and a sleeve in rope runs.
+	# This seed used to roll an incompatible jacket over the finger cuffs.
 	body.primary_family = family
 	body.equip_binding(Fingers, Cuff)
 	body.equip_binding(Ankle, kind)
@@ -482,10 +482,11 @@ func _no_hands(kind: Binding.Kind, family: Binding.Family) -> void:
 	encounter.rng.seed = 5
 	encounter.alert.value = 70
 	encounter.apply_custody()
+	check(_fixed(body.binding_at(Fingers), Cuff) and _fixed(body.binding_at(Ankle), kind), "high alert custody preserves both shackles")
 	if family == Family.LEATHER:
-		check(body.wearing_jacket() and not body.is_worn(Fingers) and _fixed(body.binding_at(Ankle), kind), "custody jacket replaces only the inner hand cuff")
-	else:
-		check(_fixed(body.binding_at(Fingers), Cuff) and _fixed(body.binding_at(Ankle), kind), "high alert custody preserves both shackles")
+		check(not body.wearing_jacket() and body.covered_by_armbinder(Fingers), "custody selects a compatible sleeve over cuffs")
+		body.equip_binding(&"armbinder", Binding.Kind.JACKET)
+		check(body.wearing_jacket() and not body.is_worn(Fingers) and _fixed(body.binding_at(Ankle), kind), "explicit jacket replaces only the inner hand cuff")
 
 func _check_strength(p) -> void:
 	var body: Body = p.body

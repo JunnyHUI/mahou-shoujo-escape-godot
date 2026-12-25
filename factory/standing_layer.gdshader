@@ -96,6 +96,11 @@ uniform bool garter = false;
 
 void fragment() {
 #include "res://factory/portrait_guard.gdshaderinc"
+#ifdef SUIT_SHELL
+	// Only the neck-to-ankle garment fades. The face and shoes are separate layers.
+	float row = UV.y / TEXTURE_PIXEL_SIZE.y;
+	COLOR.a *= smoothstep(401.0, 430.0, row) * (1.0 - smoothstep(2128.0, 2152.0, row));
+#endif
 #ifdef COLLAR_LAYER
 	if (over_straps) {
 		// Keep the choker and pendant, but let the shoulder straps meet their ring.

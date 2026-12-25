@@ -692,8 +692,22 @@ func pick_durability() -> void:
 	build.adjust_sensitivity(&"sole",build.sensitivity_remaining())
 	check(build.save(),"save dexterity trait")
 	var stock := build.progress.archive.duplicate(true)
+	Pool.grant(stock,{},{"stars":3,"id":&"wire"})
 	stock.stock["wire/1"] = 1
-	check(build.progress._commit(stock,build.progress.tapes),"stock a used wire")
+	check(build.progress._commit(stock,build.progress.tapes),"stock new and used wires")
+	var parent := Control.new()
+	root.add_child(parent)
+	check(Menu.prepare(parent,build,func():pass,func(_items):pass,["wire/0"]),"open pack with dexterity")
+	var menu := parent.get_child(0) as Menu
+	check(menu.cards["wire/0"].item.wear_label()=="2/2" and menu.pockets[0].wear.text=="2/2","new wire stays full at base limit in both pack views")
+	check(menu.cards["wire/1"].item.wear_label()=="1/2","used wire keeps wear outside run")
+	parent.free()
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	check(current_scene._load_supplies(["wire/0"]) and current_scene.player.inventory.pockets[0].wear_label()=="3/3","dexterity applies on entry only")
+	unload_current_scene()
+	await process_frame
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
 	await physics_frame

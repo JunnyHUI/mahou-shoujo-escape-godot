@@ -202,7 +202,7 @@ func proficiency(p):
 		p.magic_proficiency = rank
 		p.mana = 0.0
 		p.mana_clock = 0.0
-		var regen := 0 if rank < 5 else (1 if rank < 10 else 3)
+		var regen := 0.0 if rank < 5 else (1.5 if rank < 10 else 3.0)
 		p._refill_mana(4.9)
 		check(p.mana == 0, "early mana tick")
 		p._refill_mana(0.1)

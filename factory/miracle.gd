@@ -1,16 +1,18 @@
 extends Node2D
 
 const Face := preload("res://factory/command_face.gd")
-const SkillName: String = preload("res://player/skills.gd").NAMES[&"miracle"]
+const Skills := preload("res://player/skills.gd")
+const SkillName: String = Skills.NAMES[&"miracle"]
 const Costume := preload("res://factory/art/miracle.png")
 const Emblem := preload("res://factory/art/miracle_icon.svg")
 const Gold := Color("#ffe098")
 const Lilac := Color("#c7a4ff")
-const Duration := preload("res://player/skills.gd").MIRACLE_SECONDS
 const Charge := 0.55
 const Beam := 2.0
 var stage
 var p
+var duration: float:
+	get: return Skills.MIRACLE_SECONDS[p.body.miracle_rank]
 var hud
 var button := Button.new()
 var portrait := TextureRect.new()
@@ -95,8 +97,8 @@ func transform_now(first: bool) -> void:
 	if p.capture_arm: p.capture_arm.release()
 	p.cancel_current_action(true)
 	p.starlight = 0
-	p.miracle_time = Duration
 	p.body.miracle_rank = 1 if first else p.build.skill(&"miracle")
+	p.miracle_time = duration
 	p.body._refresh_equipment()
 	p.stamina = p.stamina_limit
 	p.mana = p.mana_limit
@@ -130,7 +132,7 @@ func finish(custody := false, natural := false) -> void:
 			var restored := false
 			for item in p.body._worn.values():
 				if item.is_accessory: continue
-				hud.binding_audio.on_tension(item)
+				hud.binding_audio.on_equipped(item)
 				restored = true
 			if restored: hud.hero_voice.bindings_returned()
 			elif natural: say("fade")
@@ -216,7 +218,7 @@ func _button_art() -> void:
 	var label := SkillName if ready else "星辉"
 	var value := "" if ready else str(p.starlight)
 	if active:
-		ratio = p.finale_time/(Beam+Charge) if firing else p.miracle_time/Duration
+		ratio = p.finale_time/(Beam+Charge) if firing else p.miracle_time/duration
 		label = "星光终幕" if p.body.miracle_rank == 3 else SkillName
 		value = "" if p.body.miracle_rank == 3 else "%.1f s" % p.miracle_time
 	var ink := Gold if ready else (Face.Style.Mint if active else Lilac)
@@ -292,7 +294,7 @@ func _intro_art() -> void:
 func _draw() -> void:
 	if p.miracle_time <= 0: return
 	var c: Vector2 = p.marker.global_position+Vector2.DOWN*8
-	var t := Duration-float(p.miracle_time)
+	var t := duration-float(p.miracle_time)
 	for i in trail.size():
 		var at := trail[i]+Vector2(sin(i*3.7),cos(i*2.2))*9
 		draw_circle(at,.25+i*.12,Color(Gold,i*.09))

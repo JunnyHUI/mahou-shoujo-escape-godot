@@ -322,6 +322,10 @@ func _ready()->void:
 		ready.connect(RunState.restore.bind(self),CONNECT_ONE_SHOT)
 	if resume_data.is_empty() or not resume_data.items.records.any(func(row):return row.size()>10 and row[10].get("needle",false)):
 		_place_needle()
+	if resume_data.is_empty() and player.build.skill(&"reserve")>0:
+		var supplies:=Loot.prepared_supplies(player.build.skill(&"reserve"),run_seed)
+		for item in supplies:item.apply_pick_limit(player.build.points.y)
+		_scatter_items(supplies,player.global_position)
 	if get_tree().has_meta(Progress.Pool.PENDING):
 		var keys:Array=get_tree().get_meta(Progress.Pool.PENDING)
 		get_tree().remove_meta(Progress.Pool.PENDING)
@@ -497,16 +501,20 @@ func _drop_enemy_loot(unit:Patrol)->void:
 		unit.cargo.append(Loot.shard(Actor.Item.Rarity.RARE if unit.kind==Patrol.Kind.BOX else Actor.Item.Rarity.UNCOMMON))
 	_drop_cargo(unit)
 
+func _scatter_items(items:Array,origin:Vector2)->void:
+	var landings:=PackedVector2Array()
+	for item in items:
+		var ground:=GroundPickup.new()
+		$GroundItems.add_child(ground)
+		landings.append(ground.scatter_from(player,item,origin,landings))
+		_register_ground(ground)
+
 func _drop_cargo(unit:Patrol)->void:
 	if unit.cargo.is_empty():return
 	var first:Actor.Item=unit.cargo[0]
 	var names:=PackedStringArray()
-	var landings:=PackedVector2Array()
+	_scatter_items(unit.cargo,unit.global_position)
 	for item in unit.cargo:
-		var ground:=GroundPickup.new()
-		$GroundItems.add_child(ground)
-		landings.append(ground.drop_from_enemy(player,item,unit.global_position,landings))
-		_register_ground(ground)
 		names.append(item.inventory_label())
 	unit.cargo.clear()
 	unit.sensed_cargo=0
@@ -612,7 +620,7 @@ func reset_after_custody()->void:
 	var keep:=player.inventory.custody_protection(player.build.skill(&"pyramid"),drop_rng)
 	var loose:Array[Actor.Item]=[]
 	for item in _seize(true,keep):
-		if item.is_needle:
+		if item.is_needle and item.reusable:
 			_place_needle()
 			continue
 		if player.dispel_magic_knife(item):continue

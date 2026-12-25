@@ -6,6 +6,9 @@ const Presets := preload("res://factory/terms_presets.gd")
 const Night := preload("res://factory/night_ui.gd")
 const Medals := preload("res://factory/medal_menu.gd")
 var medal_score := 0
+var medal_hard := false
+var medal_aura := Medals.Art.new()
+var medal_profile: Build.Progress
 const BuildMode := preload("res://factory/build_mode.gd")
 
 const Archive := preload("res://factory/archive_menu.gd")
@@ -156,7 +159,7 @@ func _ready() -> void:
 		var tier := Alert.tier_for(Alert.initial)
 		hardcore.disabled = tier < 2
 		if hardcore.disabled: hardcore.button_pressed = false
-		rule.text = "初始警戒达到 40 可开启" if hardcore.disabled else "无法存档　·　危险值 ×2"
+		rule.text = "初始警戒达到 40 可开启" if hardcore.disabled else "无法存档　·　危险值 +40"
 		hardcore.accessibility_description = rule.text
 		_refresh_bonus()
 		_refresh_alert()
@@ -286,14 +289,20 @@ func _add_profile_switch(profile: Build.Progress) -> void:
 	$Menu.add_child(button)
 
 func _add_medal(profile: Build.Progress) -> void:
-	medal_score = profile.medal_number(profile.worn_medal())
+	medal_hard = profile.medal_mode()
 	var button := Button.new()
 	button.name = "Medal"
 	button.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	button.position = Vector2(720,10)
 	button.size = Vector2(144,144)
 	button.flat = true
-	button.tooltip_text = "收押徽章"
+	medal_aura.attach(button,Vector2(72,72),144)
+	_refresh_medal(button,profile,medal_hard)
+	button.gui_input.connect(func(event):
+		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
+			button.accept_event()
+			_refresh_medal(button,medal_profile,not medal_hard)
+	)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	Device.bind_menu_accept(button)
 	for state in ["normal","hover","pressed","focus"]:
@@ -302,22 +311,33 @@ func _add_medal(profile: Build.Progress) -> void:
 		var focus := button.is_hovered() or button.has_focus()
 		var at := Vector2(72,72 if medal_score else 45)
 		if focus: Night.orbit(button,at,60 if medal_score else 32,Night.Gold)
-		Medals.Art.paint(button,at,144 if medal_score else 90,medal_score)
 		if not medal_score:
-			button.draw_string(Medals.Body,Vector2(0,101),tr("徽章"),HORIZONTAL_ALIGNMENT_CENTER,144,20,Night.Gold)
+			Medals.Art.paint(button,at,90,0)
+			var best := medal_profile.best_danger(medal_hard)
+			var label := tr("硬核") if medal_hard else tr("普通模式")
+			var caption := "%s  %d" % [label,best] if best or medal_hard else tr("徽章")
+			button.draw_string(Medals.Body,Vector2(0,101),caption,HORIZONTAL_ALIGNMENT_CENTER,144,20,Night.Gold)
 	)
 	button.pressed.connect(func():
 		$Menu.hide()
 		var menu := Medals.new()
-		menu.closed.connect(func(score):
-			medal_score = score
-			button.queue_redraw()
+		menu.hard = medal_hard
+		menu.closed.connect(func(records, hard):
+			_refresh_medal(button,records,hard)
 			$Menu.show()
 			button.grab_focus()
 		)
 		add_child(menu)
 	)
 	$Menu.add_child(button)
+
+func _refresh_medal(button: Button, profile: Build.Progress, hard: bool) -> void:
+	medal_profile = profile
+	medal_hard = hard
+	medal_score = profile.medal_number(profile.worn_medal(hard),hard)
+	medal_aura.show_score(medal_score,hard)
+	button.tooltip_text = tr("%s　%d　·　右键切换成绩") % [tr("硬核") if hard else tr("普通模式"),profile.best_danger(hard)]
+	button.queue_redraw()
 
 func _make_navigation() -> void:
 	var history := Button.new()
@@ -452,6 +472,7 @@ func _close_credits() -> void:
 func _input(event: InputEvent) -> void:
 	if not credits_view.visible and not ($Menu.visible and (back_button.visible or alert_button.button_pressed)): return
 	var secondary: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
+	if secondary and $Menu/Medal.is_visible_in_tree() and $Menu/Medal.get_global_rect().has_point(event.position): return
 	var cancel: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B
 	if secondary or cancel or event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()

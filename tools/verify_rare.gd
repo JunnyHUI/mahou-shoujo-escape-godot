@@ -26,7 +26,7 @@ func verify_magic(p, rank: int) -> void:
 	p.techniques.punch_held=true
 	p.techniques.advance(0.01,true)
 	p.techniques.cancel_input()
-	check(is_equal_approx(p.techniques.wave_left,2.0*factor),"wave cooldown")
+	check(is_equal_approx(p.techniques.wave_left,1.5*factor),"wave cooldown")
 	var spell := Spell.new()
 	spell.conditions=Spell.Method.HANDS
 	for mirrored in [false,true]:

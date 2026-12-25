@@ -49,6 +49,8 @@ class Unveil extends Node2D:
 	const Gap := .16
 	const Mix := preload("res://factory/audio_mix.gd")
 	var grade: int
+	var box: Fixture
+	var pending: Array
 
 	func _draw() -> void:
 		var size: Vector2 = get_parent().size
@@ -129,7 +131,18 @@ class Unveil extends Node2D:
 
 	func advance(t: float) -> void:
 		elapsed = t
+		if t >= Hit[grade] and not pending.is_empty() and is_visible_in_tree():
+			remember()
 		queue_redraw()
+
+	# Hiding the list cancels animation without revealing the pending rows.
+	func remember() -> void:
+		for item in pending: box.seen_loot[item] = true
+		pending = []
+
+	func uncover() -> void:
+		remember()
+		finish()
 
 	func finish() -> void:
 		hide()
@@ -137,14 +150,21 @@ class Unveil extends Node2D:
 
 static func reveal(box: Fixture, list: VBoxContainer, entries: Array) -> void:
 	if not box or box.contents_seen or entries.is_empty() or not list.is_visible_in_tree(): return
-	box.contents_seen = true
 	var delay := 0.0
 	for i in entries.size():
 		var row := list.get_child(i) as Control
+		var sources: Array = entries[i].sources if entries[i] is Dictionary else [entries[i]]
+		if sources.all(box.has_seen): continue
+		var previous := row.get_node_or_null("Unveil")
+		if previous:
+			if not previous.is_queued_for_deletion(): continue
+			row.remove_child(previous)
 		var grade: int = entries[i].rarity
 		var duration: float = Unveil.Cues[grade].get_length()
 		var cover := Unveil.new()
 		cover.grade = grade
+		cover.box = box
+		cover.pending = sources
 		cover.name = "Unveil"
 		row.add_child(cover,false,Node.INTERNAL_MODE_BACK)
 		row.resized.connect(cover.queue_redraw)
@@ -236,17 +256,11 @@ func display(box:Fixture, header:Rect2)->void:
 		if source:
 			source.item_taken.connect(_remove_item)
 			source.restocked.connect(_rebuild)
+			show()
 			_rebuild()
 		else:
 			_clear_rows()
-		visible = source != null
-		if source:
-			reveal(source, rows, source.loot)
-			for button in buttons.values():
-				var cover:Node=button.get_node_or_null("Unveil")
-				if cover:
-					skip.show()
-					cover.tree_exited.connect(_sync_skip,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
+			hide()
 	if source:
 		position=header.end+Vector2(-size.x,6)
 
@@ -259,7 +273,7 @@ func _skip_reveal() -> void:
 	skip.hide()
 	for button in buttons.values():
 		var cover:=button.get_node_or_null("Unveil") as Unveil
-		if cover:cover.finish()
+		if cover:cover.uncover()
 
 func _clear_rows() -> void:
 	skip.hide()
@@ -282,6 +296,12 @@ func _rebuild() -> void:
 	for item in source.loot:
 		_add_item(item)
 	_resize_list()
+	reveal(source,rows,source.loot)
+	for button in buttons.values():
+		var cover:Node=button.get_node_or_null("Unveil")
+		if cover:
+			skip.show()
+			cover.tree_exited.connect(_sync_skip,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
 
 func _remove_item(item: Fixture.Actor.Item) -> void:
 	if item==selected:mark(null,-1.0,false)
@@ -344,7 +364,7 @@ func mark(item:Fixture.Actor.Item,fraction:float,show_cycle:bool,keyboard:=true)
 		scroll.ensure_control_visible(buttons[item])
 		if selected or fraction >= 0:
 			var cover := buttons[item].get_node_or_null("Unveil")
-			if cover: cover.finish()
+			if cover: cover.uncover()
 	selected=item
 	progress=fraction
 	if selected:buttons[selected].queue_redraw()

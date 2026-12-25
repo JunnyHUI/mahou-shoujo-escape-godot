@@ -21,25 +21,50 @@ func check(ok: bool, label: String) -> void:
 func allocation() -> void:
 	var b := Build.new()
 	b.progress.credit = 4 * Build.Progress.PER_LEVEL
+	b.skills = {}
+	b.loadout.clear()
+	b.extra_spell_slots = 0
 	b.points = Vector3i(0,0,7)
 	b.progress.tapes[&"firearms"] = 6
 	b.equip(Build.INVISIBLE,true)
 	b.equip(Build.MUSCLE,true)
 	b.equip(Build.CALM,true)
-	check(b.used_slots()==5 and b.set_skill(&"firearms",true),"equip in three slots")
+	check(b.magazine_capacity(2)==8,"preview trims tail")
+	check(b.used_slots()==5 and b.set_skill(&"firearms",true),"equip in three skill slots")
 	check(b.used_slots()==3 and not b.loadout.has(Build.CALM) and b.spell_capacity()==3,"trim tail")
 	b.equip(Build.BURST,true)
-	check(not b.loadout.has(Build.BURST),"fourth slot blocked")
+	check(not b.loadout.has(Build.BURST),"four reserved slots")
+	b.loadout.clear()
 	for rank in [1,2,3]:
 		b.choose_rank(&"firearms",rank)
 		for total in 14:
 			b.points.z = mini(10,total)
 			b.extra_spell_slots = maxi(0,total-10)
-			var amount := total - 3
-			var expected := maxi(1,[0,amount,amount*2,floori(amount*.5)][rank])
-			check(b.magazine_capacity()==expected and b.spell_capacity()==mini(3,total),"capacity %d tier %d" % [total,rank])
-	check(b.adjust_spell_slots(-1) and b.spell_capacity()==3,"refund converted slot")
+			var active := total>=4
+			var expected: int = [0,total,total*2,total>>1][rank] if active else 0
+			check(b.magazine_capacity()==expected and b.spell_capacity()==(total-4 if active else total),"capacity %d tier %d" % [total,rank])
+			check(b.skill(&"firearms")== (rank if active else 0) and b.skills.has(&"firearms"),"slot threshold")
+		b.equip(Build.DECOY,true)
+		b.equip(Build.INVISIBLE,true)
+		check(b.used_slots()==5 and b.magazine_capacity()==[0,8,16,4][rank],"subtract actual slot costs")
+		b.equip(Build.INVISIBLE,false)
+		check(b.magazine_capacity()==[0,10,20,5][rank],"unequip increases ammunition")
+		b.loadout.clear()
+	check(b.adjust_spell_slots(-1) and b.spell_capacity()==8 and b.magazine_capacity()==6,"refund converted slot")
 	check(b.set_skill(&"firearms",false) and b.spell_capacity()==12 and b.magazine_capacity()==0,"remove cap")
+	b.extra_spell_slots = 0
+	b.points.z = 3
+	b.equip(Build.DECOY,true)
+	check(b.set_skill(&"firearms",true) and b.skill(&"firearms")==0 and b.used_slots()==3,"inactive under four")
+	check(b.adjust_spell_slots(1) and b.magazine_capacity()==2 and b.loadout.is_empty(),"bonus spell slot activates firearm")
+	check(b.adjust_spell_slots(-1) and b.magazine_capacity()==0 and b.spell_capacity()==3,"refund disables without unequipping")
+	b.points.z = 6
+	b.set_skill(&"firearms",false)
+	b.equip(Build.DECOY,true)
+	b.equip(Build.MUSCLE,true)
+	check(b.magazine_capacity(1)==6 and b.used_slots()==4,"preview preserves loadout when last spell is cheap")
+	b.set_skill(&"firearms",true)
+	check(b.loadout.is_empty() and b.magazine_capacity()==3,"multi-slot trim overshoot adds ammunition")
 	var tape = Loot.recording(&"firearms",3)
 	check(tape.inspect_model != null and tape.rarity == tape.Rarity.RARE,"rare recording")
 
@@ -125,7 +150,8 @@ func test_rank(rank: int) -> void:
 	var icon = effects.first_skill+effects.skill_ids.find(&"firearms")
 	check(effects.buttons[icon].visible and not effects.buttons[effects.Id.GAG].visible,"skill bit independent of gag")
 	check(Gun.DAMAGE[rank] == [0,12,6,45][rank],"weapon balance")
-	check(m.rounds==[0,5,10,2][rank] and not m.wave_rank and p.build.used_slots()<=3,"initial ammunition and skill priority")
+	check(Gun.MANA[rank] == [0,8,4,16][rank],"mana per round")
+	check(m.rounds==[0,6,12,3][rank] and not m.wave_rank and p.build.used_slots()==2,"initial ammunition and skill priority")
 	check(bar.punch.accessibility_name==Gun.NAMES[rank] and bar.punch_face.weapon_icon!=null,"button")
 	p.apply_fitted_posture(p.Posture.SITTING,p.position)
 	check(not m.ready_for(m.Move.PUNCH) and m.ready_for(m.Move.KICK),"posture")
@@ -202,6 +228,14 @@ func test_rank(rank: int) -> void:
 	if rank == 2:
 		var data = bytes_to_var(var_to_bytes(stage.RunState.capture(stage)))
 		check(Slots._can_restore(data),"valid snapshot")
+		var loaded: Dictionary = data.duplicate(true)
+		loaded.actor.cooldowns.rounds = count
+		check(Slots._can_restore(loaded),"full new magazine above old cap")
+		loaded.build.spells.append(Build.MUSCLE.resource_path)
+		check(not Slots._can_restore(loaded),"reject ammunition beyond free slots")
+		loaded.actor.cooldowns.rounds = 0
+		loaded.build.spells.append(Build.CALM.resource_path)
+		check(not Slots._can_restore(loaded),"reject loadout using reserved slots")
 		var bad: Dictionary = data.duplicate(true)
 		bad.actor.cooldowns.rounds = count + 1
 		check(not Slots._can_restore(bad),"invalid ammo")
@@ -225,8 +259,46 @@ func test_rank(rank: int) -> void:
 	unload_current_scene()
 	await process_frame
 
+func inactive_run() -> void:
+	var stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
+	var p = stage.get_node("Player")
+	p.build.skills = {&"firearms":2,&"wave":1}
+	p.build.extra_slots = 1
+	p.build.points = Vector3i(0,0,3)
+	p.build.extra_spell_slots = 0
+	p.build.loadout.clear()
+	p.build.equip(Build.DECOY,true)
+	seed(812)
+	root.add_child(stage)
+	current_scene = stage
+	await physics_frame
+	await physics_frame
+	var m = p.techniques
+	check(not m.gun_rank and not m.rounds and m.wave_rank==1,"inactive firearm leaves wave available")
+	var effects = stage.get_node("Overlay/Location/BodyInspector").effects
+	effects._refresh()
+	check(not effects.buttons[effects.first_skill+effects.skill_ids.find(&"firearms")].visible,"inactive firearm hides ammunition")
+	var data: Dictionary = stage.RunState.capture(stage)
+	check(Slots._can_restore(data),"inactive firearm snapshot")
+	data.actor.cooldowns.rounds = 1
+	check(not Slots._can_restore(data),"inactive firearm cannot load ammunition")
+	data.build.skill_revision = 1
+	data.actor.cooldowns.reloading = true
+	check(Slots._can_restore(data),"legacy one-round magazine")
+	if Slots.load_run(self,bytes_to_var(var_to_bytes(data))):
+		await scene_changed
+		await physics_frame
+		p = current_scene.player
+		check(p.build.skills.has(&"firearms") and p.build.loadout==[Build.DECOY],"preserve legacy skill and spells")
+		check(not p.techniques.gun_rank and not p.techniques.rounds and not p.techniques.reloading,"legacy firearm becomes inactive")
+		check(Slots._can_restore(current_scene.RunState.capture(current_scene)),"migrated save is valid")
+	else: check(false,"restore older one-round save")
+	unload_current_scene()
+	await process_frame
+
 func run() -> void:
 	allocation()
+	await inactive_run()
 	for rank in [1,2,3]: await test_rank(rank)
 	await create_timer(.3).timeout
 	print("FIREARMS ",checks," checks ",failures," errors")

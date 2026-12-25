@@ -11,8 +11,9 @@ const Categories := ["普通", "罕见", "稀有"]
 const RowStep := 55
 const ListTop := 180
 const DetailX := 712
-const RankTop := 276
-const RankStep := 103
+const DetailRuleY := 286
+const RankTop := DetailRuleY + 10
+const RankStep := 100
 var build: Build
 var menu
 var ids: Array[StringName] = []
@@ -122,10 +123,10 @@ func _make_group(group: Array, category: int) -> void:
 		shortcuts.append(jump)
 	remembered.append(start)
 	var tab: Button = menu._button(self, Rect2(30 + category * 220, 114, 212, 52), Categories[category], _open_group.bind(category), false, true)
-	tab.tooltip_text = "已解锁 %d / %d" % [learned,group.size()]
-	tab.accessibility_name = Categories[category] + "　" + tab.tooltip_text
+	tab.tooltip_text = tr("已解锁 %d / %d") % [learned,group.size()]
+	tab.accessibility_name = tr(Categories[category]) + "　" + tab.tooltip_text
 	if learned > 0 and learned < group.size():
-		tab.text += "  %d/%d" % [learned,group.size()]
+		tab.text = tr(Categories[category]) + "  %d/%d" % [learned,group.size()]
 	elif not learned:
 		tab.add_theme_color_override("font_color", Style.Quiet)
 	tab.toggle_mode = true
@@ -150,7 +151,7 @@ func _draw_cost(row: Button, id: StringName, rank: int) -> void:
 
 
 func _make_detail() -> void:
-	icon = menu._icon(self, Vector2(751, 140), null, 76)
+	icon = menu._icon(self, Vector2(751, 132), null, 76)
 	title = menu._label(self, Rect2(862, 128, 270, 55), "", 34, Style.Paper, HORIZONTAL_ALIGNMENT_LEFT, true)
 	status = menu._label(self, Rect2(862, 184, 406, 36), "", 19, Style.Mint)
 	detail_action = menu._button(self, Rect2(1056,626,200,62), "", _apply_choice)
@@ -168,7 +169,7 @@ func _make_detail() -> void:
 		descriptions.append(text)
 	compare = menu._button(self,Rect2(1132,131,132,48),"等级对比",_rank_layout)
 	compare.toggle_mode = true
-	summary = menu._label(self,Rect2(762,345,480,222),"",24,Style.Paper)
+	summary = menu._label(self,Rect2(762,RankTop+58,480,222),"",24,Style.Paper)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summary.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	summary.add_theme_constant_override("line_spacing",7)
@@ -176,7 +177,7 @@ func _make_detail() -> void:
 	inherited_effects.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	inherited_effects.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	inherited_effects.add_theme_constant_override("line_spacing",5)
-	note = menu._label(self, Rect2(752, 222, 509, 52), "", 19, Style.Quiet)
+	note = menu._label(self, Rect2(752, 218, 509, 62), "", 19, Style.Quiet)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _rank_layout() -> void:
@@ -184,18 +185,18 @@ func _rank_layout() -> void:
 	compare.text = "收起对比" if expanded else "等级对比"
 	summary.visible = not expanded
 	var rank := maxi(1,build.chosen_rank(ids[choice]))
-	summary.text = ("" if levels[choice] else "1 级　") + descriptions[rank-1].text
+	summary.text = ("" if levels[choice] else tr("%d 级") % 1 + "　") + descriptions[rank-1].text
 	var stacked := ids[choice] in Stacking
 	note.visible = expanded or not stacked or ids[choice] == &"miracle"
 	inherited_effects.visible = not expanded and stacked and rank > 1
 	if inherited_effects.visible:
-		inherited_effects.position.y = 365 + summary.get_minimum_size().y
+		inherited_effects.position.y = summary.position.y + 10 + summary.get_minimum_size().y
 		inherited_effects.text = descriptions[0].text
 		if rank == 3: inherited_effects.text += "\n" + descriptions[1].text
 	for i in 3:
 		var button := rank_buttons[i]
 		button.visible = expanded or levels[choice] > 1
-		button.position = Vector2(779,RankTop+i*RankStep+2) if expanded else Vector2(755+i*166,279)
+		button.position = Vector2(779,RankTop+i*RankStep+2) if expanded else Vector2(755+i*166,RankTop)
 		button.size = Vector2(489,92) if expanded else Vector2(156,48)
 		button.queue_redraw()
 		descriptions[i].visible = expanded
@@ -312,7 +313,7 @@ func _refresh_loadout() -> void:
 		if on:
 			jump.text = Skills.NAMES[id] if named else ""
 			jump.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if named else HORIZONTAL_ALIGNMENT_CENTER
-			jump.tooltip_text = "%s　%d 级" % [Skills.NAMES[id], level]
+			jump.tooltip_text = tr(Skills.NAMES[id]) + "　" + tr("%d 级") % level
 			jump.position.x = x
 			jump.size.x = step - 6
 			x += step
@@ -341,13 +342,17 @@ func _select(index: int) -> void:
 	var level := levels[index]
 	icon.texture = icons[index]
 	title.text = Skills.NAMES[id]
+	var title_width := title.get_theme_font("font").get_string_size(tr(title.text),HORIZONTAL_ALIGNMENT_LEFT,-1,34).x
+	title.add_theme_font_size_override("font_size",clampi(floori(34*256/maxf(title_width,1)),19,34))
 	var selected := build.chosen_rank(id)
 	var state := "已装备" if build.skills.has(id) else "未装备"
-	status.text = "%d 级　·　%s　·　占 %d 栏" % [selected,state,Skills.COST[id]] if level else "未解锁　·　占 %d 栏" % Skills.COST[id]
+	if id == &"firearms" and build.skills.has(id) and not build.skill(id): state = "未生效"
+	status.text = tr("%d 级　·　%s　·　占 %d 栏") % [selected,tr(state),Skills.COST[id]] if level else tr("未解锁　·　占 %d 栏") % Skills.COST[id]
 	if id == &"miracle":
-		status.text = "%d 级　·　自带技能" % selected if level else "未解锁　·　自带技能"
+		status.text = tr("%d 级　·　自带技能") % selected if level else "未解锁　·　自带技能"
 	if id == &"firearms" and level:
-		status.text += "　·　%d 发" % Skills.Firearm.capacity(selected,build.points.z+build.extra_spell_slots)
+		var missing := build.missing_gun_slots()
+		status.text += tr("　·　差 %d 格") % missing if missing else tr("　·　%d 发") % build.magazine_capacity(selected)
 	status.add_theme_color_override("font_color", Style.Mint if build.skills.has(id) else Style.Quiet)
 	var count: int = build.progress.tapes.get(id, 0)
 	tape.texture = preload("res://factory_loot.gd").Tapes[category]
@@ -365,8 +370,8 @@ func _select(index: int) -> void:
 	goal.position.x = 899 if detail_action.visible else 1125
 	progress.size.x = 122 if detail_action.visible else 318
 	progress.text = Skills.progress(count,id)
-	if id == &"miracle" and level < 3: progress.text = "击败铁男　" + progress.text
-	elif not level: progress.text = "带出同名录像带　" + progress.text
+	if id == &"miracle" and level < 3: progress.text = tr("击败铁男") + "　" + progress.text
+	elif not level: progress.text = tr("带出同名录像带　") + progress.text
 	progress.add_theme_color_override("font_color", Style.Mint if level == 3 else Style.Gold)
 	goal.text = ["→ 学会", "→ 2 级", "→ 3 级", ""][level]
 	progress.accessibility_name = progress.text + " " + goal.text
@@ -376,17 +381,21 @@ func _select(index: int) -> void:
 		button.disabled = i >= level
 		button.mouse_default_cursor_shape = CURSOR_ARROW if button.disabled else CURSOR_POINTING_HAND
 		button.set_pressed_no_signal(current)
-		button.accessibility_name = "%s %d 级" % [Skills.NAMES[id],i+1]
+		button.accessibility_name = tr(Skills.NAMES[id]) + " " + tr("%d 级") % (i+1)
 		button.tooltip_text = "未解锁" if button.disabled else ("已选" if current else "切换至 %d 级" % (i+1))
-		var effect := Skills.rank_effect(id, i + 1)
+		var effect := tr(Skills.rank_effect(id, i + 1))
 		var label := descriptions[i]
 		label.accessibility_name = effect
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if id == &"current" else HORIZONTAL_ALIGNMENT_LEFT
 		label.text = "%d%%" % roundi(100 * Skills.CONVERSION[i + 1]) if id == &"current" else effect
 		label.add_theme_color_override("font_color", Style.Paper if current or (not level and not i) else Color("#b1bed4"))
 	note.text = Skills.CONTEXT.get(id,"包含低等级效果" if id in Stacking else "")
-	if id == &"firearms" and build.used_slots() > Skills.Firearm.SPELL_LIMIT:
-		note.text = "魔法枪械替代近身打。装上后从末尾卸下超出 3 栏的法术，多出的栏位转为装弹量。"
+	if id == &"firearms":
+		var total := build.points.z + build.extra_spell_slots
+		if build.missing_gun_slots():
+			note.text = "法术位不足 4 个，枪械暂时失效。"
+		elif build.used_slots() > Skills.Firearm.spell_limit(total):
+			note.text = "装上后从末尾卸下法术，至少留空 4 格。\n空位越多，弹量越大。"
 	if id == &"current": note.text = "震动装备消耗的电量按比例转为魔力。"
 	if id == &"breath": note.text = "未堵嘴时，体力恢复 +25%。"
 	if id == &"blade": note.text = "携带「魔力刃」时生效"
@@ -409,12 +418,12 @@ func _paint() -> void:
 	Art.frame(self)
 	Art.header(self,Art.Jade)
 	draw_line(Vector2(772,12),Vector2(772,94),Art.Rule)
-	var seal := Vector2(789,178)
+	var seal := Vector2(789,170)
 	var accent: Color = [Style.Highlight,Style.Mint,Style.Gold][Skills.group(ids[choice])]
 	draw_circle(seal,48,Color(accent,.055),true,-1,true)
 	Night.orbit(self,seal,45,accent)
 	Style.spark(self,seal+Vector2(35,-35),6,accent)
-	Night.line(self,Vector2(749,265),Vector2(1255,265),Color(accent,.55))
+	Night.line(self,Vector2(749,DetailRuleY),Vector2(1255,DetailRuleY),Color(accent,.55))
 	Art.wash(self,Rect2(741,607,531,103),Color("#162124"),Color("#1b292b"))
 	_meter(Rect2(816, 70, 292, 8), used, build.capacity() if plus.visible else ids.size(), Style.Mint)
 	var id: StringName = ids[choice]

@@ -540,7 +540,7 @@ func _v4(f, now):
 				if err is String and not err.is_empty():
 					_disarm_all()
 					devices_changed.emit()
-					last_op_error = "指令错误：" + err
+					last_op_error = tr("指令错误：") + err
 				return
 			if d.get("t") != "ev":
 				return
@@ -943,11 +943,11 @@ func summary():
 		if row.confirmed == 1:
 			active += 1
 	if devices.size() > 1:
-		return "已上报设备 %d 台，已确认连接 %d 台" % [devices.size(), active]
+		return tr("已上报设备 %d 台，已确认连接 %d 台") % [devices.size(), active]
 	var d = devices.values()[0]
 	if d.confirmed == 0:
 		return "设备未连接，请检查 App 和蓝牙"
-	var label = "设备已连接" if active else "设备连接请在 App 内确认"
+	var label = tr("设备已连接" if active else "设备连接请在 App 内确认")
 	if d.a >= 0 and d.b >= 0:
-		label += "    当前  A %d  /  B %d" % [d.a, d.b]
+		label += tr("    当前  A %d  /  B %d") % [d.a, d.b]
 	return label

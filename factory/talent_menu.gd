@@ -366,20 +366,31 @@ func _draw_meters(c: Control) -> void:
 		for j in (Build.SENSITIVITY_CAP if site_controls.visible else 0):
 			c.draw_rect(Rect2(x_site+j*12.5,710,11,5), Color("#eeaaca") if j < build.sensitivity.get(site,0) else Rule)
 		x_site += 144
-	var total := build.spell_capacity()
+	var total := build.points.z + build.extra_spell_slots
 	if total:
+		var available := build.spell_capacity()
 		var used := build.used_slots()
 		var step := 374.0 / total
 		var projected := used
 		if preview_spell >= 0:
 			var spell = Build.OPTIONS[preview_spell]
 			projected += -spell.slot_cost if build.loadout.has(spell) else spell.slot_cost
+		var height := 8 if available < total else 4
 		for i in total:
-			var ink := Style.Highlight if i < used else Color("#50587f")
-			if i >= used and i < projected: ink = Style.Gold
-			if i >= projected and i < used: ink = Color(Style.Highlight,.48)
-			c.draw_rect(Rect2(886+i*step,73,step-4,4),ink)
-			if i >= build.points.z: c.draw_rect(Rect2(886+i*step,81,step-4,2),Style.Gold)
+			var cell := Rect2(886+i*step,75-height*0.5,step-4,height)
+			if i >= available:
+				c.draw_rect(cell,Style.Mint)
+				var stripes := floori(cell.size.x / 8)
+				var inset := (cell.size.x - stripes * 8) * 0.5
+				for j in stripes:
+					var start := cell.position + Vector2(inset + j*8 + 1.5,7)
+					c.draw_line(start,start+Vector2(5,-6),Color("#37777a"),2,true)
+			else:
+				var ink := Style.Highlight if i < used else Color("#50587f")
+				if i >= used and i < projected: ink = Style.Gold
+				if i >= projected and i < used: ink = Color(Style.Highlight,.48)
+				c.draw_rect(cell,ink)
+			if i >= build.points.z: c.draw_rect(Rect2(cell.position.x,82,cell.size.x,2),Style.Gold)
 	else:
 		c.draw_rect(Rect2(886,75,370,2),Rule)
 	var left := build.sensitivity_remaining()
@@ -409,19 +420,21 @@ func _show_hint() -> void:
 	var target := hovered if hovered else focused
 	preview_spell = spell_buttons.find(target)
 	var used := build.used_slots()
-	slots.text = "法术栏　%d / %d" % [used, build.spell_capacity()] if build.spell_capacity() else "每点法力 +1 栏"
+	slots.text = tr("法术栏　%d / %d") % [used, build.spell_capacity()] if build.spell_capacity() else "每点法力 +1 栏"
 	if build.skill(&"firearms"):
-		slots.text = "%d / %d 栏　弹匣 %d 发" % [used,build.spell_capacity(),build.magazine_capacity()]
+		slots.text = tr("%d / %d 栏　弹匣 %d 发") % [used,build.spell_capacity(),build.magazine_capacity()]
+	elif build.skills.has(&"firearms"):
+		slots.text = tr("%d / %d 栏　枪械未生效") % [used,build.spell_capacity()]
 	var shortfall := preview_spell >= 0 and not target.toggle_mode
 	if shortfall:
-		slots.text = "差 %d 栏　%d / %d" % [used + Build.OPTIONS[preview_spell].slot_cost - build.spell_capacity(), used, build.spell_capacity()]
+		slots.text = tr("差 %d 栏　%d / %d") % [used + Build.OPTIONS[preview_spell].slot_cost - build.spell_capacity(), used, build.spell_capacity()]
 	slots.add_theme_color_override("font_color", Style.Gold if shortfall else Style.Highlight)
 	meters.queue_redraw()
 	for i in perks.size():
 		var stat := i >> 1
 		var show_name := i%2 == 0 or build.points[stat] >= 5 or detail_stat == stat or target == perk_buttons[i] or OS.has_feature("mobile")
 		var caption := tr("%d 点") % (5*(1+i%2))
-		if show_name: caption += "　" + Build.TRAITS[i]
+		if show_name: caption += "　" + tr(Build.TRAITS[i])
 		perks[i].text = caption
 	for i in base_buttons.size():
 		base_names[i].visible = OS.has_feature("mobile") or base_buttons[i] == target
@@ -457,8 +470,10 @@ func _open_detail(i: int) -> void:
 	_sync()
 
 func _change_spell_slots(delta: int) -> void:
+	var activating := build.spell_capacity(delta) < build.used_slots()
 	if build.adjust_spell_slots(delta):
 		_sync()
+		if activating: notice.text = "枪械已生效，已卸下超出栏位的法术。"
 		Art.replace_value(spell_count,delta)
 
 func _toggle_spell(i: int) -> void:
@@ -550,7 +565,7 @@ func _sync() -> void:
 		for j in Build.Progress.ATTRIBUTE_CAP:
 			var step := steps[i*Build.Progress.ATTRIBUTE_CAP+j]
 			# Only deliberate minus presses may unequip a spell.
-			var occupied := i == 2 and j+1 + build.extra_spell_slots < used
+			var occupied := i == 2 and j+1 < value and build.spell_capacity(j+1-value) < used
 			step.disabled = j+1 == value or j+1 > value+free or occupied
 			step.tooltip_text = "先卸下法术" if occupied else ("天赋点不足" if j+1 > value+free else step.accessibility_name)
 			step.mouse_default_cursor_shape = Control.CURSOR_ARROW if step.disabled else Control.CURSOR_POINTING_HAND
@@ -559,7 +574,7 @@ func _sync() -> void:
 		var threshold := 5*(1+i%2)
 		var reached := build.points[i >> 1] >= threshold
 		var upcoming := build.points[i >> 1] == threshold-1 and build.remaining() > 0
-		perk_buttons[i].accessibility_description = "%s　·　%s %d 点\n%s" % [Build.TRAITS[i], Build.NAMES[i >> 1], threshold, Build.DETAILS[i]]
+		perk_buttons[i].accessibility_description = tr("%s　·　%s %d 点\n%s") % [tr(Build.TRAITS[i]), tr(Build.NAMES[i >> 1]), threshold, Build.trait_detail(i)]
 		perks[i].add_theme_color_override("font_color", Style.Gold if reached else (Tones[i >> 1] if upcoming else Style.Quiet))
 		perk_icons[i].modulate = Color.WHITE if reached or upcoming else Color("#a2abca")
 	for i in spell_buttons.size():

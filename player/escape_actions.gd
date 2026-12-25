@@ -84,7 +84,7 @@ func can_untie(point: StringName) -> bool:
 
 func reachable_fastening(point: StringName) -> Binding:
 	var item := body.binding_at(point)
-	if body.arm_grade > 1 or not item or not item.has_hand_fastening or not hand_reaches(point):
+	if body.miracle_rank or body.arm_grade > 1 or not item or not item.has_hand_fastening or not hand_reaches(point):
 		return null
 	return item
 

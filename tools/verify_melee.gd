@@ -128,7 +128,7 @@ func run() -> void:
 	var post = s.get_node("PracticePost")
 	var origin: Vector2 = p.global_position
 	var roster = s.get_node("PatrolEncounter")
-	check(s.debug_factory and post.get_parent()==s and not roster.enemies.has(post), "post is not a patrol")
+	check(s.debug_factory and post.is_in_group(&"melee_targets") and post.get_parent()==s and not roster.enemies.has(post), "post is not a patrol")
 	# The debug loadout can trigger Iron on the first physics tick.
 	check(s.get_node("Patrols").get_children().all(func(unit):return unit==roster.iron_unit),"no scheduled patrols in debug")
 	p.marker.rotation = PI
@@ -187,12 +187,20 @@ func run() -> void:
 	var before: int = up.health
 	tech.kick_requested = true
 	tech.advance(2.0,true)
-	check(left.health==after and up.health<before and up.down_left>0,"wall blocks nearer hit, kick knocks down other target")
+	check(left.health==after and up.health<before and up.down_left==1.0,"wall blocks nearer hit; standing kick stuns for one second")
+	p.apply_fitted_posture(p.Posture.SITTING,origin)
+	up.position = origin + Vector2.UP * 13
+	before = up.health
+	tech.kick_requested = true
+	tech.advance(3.0,true)
+	check(up.health==before and up.down_left==2.5,"seated kick retains full stun without damage")
+	p.apply_fitted_posture(p.Posture.STANDING,origin)
+	up.position = origin + Vector2.UP * 25
 	wall.free()
 	p.marker.rotation = PI/2
 	before = up.health
 	tech.kick_requested = true
-	tech.advance(2.0,true)
+	tech.advance(3.0,true)
 	check(left.health==after and up.health<before,"kick includes side boundary and skips closer rear target")
 	p.marker.rotation = 0.0
 	up.take_hit(up.health,false)

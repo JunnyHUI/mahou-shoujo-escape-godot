@@ -82,7 +82,7 @@ zh	en	ja
 已解锁	Unlocked	解放済み
 已解锁 %d / %d	Unlocked %d / %d	解放済み %d / %d
 已选	Selected	選択中
-当前技能	Current skills	現在のスキル
+当前技能	Equipped	装備中
 扩 %d 栏 · 花 %d 点	+%d slots · %d pts	+%d枠・%d点
 技能栏	Skill slots	スキル枠
 技能栏已满（%d）	Slots full (%d)	空き枠なし（%d）
@@ -90,8 +90,8 @@ zh	en	ja
 收起对比	Hide comparison	比較を閉じる
 未装备技能	No skills equipped	スキル未装備
 未解锁	Locked	未解放
-未解锁　·　占 %d 栏	Locked · %d slots	未解放・%d枠
-等级对比	Compare ranks	レベル比較
+未解锁　·　占 %d 栏	Locked · Slots %d	未解放・%d枠
+等级对比	Compare	レベル比較
 下一步	Next	次へ
 先卸下法术	Remove a spell first	先に魔法を外してください
 先腾出 1 点天赋	Free 1 talent point first	先に才能を1点戻してください
@@ -136,7 +136,7 @@ zh	en	ja
 切换到预设档	Switch to preset profile	プリセットに切り替え
 徽章	Medals	勲章
 收押徽章	Detention medals	収容勲章
-已解锁  %d / 9　　最高撤离危险值  %d	Unlocked  %d / 9    Best escape danger  %d	獲得  %d / 9　　脱出時の最高危険度  %d
+已解锁  %d / 9　　最高撤离危险值  %d	Medals %d / 9    Best Danger %d	獲得 %d / 9　最高脱出危険度 %d
 %s  ·  危险值 %d	%s  ·  Danger %d	%s  ·  危険度 %d
 佩戴	Equip	装着
 摘下	Remove	外す
@@ -373,7 +373,7 @@ access_监控室	access_Monitor Room	access_監視室
 密码错误	Incorrect passcode	暗証番号が違います
 小型	Small	小型
 小游戏	Minigame	ミニゲーム
-尖锐的铁片	Sharp Metal Shard	鋭い鉄片
+尖锐的铁片	Pointed Metal Shard	尖った鉄片
 差一点……	So close…	もう少し…
 已握住	Holding	保持中
 已搜空	Searched	探索済み
@@ -495,7 +495,7 @@ access_监控室	access_Monitor Room	access_監視室
 高跟鞋陷阱	High Heel Trap	ハイヒールの罠
 魔力漩涡	Mana Vortex	魔力の渦
 %d / %d 发　装填 %d 魔力 / 发	%d / %d rounds　Reload %d Mana / round	%d / %d 発　装填 %d 魔力 / 発
-%d / %d 栏　弹匣 %d 发	%d / %d slots　Magazine %d rounds	%d / %d 枠　マガジン %d 発
+%d / %d 栏　弹匣 %d 发	%d / %d slots · Ammo %d	%d / %d 枠　装弾数 %d
 %d / %d 生命	%d / %d Health	%d / %d 生命
 %d → %d 魔法币	%d → %d Magic Coins	%d → %d 魔法コイン
 %d 个目标免疫	%d targets immune	%d 体のターゲットは免疫
@@ -505,7 +505,7 @@ access_监控室	access_Monitor Room	access_監視室
 %d 点天赋 / 栏	%d Talent Points / slot	%d 才能ポイント / 枠
 %d 点经验	%d EXP	%d 経験値
 %d 秒 / %d 秒	%d sec / %d sec	%d 秒 / %d 秒
-%d 级　·　%s　·　占 %d 栏	Lv %d　·　%s　·　%d slots	Lv %d　・　%s　・　%d 枠
+%d 级　·　%s　·　占 %d 栏	Lv %d　·　%s　·　Slots %d	Lv %d　・　%s　・　%d 枠
 %d 级　·　自带技能	Lv %d　·　Built-in skill	Lv %d　・　内蔵スキル
 %d 魔力 · %s · %s	%d Mana · %s · %s	%d 魔力 ・ %s ・ %s
 %d 魔法币	%d Magic Coins	%d 魔法コイン
@@ -533,7 +533,7 @@ access_监控室	access_Monitor Room	access_監視室
 %s发现了你	%s spotted you	%s があなたを発見しました
 %s发现了替身	%s spotted the decoy	%s がデコイを発見しました
 %s取回%s	%s recovered %s	%s が %s を取り戻しました
-%s右上角是魔力消耗。成功率下降时会显示百分比，施法和冷却时显示倒计时。隐身术需要口部和手部同时施法。可任选部位时，自动选择成功率更高的一种。	%s The top right shows the Mana cost. When the success rate drops the percentage is displayed, and casting and cooldown show a countdown. Invisibility requires casting with the mouth and the hands at the same time. When a part can be chosen freely, the one with the higher success rate is selected automatically.	%s 右上は魔力消費です。成功率が下がるとパーセントが表示され、施法とクールダウン中はカウントダウンが表示されます。透明化は口と手の同時施法が必要です。部位を任意で選べるときは、成功率が高い方を自動で選択します。
+%s右上角是魔力消耗。成功率下降时会显示百分比，施法和冷却时显示倒计时。隐身术需要口部和手部同时施法。可任选部位时，自动选择成功率更高的一种。	%sMana cost appears at the top right. The success rate appears when it drops. A timer shows the cast time and cooldown. Invisibility requires both mouth and hands. For spells with a choice, the game uses the higher success rate.	%s右上は消費魔力。成功率が下がるとその割合が、詠唱中やクールダウン中は残り時間が表示される。透明化には口と手の両方が必要。どちらでも使える場合は成功率の高い方が自動で選ばれる。
 %s已从背包取出	%s taken out of the backpack	%s をバックパックから取り出しました
 %s已存入空间背包	%s stored in the Spatial Backpack	%s を空間バックパックに収納しました
 %s已打开	%s opened	%s を開けました
@@ -1278,7 +1278,7 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 可安装　刀剪、锯条、润滑油、钥匙、钥匙卡	Can install　knives and scissors, saw blades, lubricant, keys, keycards	設置可能　ナイフとはさみ、鋸、潤滑剤、鍵、カードキー
 可开一次门锁、保险柜锁或拘束具锁。刷卡门除外。	Opens one door lock, safe lock or restraint lock. Keycard doors are excluded.	扉の錠、金庫の錠、拘束具の錠のいずれかを1回開けられる。カード扉は除く。
 可徒手解开	Can be untied by hand	素手で解ける
-可用天赋点	Talent points available	使用可能な才能ポイント
+可用天赋点	Talent pts	才能Pt
 可直接切割 %d 次，不占道具栏。	Can cut %d times directly without using an item slot.	アイテム枠を使わずに直接 %d 回切断できる。
 可穿过敌人 · 剩余 %d 秒	Can pass through enemies · %d sec left	敵をすり抜け可能 ・ 残り %d 秒
 可缠在其他手部拘束具外，位于单手套内。先挣脱或割断这层胶带，才能处理里面的装备。	Can be wrapped over other hand restraints, inside the Arm Binder. You must first break free of or cut through this tape before you can deal with the gear inside.	他の手部拘束具の外側、アームバインダーの内側に巻ける。先にこのテープを振りほどくか切断しないと、内側の装備は扱えない。
@@ -1740,7 +1740,7 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 工厂东、西两翼各分南北两区。普通机器人只响应本区的呼叫，听到附近的动静也会跨区赶来。铁男和精英不受分区限制。	The east and west wings of the factory each split into a north and a south zone. Common robots only respond to calls in their own zone, but they will also cross zones if they hear noise nearby. Iron Man and elites are not bound by the zones.	工場の東西の翼はそれぞれ南北の 2 区に分かれる。コモンのロボットは自区の呼びにのみ反応するが、近くの物音を聞けば区を越えて来る。鉄男と精鋭は区の制限を受けない。
 工厂平面图	Factory floor plan	工場平面図
 左上把手	Upper-left handle	左上の取っ手
-左上角是快捷键，	The top-left corner has shortcuts,	左上はショートカット、
+左上角是快捷键，	Shortcuts appear at the top left. 	左上はショートカット、
 左右手的胶带各有一条耐久，可分别挣脱或割断。	The tape on each hand has its own durability; each can be broken free or cut separately.	左右の手のテープはそれぞれ耐久を持ち、個別に振りほどくか切断できる。
 左肩、右肩	Left shoulder, right shoulder	左肩、右肩
 左键	Left click	左クリック
@@ -1792,7 +1792,7 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 已领取	Claimed	受け取り済み
 布置	Placement	配置
 布防升级	Defense Upgrade	防備強化
-带出同名录像带　	Extract a Video tape of the same name　	同名のビデオテープを持ち出す　
+带出同名录像带　	Bring back this tape　	同名のテープを持ち帰る　
 带出录像带后，学习或升级对应技能。	After extracting a Video tape, learn or upgrade the matching skill.	ビデオテープを持ち出した後、対応するスキルを習得または強化する。
 带出林肯法球、闪烁匕首或稀有遥控器，每件折算 %d 枚魔法币。	Extract a Linken's Sphere, Blinking Dagger or Rare Remote; each converts to %d Magic Coins.	リンケンズ・スフィア、瞬きの短剣、またはレアなリモコンを持ち出すと、1 件につき魔法コイン %d 枚に換算される。
 带出首盘录像带可学会同名技能，重复带出可升级。在「被动技能」页点等级切换效果，装上后生效。录像带进度保留。	Extracting a Video tape for the first time teaches the skill of the same name; extracting it again upgrades it. On the "Passive skills" page, tap the level to switch effects; it takes effect once equipped. Video tape progress is kept.	ビデオテープを初めて持ち出すと同名のスキルを習得でき、繰り返し持ち出すと強化できる。「パッシブスキル」ページでレベルをタップして効果を切り替え、装着すると有効になる。ビデオテープの進捗は保持される。
@@ -2166,7 +2166,7 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 按箭头滑动	Slide along the arrows	矢印に沿ってスライド
 按箭头顺序滑动。连续两个相同方向时，回到起点或抬手再滑一次。	Slide in the order of the arrows. If two arrows in a row point the same way, return to the start or lift your finger and slide again.	矢印の順にスライドする。同じ方向が二つ続くときは、開始点に戻るか指を離してもう一度スライドする。
 按钥匙上的房间名找门，打开后再搜下一间。	Use the room name on the key to find the door; open it, then search the next room.	鍵に書かれた部屋名を頼りに扉を探し、開けてから次の部屋を検索する。
-按键	Key press	キー入力
+按键	Keys	キー設定
 按键查看用途，再按一次切换同键操作。	Press a key to see its use; press it again to cycle through the actions on the same key.	キーを押すと用途が表示され、もう一度押すと同じキーの操作を切り替えられる。
 挣不开……	Can't break free…	振りほどけない……
 挣扎 · 力量不足	Struggle · Not enough Strength	もがく ・ 力不足
@@ -2958,7 +2958,7 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 紧缚奖励　预计 +%d 魔法币	Bondage Bonus　Estimated +%d Magic Coins	緊縛ボーナス　見込み +%d 魔法コイン
 紫色虚线连接已知的通风口。选中一端，点「另一端」查看出口。水管工 3 级可在入口看到出口房间。	A purple dashed line connects known vents. Select one end and tap "Other end" to see the exit. With Plumber Lv 3 you can see the exit room from the entrance.	紫の点線が既知の通風口をつなぐ。片端を選んで「もう片端」を押すと出口を確認できる。配管工 Lv 3 なら入口から出口の部屋が見える。
 累计 %d / %d 抽	Total %d / %d pulls	累計 %d / %d 回
-累计 1、3、6 盘时分别达到 1、2、3 级。首次解锁或读档后再次击败铁男时，立即变身。解锁后自带，星辉满 100 时%s。3 级时再次使用可施放星光终幕。	At 1, 3 and 6 tapes accumulated it reaches Lv 1, 2 and 3. It transforms you immediately on first unlock, or when you defeat Iron Man again after loading a save. Once unlocked it is built in, and when Star Glow reaches 100 it %s. At Lv 3, using it again casts Starlight Finale.	累計 1、3、6 本でそれぞれ Lv 1、2、3 に達する。初回の解放時、またはロード後に再び鉄男を倒したときに即座に変身する。解放後は内蔵され、星輝が 100 になると %s。Lv 3 では再度使うと星光終幕を放てる。
+累计 1、3、6 盘时分别达到 1、2、3 级。首次解锁或读档后再次击败铁男时，立即变身。解锁后自带，星辉满 100 时%s。3 级时再次使用可施放星光终幕。	Unlock levels 1, 2 and 3 at 1, 3 and 6 tapes. Transform immediately on first unlock or when you defeat Iron Man again after loading. Once unlocked, Transform is always equipped. %s at 100 Star Glow. At Lv 3, use it again to cast Starlight Finale.	累計1本、3本、6本でそれぞれLv 1、2、3になる。初回解放時とロード後に再び鉄男を倒したときは即座に変身。解放後は常に装備され、星輝が100になったら%s。Lv 3では再使用で星光終幕を放てる。
 累计带出	Total brought out	累計持ち出し
 累计录像带	Total video tapes	累計ビデオテープ
 红 / 黑 / 蓝	Red / Black / Blue	赤 / 黒 / 青
@@ -3701,7 +3701,6 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 魔力之……刃啊……	Blade of… mana…	魔力の……刃よ……
 魔力之刃。	Mana Blade.	魔力の刃。
 魔力亲和	Mana Affinity	魔力親和
-魔力储存上限 +%d。	Mana storage cap +%d.	魔力貯蔵上限 +%d。
 魔力刃の装備が必要	Requires Mana Blade	魔力刃の装備が必要
 魔力刃消耗翻倍，可直接切割 4 次，不占道具栏。	Mana Blade costs double and can cut 4 times directly without using an item slot.	魔力刃は消費が倍になり、アイテム枠を使わずに直接 4 回切断できる。
 魔力刃还可切割 %d 次	Mana Blade can cut %d more times	魔力刃はあと %d 回切断できる
@@ -3762,3 +3761,173 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 ，获得大贤者	, Gain Archsage	、大賢者を獲得
 ，还需卸下大臂加固带	, Must also remove the upper arm reinforcement strap	、上腕補強ベルトも外す必要がある
 ，高潮时魔力损失减半	, Mana loss at orgasm is halved	、絶頂時の魔力損失が半分
+画面	Video	画面
+场景光影	Scene lighting	シーンの光と影
+原版	Classic	オリジナル
+保留像素原色，降低显卡负担	Original pixel colors with lower GPU usage	ピクセル本来の色を保ち、GPUの負荷を軽減
+均衡	Balanced	バランス
+动态光照、接触阴影和环境反射	Dynamic lighting, contact shadows and reflections	動的な光源、接地影、環境の映り込み
+精细	High	高画質
+更清晰的光影，金属地面映出周围景物	Sharper lighting and reflections on metal floors	光と影が鮮明になり、金属の床に周囲の景色が映る
+本次生效，尚未保存	Active for this session only	今回は有効です。保存できませんでした
+忍不住了	Can't hold it!	もう無理！
+轻触	Tap	タップ
+　忍住	  Hold back	　こらえる
+忍住了	Held back	こらえた
+没忍住	Couldn't hold back	こらえきれなかった
+不透明度	Opacity	不透明度
+不透明度 · 向下拖动查看内层	Opacity · Drag down to see underneath	不透明度・下にドラッグすると内側が見えます
+%s不透明度  %d%%	%s opacity  %d%%	%sの不透明度  %d%%
+变身中无法徒手解开	Can't untie by hand while transformed	変身中は手で解けません
+脉冲	Pulse	パルス
+连击	Flurry	連打
+气泡	Bubbles	泡
+律动	Rhythm	リズム
+电波	Waves	電波
+攀登	Climb	上昇
+呼吸	Breathing	呼吸
+潮汐	Tide	潮の満ち引き
+心跳节奏	Heartbeat	心拍
+压缩	Compression	圧縮
+郊狼 3.0	Coyote 3.0	コヨーテ 3.0
+郊狼 2.0	Coyote 2.0	コヨーテ 2.0
+负鼠 1.0	Opossum 1.0	オポッサム 1.0
+豹走棒 1.0	Panther 1.0	パンサー 1.0
+灵猫 1.0	Civet 1.0	シベット 1.0
+最强玩具	Strongest toy	最も強い器具
+配对码无效，请确认使用 DG-LAB 4 后再试。	Invalid pairing code. Check that you're using DG-LAB 4 and try again.	ペアリングコードが無効です。DG-LAB 4 を使用していることを確認し、やり直してください。
+指令错误：	Command error — 	コマンドエラー：
+未知设备	Unknown device	不明な機器
+指令发送失败，已关闭联动。	Command failed. Output disabled.	コマンドの送信に失敗したため、連動を停止しました。
+连接超时，请检查网络和时间。请确认使用 DG-LAB 4 后再试。	Connection timed out. Check your network, system clock and DG-LAB 4 app version.	接続がタイムアウトしました。通信環境と端末の時刻を確認し、DG-LAB 4 でやり直してください。
+App 未上报设备	No devices reported by the app	アプリから機器の情報が届いていません
+已上报设备 %d 台，已确认连接 %d 台	Devices reported %d  ·  Connected %d	検出 %d 台  ・  接続確認済み %d 台
+    当前  A %d  /  B %d	    Now  A %d  /  B %d	    現在  A %d  /  B %d
+确认配对与输出范围	Pairing and device output	ペアリングと出力の確認
+连接后，本机会访问 DG-LAB 4 官方服务读取设备状态。请只用自己的 App 扫码，勿直播或分享二维码。	This game uses DG-LAB 4's official service to read device status. Scan with your own app. Never share or stream the code.	DG-LAB 4 の公式サービスから機器の状態を取得します。ご自身のアプリでスキャンし、QRコードの共有や配信はしないでください。
+启用后，游戏会向郊狼 3.0 或负鼠 1.0 发送强度和波形。暂停或停止输出后，需手动重新启用。	The game sends levels and waveforms to Coyote 3.0 or Opossum 1.0. After pausing or stopping, re-enable output manually.	有効にするとコヨーテ 3.0 またはオポッサム 1.0 に強度と波形を送信します。一時停止や出力停止後は手動で再度有効にしてください。
+我已读完并同意本次连接与设备输出规则	I accept the pairing and output rules for this session	今回の接続と出力のルールを読み、同意しました
+已配对	Paired	ペアリング済み
+停止输出	Stop output	出力停止
+已连接设备（点击选择要配置的设备）	Connected devices · Select one to configure	接続中の機器・設定する機器を選択
+等待 App 上报设备…	Waiting for device info…	機器情報を待っています…
+正在编辑	Editing	編集中
+配置	Settings	設定
+暂无可配置设备	No devices to configure	設定できる機器がありません
+%s（%s）暂仅支持查看状态	%s (%s) · Status only	%s（%s）は状態表示のみ対応
+共感模式	Sync	連動
+受击模式	On hit	被弾
+受击持续	Duration	持続時間
+请选择「共感模式」或「受击模式」以配置该设备	Select Sync or On hit to configure this device.	「連動」か「被弾」を選ぶと設定できます。
+暂停或停止后需重新启用。App 未上报上限时无法输出。感到不适请在设备上停机。	Re-enable after pausing or stopping. Output requires a limit from the app. If you feel discomfort, stop the device directly.	一時停止や停止後は再度有効にしてください。アプリから上限が届くまで出力できません。異常を感じたら機器本体で停止してください。
+测试 1 秒	Test 1 s	1秒テスト
+无法测试，请检查通道状态和强度。	Can't test. Check channel status and intensity.	テストできません。チャンネルの状態と強度を確認してください。
+已关闭所有设备的联动。	Output stopped on all devices.	全機器の連動を停止しました。
+请先选择模式	Select a mode first	先にモードを選択してください
+输出已启用	Output on	出力オン
+输出已关闭	Output off	出力オフ
+✓  受击模式	✓  On hit	✓  被弾
+✓  共感模式	✓  Sync	✓  連動
+%.1f 秒	%.1f s	%.1f 秒
+上限 %d	Max %d	上限 %d
+等待上限	Limit pending	上限待ち
+  [静音]	  [Muted]	  [消音]
+  [过热]	  [Hot]	  [過熱]
+✓ %s 通道	✓ Ch. %s	✓ %s チャンネル
+%s 通道	Ch. %s	%s チャンネル
+✓ 随机	✓ Random	✓ ランダム
+强度 %d–%d / %s	Level %d–%d / %s	強度 %d–%d / %s
+强度 %d / %s	Level %d / %s	強度 %d / %s
+ (设 %d)	 (set %d)	 (設定 %d)
+跟随强度	Follow level	強度に連動
+固定上限	Fixed cap	上限固定
+上限 %d–%d / %s	Cap %d–%d / %s	上限 %d–%d / %s
+上限 %d / %s	Cap %d / %s	上限 %d / %s
+安全说明   %d / 3       ·       DG-LAB 4	Safety   %d / 3       ·       DG-LAB 4	安全に関する注意   %d / 3       ・       DG-LAB 4
+使用 DG-LAB 4 扫码	Scan with DG-LAB 4	DG-LAB 4 でスキャン
+仅显示状态	Status only	状態のみ
+未选模式	No mode	未選択
+受击	On hit	被弾
+共感	Sync	連動
+已启用	On	オン
+已关闭	Off	オフ
+已连接	Connected	接続中
+未连接	Offline	未接続
+待确认	Pending	確認待ち
+  电量 %d%%	  Battery %d%%	  電池 %d%%
+    强度 %s	    Level %s	    強度 %s
+    压力 %s	    Pressure %s	    圧力 %s
+闹钟	Alarm	目覚まし
+精准打击	Precision strike	精密打撃
+暗涌	Undercurrent	底流
+舒脉	Gentle pulse	穏やかな脈動
+梯形波动	Trapezoid	台形波
+机车声浪	Engine roar	エンジン音
+余震	Aftershock	余震
+持续冲击	Steady impact	連続衝撃
+脉搏	Heartbeat	脈拍
+踏浪起伏	Rolling surf	波のうねり
+无锁时可滑脱或解开。锁住后仍可切断。高跟鞋陷阱会取下脚掌和脚趾上的拘束具。收押时可在鞋外保留脚掌拘束。	Slip out or untie them while unlocked. You can cut them even when locked. A high-heel trap removes foot and toe restraints. During detention, foot restraints can stay on over the heels.	未施錠ならすり抜けるか、手で解ける。施錠中でも切断できる。ハイヒールの罠では足先と足指の拘束具が外れる。収容時は靴の上に足先の拘束具が残る場合がある。
+指针进入绿区时按一下，忍住后只发出小声。口球和累计次数会增加难度。出现「忍不住了」时次数清零。	Press once in the green zone to keep quiet. Gags and repeated attempts make this harder. “Can't hold it!” resets the count.	針が緑の範囲に入ったら一度押す。こらえると小さな声だけが出る。口枷や累積回数で難しくなる。「もう無理！」で回数がリセットされる。
+满警戒时，离开旧工具间就会唤醒铁男。击毁 5 台巡逻机器人或拿到基地大门钥匙卡也会唤醒他。铁男每局只出现一次。脱战 %d 秒后，每秒恢复 %d 点生命。收押后，损坏的门会修好。	At full alert, leaving the Old Tool Room wakes Iron Man. Destroying 5 patrol bots or taking the base gate keycard also wakes him. He appears once per run. After %d s out of combat, he recovers %d HP per second. Damaged doors are repaired after detention.	警戒度が最大の時に旧工具室を出ると鉄男が目覚める。巡回ロボットを5体倒すか、基地正門のカードキーを手に入れても目覚める。出現は1プレイに1回。戦闘を離れて%d秒後から毎秒HPが%d回復する。壊れた扉は収容後に修復される。
+站着踢能击倒普通敌人 1 秒。坐着踢不造成伤害，击倒 2.5 秒。	A standing kick knocks ordinary enemies down for 1 s. A seated kick deals no damage but knocks them down for 2.5 s.	立ったまま蹴ると通常の敵は1秒間転倒する。座ったまま蹴るとダメージは与えず、2.5秒間転倒させる。
+「时代变了」将近身打换为魔法枪械，使用条件相同。法术位不足 4 个时技能失效。生效后至少留空 4 格，每个空位可装 1 发手枪弹或 2 发步枪弹，狙击枪每 2 个空位装 1 发。选中可见敌人时朝它射击，否则向前开火。突击步枪可按住连射。空弹时再按一次攻击，用魔力装填。枪械生效时波动拳停用。	Times Have Changed replaces Melee with a magic gun under the same attack conditions. It needs at least 4 spell slots and keeps 4 free. Each free slot holds 1 handgun round or 2 rifle rounds. A sniper round takes 2 slots. Shots target the selected visible enemy or go straight ahead. Hold to fire the rifle continuously. Attack again when empty to reload with mana. Wave Fist is disabled while the gun is active.	「時代が変わった」で近接攻撃が魔法銃に変わる。攻撃条件は同じ。魔法枠が4枠未満だと無効になり、有効時は最低4枠を空けておく。空き1枠につき拳銃は1発、ライフルは2発、狙撃銃は2枠で1発装填できる。視界内の敵を選ぶとその敵に向けて撃ち、それ以外は正面に撃つ。ライフルは長押しで連射。弾切れ時にもう一度攻撃するとマナを使って装填する。銃が有効な間は波動拳を使えない。
+点近战或远程切换。远程冷却 1.5 秒，波动与炮弹相撞时一同消失。3 级开启强化后，每拳消耗 10 魔力。强化波抵消第 1 发后以一半伤害继续飞行，抵消第 2 发后消失。	Switch between melee and ranged attacks. Ranged cooldown is 1.5 s. A wave and a turret shot cancel each other on contact. At Lv 3, enhanced punches cost 10 mana each. An enhanced wave keeps flying at half damage after blocking one shot and disappears after the second.	近接と遠隔を切り替えられる。遠隔の再使用時間は1.5秒。波動は砲弾とぶつかると相殺される。レベル3で強化を有効にすると1発につきマナを10消費する。強化波は砲弾を1発消すと威力が半減し、2発目で消える。
+法力达到 5 点后，每 5 秒恢复 1.5 点魔力。达到 10 点后，每 5 秒恢复 3 点。随身携带林肯法球时，每 5 秒另回 1 点。魔力已满时，恢复量进入储存。	Recover 1.5 mana every 5 s at 5 Magic, or 3 mana at 10 Magic. Carrying Linken's Sphere adds 1 mana every 5 s. Excess mana goes into reserve.	魔力5で5秒ごとにマナが1.5、魔力10で3回復する。リンケンズ・スフィアを持っていると5秒ごとにさらに1回復する。上限を超えた分は貯蔵される。
+初始警戒达到 40 后可开启。危险值 +40，局内无法存档。撤离时紧缚奖励的计分倍率为 1.5。	Requires 40 starting alert. Adds 40 Danger and disables saving during the run. Escape scores the Bondage Bonus at ×1.5.	初期警戒度40以上で選択可能。危険度が40上がり、プレイ中はセーブできない。脱出時の緊縛ボーナスの得点は1.5倍になる。
+忍住	Hold back	こらえる
+指针进入绿区时按一下，成功后只发出小声。摔倒声和铃声照旧。没忍住时通常是大声，戴着假阳具口球时是中声。	Press once in the green zone to make only a quiet sound. Falls and bells are unaffected. A miss makes a loud sound, or a medium one with a dildo gag.	針が緑の範囲に入ったら一度押す。成功すると小さな声だけが出る。転倒音や鈴の音は変わらない。失敗すると通常は大声、ディルドギャグ装着時は中程度の声が出る。
+难度	Difficulty	難易度
+体力越低、余韵越强、快感超出上限越多，绿区越早、越窄。口球也会增加难度，普通口球、马具口球、普通假阳具口球、马具假阳具口球依次加重。	The green zone comes earlier and gets narrower as stamina drops, afterglow intensifies or pleasure rises past its limit. Gags also raise the difficulty, from easiest to hardest — ball gag, harness ball gag, dildo gag, harness dildo gag.	体力が少ないほど、余韻が強いほど、快感が上限を超えた分が多いほど、緑の範囲は早く現れて狭くなる。口枷も難易度を上げる。ボールギャグ、ハーネスボールギャグ、ディルドギャグ、ハーネスディルドギャグの順に難しくなる。
+累计次数	Attempts	累積回数
+「忍住了」和「没忍住」都会让下次稍难一些，最多叠加 10 次。出现「忍不住了」时直接出声，次数清零。收押保留次数。	Both success and failure make the next attempt a little harder, up to 10 times. “Can't hold it!” makes you cry out immediately and resets the count. Detention keeps the count.	成功しても失敗しても次は少し難しくなる。最大10回まで累積。「もう無理！」では即座に声が出て、回数がリセットされる。収容後も回数は引き継がれる。
+穿高跟鞋跳跃落地、快速打开箱柜都会发出中声。	Landing in heels or quickly opening a container makes a medium sound.	ハイヒールでの着地や、箱や棚を素早く開ける動作では中程度の音が出る。
+摔倒、踢掉通风口格栅都会发出大声响。在旧工具间，每次大声响都会让巡逻提前 20 秒。	Falling or kicking off a vent grille makes a loud noise. Each loud noise in the Old Tool Room brings the next patrol 20 s closer.	転倒したり通気口の格子を蹴り外したりすると大きな音が出る。旧工具室で大きな音を出すたびに巡回が20秒早まる。
+原有拘束部位已解开、原锁被打开或查出道具，警戒 +3，每次检查只计一次。拘束盒会补齐、收紧并上锁，有空位还会追加装备。首次通过警戒 −5，连续通过时每次 −8。查房时，松动的牵扯型装备会收紧到佩戴时的紧度。	A missing restraint, an opened lock or a discovered item raises alert by 3, once per inspection. The Restraint Box replaces, tightens and locks restraints, adding gear to free slots. Passing lowers alert by 5 the first time and 8 on each consecutive pass. Inspections restore loose tethered gear to its original tightness.	元の拘束具が外れた、鍵が開いた、道具が見つかった場合、点検1回につき警戒度が3上がる。拘束ボックスは不足分を補い、締め直して施錠し、空きがあれば装備を追加する。合格すると初回は警戒度が5、連続合格では毎回8下がる。緩んだ牽引装備は点検時に装着時のきつさに戻る。
+休整 %d 秒后，每秒 +%d	After %d s, +%d HP/s	%d秒後から毎秒HP＋%d
+远程反制	Ranged counter	遠隔攻撃への反撃
+铁男受到远程攻击后举盾 %d 秒，挡下正面 120° 内的飞行物。护盾每 %d 秒恢复。铁男进不了小道。	After a ranged hit, Iron Man raises his shield for %d s to block projectiles in a 120° frontal arc. The shield recharges every %d s. He can't enter narrow passages.	遠隔攻撃を受けると鉄男は%d秒間盾を構え、正面120°の飛び道具を防ぐ。盾は%d秒ごとに回復する。鉄男は狭い通路には入れない。
+部署炮台	Turret deployment	砲台設置
+铁男举盾反击时，花 %d 秒部署炮台，收招 %.2f 秒。飞踢可打断部署，护盾仍然生效。炮台生命 %d，等级随警戒变化。最多保留 %d 座，新炮台替换最早的一座。铁男被击败时，部署的炮台全部自毁。	While shielding, Iron Man takes %d s to deploy a turret and %.2f s to recover. A Flying Kick interrupts deployment but leaves the shield up. Turrets have %d HP and scale with alert. At most %d can be active. New turrets replace the oldest. All self-destruct when Iron Man falls.	鉄男は盾を構えながら%d秒かけて砲台を設置し、その後%.2f秒硬直する。飛び蹴りで設置を中断できるが、盾は有効なまま。砲台のHPは%dで、レベルは警戒度に応じて変わる。最大%d基まで設置でき、上限を超えると古い順に置き換わる。鉄男が倒れると設置した砲台はすべて自壊する。
+右键切换成绩	Right-click to switch records	右クリックで記録切替
+硬核  ⇄	Hardcore  ⇄	ハードコア  ⇄
+普通  ⇄	Normal  ⇄	通常  ⇄
+拘束具缺失	Missing restraint	拘束具不足
+未生效	Inactive	無効
+　·　差 %d 格	 · Short by %d	 ・ あと%d枠
+　·　%d 发	 · Ammo %d	 ・ %d発
+法术位不足 4 个，枪械暂时失效。	Guns need at least 4 spell slots.	魔法枠が4枠未満のため銃は無効です。
+装上后从末尾卸下法术，至少留空 4 格。\n空位越多，弹量越大。	Removes spells from the end to free 4 slots.\nEach free slot adds ammo capacity.	末尾の魔法から外して最低4枠空ける。\n空きが多いほど装弾数が増える。
+%d / %d 栏　枪械未生效	%d / %d slots · Gun inactive	%d / %d 枠　銃は無効
+枪械已生效，已卸下超出栏位的法术。	Gun active. Excess spells removed.	銃が有効になり、枠を超えた呪文を外しました。
+已通过	Cleared	クリア済み
+最高通过第 %d 档，共 %d 档	Best tier %d of %d	最高クリア段階 %d / %d
+   硬核　	   Hardcore   	   ハードコア　
+危险值 +40 · 无法存档	Danger +40 · No saves	危険度＋40・セーブ不可
+Windows 便携存档	Portable saves on Windows	Windows ポータブルセーブ
+郊狼与负鼠设备联动	Coyote and Opossum link	コヨーテ・オポッサム連動
+无法存档　·　危险值 +40	No saves · Danger +40	セーブ不可・危険度＋40
+音量、按键与画面设置	Audio, controls and video	音量・キー設定・画面
+%s　%d　·　右键切换成绩	%s  %d · Right-click to switch records	%s　%d ・ 右クリックで記録切替
+星辉满时变身，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。	Transform at full Star Glow. Refill stamina and mana.\nIgnore restraints. All stats +3.	星輝が満ちると変身し、体力とマナが全回復。\n拘束を無視して行動でき、3能力値が各＋3。
+免疫新增拘束，瞬发法术，\n魔力消耗减半。	Immune to new restraints. Cast instantly\nfor half the mana.	新たな拘束を無効化。詠唱なしで発動し、\nマナ消費が半減する。
+可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。	Starlight Finale pierces for 200 damage.\nRemove 3 unlocked restraints and revert.	星光終幕で貫通ダメージを200与え、\n未施錠の拘束具を3個外して変身を解く。
+可切换远程波动拳，冷却 1.5 秒。与炮弹相撞时一同消失。	Switch to Wave Fist at range. Cooldown 1.5 s. Cancels a turret shot on contact.	遠隔の波動拳に切替可能。再使用は1.5秒後。砲弾とぶつかると相殺される。
+满 4 个法术位时，魔法枪械替代近身打。\n至少留空 4 格，空位越多，弹量越大。	With 4 spell slots, guns replace Melee.\nKeep 4 free. More free slots mean more ammo.	魔法枠が4枠以上で近接攻撃が銃に変わる。\n最低4枠を空け、空きが多いほど装弾数が増える。
+持续 %s 秒。	Lasts %s s. 	%s秒間持続。
+空间背包 +1 格。每 5 秒回 %.1f 点魔力。魔法弹点按瞬发，长按蓄力。	Backpack +1 slot. Regen %.1f mana per 5 s. Tap Magic Bolt to fire or hold to charge.	空間バックパック＋1枠。5秒ごとにマナを%.1f回復。魔法弾はタップで即発動、長押しでチャージ。
+施法成功率 +30 个百分点，咏唱时间 −20%%。空间背包 +1 格，每 5 秒额外回 %.1f 点魔力。	Cast chance +30 pts, chant time −20%%. Backpack +1 slot. Recover %.1f more mana every 5 s.	発動率＋30ポイント、詠唱時間−20%%。空間バックパック＋1枠。5秒ごとにマナをさらに%.1f回復。
+%s　装弹量 %s\n装填每发 %d 魔力	%s · Ammo %s\n%d mana per round	%s　装弾数 %s\n1発の装填にマナ%d
+用自己的 App 扫描左侧二维码。\n手机端请用另一台设备扫码。	Scan the code with your app.\nOn mobile, use a second device.	ご自身のアプリで左のコードを読み取ります。\nスマホでは別の端末でスキャンしてください。
+本次配对专用。\n请勿转发或直播。	For this pairing only.\nDo not share or stream it.	今回の接続専用です。\n転送や配信はしないでください。
+普通模式	Normal	通常
+%s不透明度	%s opacity	%sの不透明度
+%s不透明度 · 向下拖动查看内层	%s opacity · Drag down to see underneath	%sの不透明度・下にドラッグすると内側を表示
+开局时，身旁随机掉落一件普通消耗品。	Start with a random common consumable at your feet.	開始時、足元にコモンの消耗品がランダムで1個落ちる。
+额外掉落一件随机罕见消耗品。	Adds a random uncommon consumable.	さらにアンコモンの消耗品がランダムで1個落ちる。
+再掉落一根锐利的针，耐久 1/1，可刺破Ⅱ型拘束衣。	Adds a sharp needle (1/1) that can pierce a Type II straitjacket.	さらにⅡ型拘束衣を刺し破れる鋭い針（耐久1/1）が1本落ちる。
+%s　·　%s %d 点\n%s	%s · %s %d pts\n%s	%s・%s %dポイント\n%s
+%s 秒	%s s	%s秒
+巡逻检查正常 · 	Inspection passed · 	巡回検査に合格・
+%s　%d / %d 发	%s　%d / %d rounds	%s　%d / %d 発
+缝纫台的针不限次数，「早有准备」赠送的针只能用一次。	The sewing table needle is reusable. The Well Prepared needle is single-use.	裁縫台の針は何度でも使える。「用意周到」の針は1回限り。

@@ -7,6 +7,7 @@ signal balance_spoken(family: StringName, tone: int, seconds: float)
 const Actor := preload("res://player/player.gd")
 const TrialVoice := preload("res://factory/qte_voice.gd")
 const ROOT := "res://factory/audio/albion/"
+const NORMAL_DB := -5.0
 const RESTRAINED_ROOT := "res://factory/audio/albion_restrained/"
 const DELIVERY_ROOT := "res://factory/audio/albion_delivery/"
 enum Priority { RECOVERY, AMBIENT, EFFORT, FIELD, WAVE, EQUIP, TRIAL, RESULT, MOMENT, CHANT, CAST, INTERRUPTION, IMPACT, MOUTH, CONDITION, FALL, CLIMAX, EXIT }
@@ -85,7 +86,7 @@ func bind(player: Actor, menu: Control) -> void:
 	last_voice_tier = actor.voice_tier()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	bus = preload("res://factory/audio_mix.gd").route(&"Voice")
-	volume_db = -5.0
+	volume_db = NORMAL_DB
 	# The same recordings can serve as either an indexed line or a wordless reaction.
 	for family in ["gag_effort", "gag_murmur", "gag_tense", "impact", "impact_muffled"]:
 		var keys := PackedStringArray()
@@ -463,6 +464,7 @@ func _speak(group: String, keys: PackedStringArray, priority: Priority, cooldown
 	chant_end.stop()
 	stream = load(path)
 	active_priority = priority
+	volume_db = -17.0 if priority == Priority.CLIMAX and actor.pleasure.voice == Actor.Pleasure.Voice.QUIET else NORMAL_DB
 	next_play_ms = now + cooldown
 	play()
 	if hop and playing:

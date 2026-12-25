@@ -459,7 +459,7 @@ var posture_just_changed := false
 
 func _enter_tree() -> void:
 	inventory.pockets.resize(Inventory.pocket_capacity(magic_proficiency))
-	if build.skill(&"firearms"):
+	if build.skills.has(&"firearms"):
 		debug_all_spells = false
 		build.trim_spells()
 	elif debug_all_spells:
@@ -467,7 +467,7 @@ func _enter_tree() -> void:
 	$BodyParts.toe_rank = build.skill(&"toes")
 	if build.skill(&"contortion"): $BodyParts.slip_head_start = _initial_slip
 	pleasure.maximum = (Pleasure.MAXIMUM + 20 * build.skill(&"patience")) * (1.0-Terms.factor("sensitive"))
-	mana_storage_capacity = Talents.mana_capacity(magic_proficiency) + 20 * build.skill(&"reserve")
+	mana_storage_capacity = Talents.mana_capacity(magic_proficiency)
 	mana_refill_limit = mana_limit
 	mana = mana_limit
 
@@ -488,6 +488,8 @@ func _ready() -> void:
 	stamina = stamina_limit
 	pleasure.changed.connect(_sync_stamina_limit)
 	pleasure.climax.connect(_on_climax)
+	pleasure.voice_resolved.connect(func():
+		if not pleasure.voice_masked: noise_made.emit(NoiseCue.CLIMAX, global_position))
 	inventory.can_access_pocket = can_access_pocket
 	inventory.pocket_used.connect(func(): mana -= POCKET_COST)
 	inventory.changed.connect(_validate_transfer)
@@ -2200,7 +2202,7 @@ func _advance_collar(delta: float) -> void:
 func _refill_mana(delta: float) -> void:
 	mana_clock += delta
 	if mana_clock >= 5.0:
-		var per_tick := (1.0 if build.points.z >= 5 else 0.0) + (2.0 if build.points.z >= 10 else 0.0)
+		var per_tick := Talents.MANA_PER_TRAIT * (int(build.points.z >= 5) + int(build.points.z >= 10))
 		if carries_orb: per_tick += 1.0
 		if body.collar_charm == Charm.MANA: per_tick *= 0.85
 		if per_tick > 0: recover_mana(floorf(mana_clock / 5.0) * per_tick)
@@ -2477,9 +2479,13 @@ func _land_fall(landing: Posture, trigger_equipment: bool, hook_broke := false) 
 			if hook.attached_to(self) and hook.spend(self,20.0,true): hook_broke = true
 		if hook_broke:
 			noise_made.emit(NoiseCue.HOOK_BREAK,global_position)
-		else:
+		elif trigger_equipment:
 			bells.ring(Bells.Volume.LARGE, true)
-			noise_made.emit(NoiseCue.FALL if trigger_equipment else NoiseCue.CLIMAX, global_position)
+			noise_made.emit(NoiseCue.FALL, global_position)
+		elif bells.ring(Bells.Volume.LARGE):
+			pleasure.voice_masked = true
+	if not trigger_equipment and (hook_broke or _resolving_impact):
+		pleasure.voice_masked = true
 	if trigger_equipment:
 		physical_reaction.emit(PhysicalCue.FELL)
 		_resolving_impact = true
@@ -2498,6 +2504,7 @@ func _land_fall(landing: Posture, trigger_equipment: bool, hook_broke := false) 
 	marker.queue_redraw()
 
 func _on_climax(scale: float) -> void:
+	pleasure.prepare_voice(stamina / stamina_limit, scale, body.gag_pressure())
 	var landing := posture if has_back_support() else Posture.SUPINE
 	var rank := build.skill(&"ecstasy")
 	mana = maxf(0.0, mana - mana_limit * (0.1 if rank >= 2 else 0.2) * scale)

@@ -3,6 +3,7 @@ extends ColorRect
 const Terms := preload("res://factory/terms.gd")
 const Medal := preload("res://factory/medal_art.gd")
 var new_medal := 0
+var medal_aura := Medal.new()
 var medal_message := ""
 
 const Keys := preload("res://factory/key_bindings.gd")
@@ -172,17 +173,20 @@ func _glow(amount: float) -> void:
 func _save() -> void:
 	pending_exit = -1
 	new_medal = 0
-	var previous_best := progress.best_danger()
+	var hard: bool = summary.get("hard",false)==true
+	var previous_best := progress.best_danger(hard)
+	var previous_tier := progress.medal_limit(hard)
 	saved = not preview and progress.bank(target,cargo.recordings,cargo,alert,summary)
 	if saved:
-		var best := progress.best_danger()
+		var best := progress.best_danger(hard)
 		var tier := Progress.medal_tier(best)
-		if tier>Progress.medal_tier(previous_best):
-			new_medal = progress.medal_number(tier)
+		if tier>previous_tier:
+			new_medal = progress.medal_number(tier,hard)
 			medal_message = tr("获得徽章　%s") % tr(Medal.Titles[Progress.MEDALS.find(tier)])
 		elif tier==100 and best>previous_best:
 			new_medal = best
 			medal_message = tr("徽章新纪录　%d") % best
+	medal_aura.show_score(new_medal,hard)
 	retry.visible = not preview and not saved
 	error = "进度未保存，请重试后再离开。" if retry.visible else ""
 	if is_visible_in_tree(): (retry if retry.visible else home).grab_focus()
@@ -307,6 +311,7 @@ func _ready() -> void:
 	page.size = Vector2(980,560)
 	page.position = (size - page.size) * .5
 	page.draw.connect(_draw_page)
+	medal_aura.attach(page,Vector2(77,56),112)
 	tape_scroll.get_v_scroll_bar().changed.connect(_scroll_state)
 	tape_scroll.get_v_scroll_bar().value_changed.connect(func(_value): _scroll_state())
 	tape_scroll.scroll_deadzone = 8
@@ -440,7 +445,6 @@ func _draw_page() -> void:
 	page.draw_line(Vector2(0,111),Vector2(980,111),Style.Edge)
 	var crest := Vector2(77,56)
 	if new_medal:
-		Medal.paint(page,crest,112,new_medal)
 		_text(352,42,medal_message,19,Style.Gold)
 	else:
 		page.draw_circle(crest,33,Style.Gold,false,1.5,true)

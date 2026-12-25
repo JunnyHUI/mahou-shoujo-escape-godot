@@ -323,7 +323,7 @@ func _paired_panel() -> void:
 		cfg_box.add_child(none)
 	elif not net.is_controllable(sid):
 		var row: Dictionary = net.devices[sid]
-		var ro := Style.label("%s（%s）暂仅支持查看状态" % [row.name, net.device_label(row)], 16, MUTED)
+		var ro := Style.label(tr("%s（%s）暂仅支持查看状态") % [row.name, net.device_label(row)], 16, MUTED)
 		ro.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		ro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -336,7 +336,7 @@ func _paired_panel() -> void:
 		var head_row := HBoxContainer.new()
 		head_row.add_theme_constant_override("separation", 10)
 		cfg_box.add_child(head_row)
-		var editing_lbl := Style.label("%s  ·  %s" % [dev_row.name, net.device_label(dev_row)], 17, GOLD)
+		var editing_lbl := Style.label("%s  ·  %s" % [dev_row.name, tr(net.device_label(dev_row))], 17, GOLD)
 		editing_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		editing_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		head_row.add_child(editing_lbl)
@@ -644,18 +644,18 @@ func _sync_controls() -> void:
 		buttons.mode_empathy.text = "✓  共感模式" if cfg.mode == Net.Mode.EMPATHY else "共感模式"
 		_select(buttons.mode_empathy, cfg.mode == Net.Mode.EMPATHY)
 	if _dur_label and cfg.mode == Net.Mode.HIT:
-		_dur_label.text = "%.1f 秒" % (int(cfg.duration_ms) / 1000.0)
+		_dur_label.text = tr("%.1f 秒") % (int(cfg.duration_ms) / 1000.0)
 	var can_control: bool = bool(cfg.enabled) and has_mode
 	for ch in _ch_ui.size():
 		var ui: Dictionary = _ch_ui[ch]
 		var ch_cfg: Dictionary = cfg.channels[ch]
 		var cap := net.channel_limit(sid, ch)
 		var reported := net.channel_limit_reported(sid, ch)
-		var cap_tag := "上限 %d" % cap if reported >= 0 else "等待上限"
+		var cap_tag := tr("上限 %d") % cap if reported >= 0 else tr("等待上限")
 		var flags := ""
-		if net.channel_muted(sid, ch): flags += "  [静音]"
-		if net.channel_overheat(sid, ch): flags += "  [过热]"
-		ui.toggle.text = ("✓ %s 通道" if ch_cfg.enabled else "%s 通道") % ui.name
+		if net.channel_muted(sid, ch): flags += tr("  [静音]")
+		if net.channel_overheat(sid, ch): flags += tr("  [过热]")
+		ui.toggle.text = tr("✓ %s 通道" if ch_cfg.enabled else "%s 通道") % ui.name
 		_select(ui.toggle, bool(ch_cfg.enabled))
 		var can_test: bool = can_control and ch_cfg.enabled and net.channel_ready(sid,ch)
 		var rand_on := bool(ch_cfg.random)
@@ -668,8 +668,8 @@ func _sync_controls() -> void:
 			var val := clampi(raw_s, 0, cap)
 			var rmin := clampi(int(ch_cfg.rand_min), 0, val)
 			ui.slider.configure(cap, int(ui.step), rand_on, rmin, val, cap > 0)
-			var txt := ("强度 %d–%d / %s" % [rmin, val, cap_tag]) if rand_on else ("强度 %d / %s" % [val, cap_tag])
-			if raw_s > cap: txt += " (设 %d)" % raw_s
+			var txt := (tr("强度 %d–%d / %s") % [rmin, val, cap_tag]) if rand_on else (tr("强度 %d / %s") % [val, cap_tag])
+			if raw_s > cap: txt += tr(" (设 %d)") % raw_s
 			ui.value.text = txt + flags
 			ui.test.disabled = not (can_test and val > 0)
 		else:
@@ -681,8 +681,8 @@ func _sync_controls() -> void:
 				ui.binding.select(Net.toy_binding_index(ch_cfg.binding))
 			ui.follow.text = "跟随强度" if ch_cfg.follow else "固定上限"
 			_select(ui.follow, bool(ch_cfg.follow))
-			var txt := ("上限 %d–%d / %s" % [rmin, eff_cap, cap_tag]) if rand_on else ("上限 %d / %s" % [eff_cap, cap_tag])
-			if raw_c > cap: txt += " (设 %d)" % raw_c
+			var txt := (tr("上限 %d–%d / %s") % [rmin, eff_cap, cap_tag]) if rand_on else (tr("上限 %d / %s") % [eff_cap, cap_tag])
+			if raw_c > cap: txt += tr(" (设 %d)") % raw_c
 			ui.value.text = txt + flags
 			ui.test.disabled = not (can_test and eff_cap > 0)
 
@@ -697,17 +697,17 @@ func _read():
 func _safety():
 	var index = net.acknowledged
 	var parts = SAFETY[index]
-	_text("count", 30, 88, 628, 40, "安全说明   %d / 3       ·       DG-LAB 4" % [index + 1], 18, MINT)
+	_text("count", 30, 88, 628, 40, tr("安全说明   %d / 3       ·       DG-LAB 4") % [index + 1], 18, MINT)
 	_text("topic", 30, 133, 625, 46, parts[0], 25)
 	_text("first", 30, 190, 625, 80, parts[1], 20)
 	_text("second", 30, 274, 625, 80, parts[2], 20)
-	_btn("confirm", 30, 368, 628, 56, "", _check, "normal", 18)
+	_btn("confirm", 30, 368, 628, 56, "", _check, "normal", 15 if TranslationServer.get_locale().begins_with("en") else 18)
 	_btn("cancel", 30, 468, 144, 52, "取消", close_view)
 	_btn("continue", 190, 468, 468, 52, "同意并连接官方服务" if index == Net.SAFETY_PAGES - 1 else "下一页", _advance, "gold")
 	_sync_check()
 
 func _sync_check():
-	buttons.confirm.text = ("已确认    " if checked else "未确认    ") + SAFETY[net.acknowledged][3]
+	buttons.confirm.text = tr("已确认    " if checked else "未确认    ") + tr(SAFETY[net.acknowledged][3])
 	_select(buttons.confirm, checked)
 	buttons["continue"].disabled = not checked
 
@@ -763,14 +763,14 @@ func _device_badge(slot_id: String) -> String:
 	if m == Net.Mode.NONE:
 		return "未选模式"
 	var m_name := "受击" if m == Net.Mode.HIT else "共感"
-	return "%s · %s" % [m_name, "已启用" if cfg.enabled else "已关闭"]
+	return "%s · %s" % [tr(m_name), tr("已启用" if cfg.enabled else "已关闭")]
 
 func _format_device(slot_id: String) -> String:
 	var row: Dictionary = net.devices[slot_id]
 	var conn := "已连接" if row.confirmed == 1 else ("未连接" if row.confirmed == 0 else "待确认")
 	var power := net.device_power(slot_id)
-	var p_txt := ("  电量 %d%%" % power) if power >= 0 else ""
-	var text := "%s  ·  %s  ·  %s%s" % [row.name, net.device_label(row), conn, p_txt]
+	var p_txt := (tr("  电量 %d%%") % power) if power >= 0 else ""
+	var text := "%s  ·  %s  ·  %s%s" % [row.name, tr(net.device_label(row)), tr(conn), p_txt]
 	if row.type in ["COYOTE_030", "OVC_1"]:
 		var a_val := str(row.a) if row.a >= 0 else "-"
 		var b_val := str(row.b) if row.b >= 0 else "-"
@@ -778,24 +778,24 @@ func _format_device(slot_id: String) -> String:
 		var lim_b := net.channel_limit(slot_id, 1)
 		text += "    A %s/%d  B %s/%d" % [a_val, lim_a, b_val, lim_b]
 		if net.channel_muted(slot_id, 0) or net.channel_muted(slot_id, 1):
-			text += "  [静音]"
+			text += tr("  [静音]")
 		if net.channel_overheat(slot_id, 0) or net.channel_overheat(slot_id, 1):
-			text += "  [过热]"
+			text += tr("  [过热]")
 	elif row.type == "COYOTE_020":
 		var a_val := str(row.a) if row.a >= 0 else "-"
 		var b_val := str(row.b) if row.b >= 0 else "-"
 		text += "    A %s  B %s" % [a_val, b_val]
 	elif row.type == "PANTHER_1":
-		text += "    强度 %s" % (str(row.a) if row.a >= 0 else "-")
+		text += tr("    强度 %s") % (str(row.a) if row.a >= 0 else "-")
 	elif row.type == "BMTR_1":
 		var pres = row.props.get("pressure")
 		if pres is int or pres is float:
-			text += "    压力 %s" % str(int(pres))
+			text += tr("    压力 %s") % str(int(pres))
 	return text
 
 func _refresh(now):
 	if labels.has("timer"):
-		labels.timer.text = "还剩 %d 秒" % maxi(0, ceili((net.deadline - now) / 1000.))
+		labels.timer.text = tr("还剩 %d 秒") % maxi(0, ceili((net.deadline - now) / 1000.))
 	if labels.has("reported"):
 		labels.reported.text = net.summary()
 	for slot_id: String in _device_rows:
