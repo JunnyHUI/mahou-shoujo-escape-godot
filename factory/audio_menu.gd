@@ -1,6 +1,9 @@
 extends ColorRect
 
 signal closed
+signal lighting_changed
+
+const DisplayOptions := preload("res://factory/display_options.gd")
 
 const Mix := preload("res://factory/audio_mix.gd")
 const Night := preload("res://factory/night_ui.gd")
@@ -41,6 +44,10 @@ var audio_page := VBoxContainer.new()
 var keyboard := preload("res://factory/keyboard_menu.gd").new()
 var sound_tab: Button
 var keys_tab: Button
+var video_tab: Button
+var video_page := VBoxContainer.new()
+var qualities: Array[Button] = []
+var tabs: Array[Button] = []
 
 func _ready() -> void:
 	name = "AudioMenu"
@@ -76,17 +83,21 @@ func _ready() -> void:
 	header.add_child(keyboard.lookup)
 	sound_tab = _button(header, "音量", 110)
 	keys_tab = _button(header, "按键", 110)
-	for tab in [sound_tab,keys_tab]:
+	video_tab = _button(header, "画面", 110)
+	tabs = [sound_tab,keys_tab,video_tab]
+	for tab in tabs:
 		tab.toggle_mode = true
 		tab.add_theme_color_override("font_pressed_color",Night.Gold)
-		tab.pressed.connect(_page.bind(tab == keys_tab))
+		tab.pressed.connect(_page.bind(tab))
 	_button(header, "返回", 90).pressed.connect(_back)
 	column.add_child(audio_page)
 	audio_page.add_theme_constant_override("separation",14)
 	column.add_child(keyboard)
 	# Keep the tab strip under the pointer when switching pages.
-	for page in [audio_page,keyboard]: page.custom_minimum_size.y = 500
-	_page(false)
+	column.add_child(video_page)
+	_make_video_page()
+	for page in [audio_page,keyboard,video_page]: page.custom_minimum_size.y = 500
+	_page(sound_tab)
 	for key: StringName in Mix.CHANNELS:
 		_row(audio_page, key)
 		if key == &"Master": audio_page.add_child(HSeparator.new())
@@ -94,17 +105,76 @@ func _ready() -> void:
 	_refresh_tests()
 	sliders[&"Master"].grab_focus()
 
-func _page(keys: bool) -> void:
+func _page(selected: Button) -> void:
 	_stop_preview()
-	if keyboard.visible != keys:
-		Style.reveal(keyboard if keys else audio_page)
 	keyboard.stop()
-	compare.visible = not keys
-	keyboard.lookup.visible = keys
-	keyboard.visible = keys
-	audio_page.visible = not keys
-	keys_tab.set_pressed_no_signal(keys)
-	sound_tab.set_pressed_no_signal(not keys)
+	compare.visible = selected == sound_tab
+	keyboard.lookup.visible = selected == keys_tab
+	for i in tabs.size():
+		var active := tabs[i] == selected
+		var page: Control = [audio_page,keyboard,video_page][i]
+		if active and not page.visible: Style.reveal(page)
+		page.visible = active
+		tabs[i].set_pressed_no_signal(active)
+
+func _make_video_page() -> void:
+	video_page.add_theme_constant_override("separation",16)
+	var header := HBoxContainer.new()
+	video_page.add_child(header)
+	var title := Style.label("场景光影",25,Style.Print,true)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	header.add_child(title)
+	var notice := Style.label("",18,Night.Gold)
+	header.add_child(notice)
+	var choices := [
+		["原版","保留像素原色，降低显卡负担"],
+		["均衡","动态光照、接触阴影和环境反射"],
+		["精细","更清晰的光影，金属地面映出周围景物"]
+	]
+	var group := ButtonGroup.new()
+	for level in choices.size():
+		var option := _button(video_page,"",0)
+		qualities.append(option)
+		option.toggle_mode = true
+		option.button_group = group
+		option.button_pressed = level == DisplayOptions.scene_quality
+		option.size_flags_vertical = SIZE_EXPAND_FILL
+		option.accessibility_name = choices[level][0]
+		var copy := VBoxContainer.new()
+		copy.mouse_filter = MOUSE_FILTER_IGNORE
+		copy.alignment = BoxContainer.ALIGNMENT_CENTER
+		copy.add_theme_constant_override("separation",6)
+		option.add_child(copy)
+		copy.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		copy.offset_left = 106
+		copy.offset_right = -64
+		var label := Style.label(choices[level][0],24,Style.Print,true)
+		copy.add_child(label)
+		copy.add_child(Style.label(choices[level][1],19,Style.Paper))
+		option.draw.connect(_draw_lighting.bind(option,level))
+		option.pressed.connect(func():
+			if level == DisplayOptions.scene_quality: return
+			var saved := DisplayOptions.store_option("map","lighting",level)
+			notice.text = "" if saved else "本次生效，尚未保存"
+			lighting_changed.emit()
+		)
+
+func _draw_lighting(button: Button, level: int) -> void:
+	var tone := Night.Gold if button.button_pressed else Night.Violet
+	var center := Vector2(53,button.size.y*.5)
+	var mark := Vector2(button.size.x-40,center.y)
+	button.draw_arc(mark,11,0,TAU,32,tone,2,true)
+	if button.button_pressed: button.draw_circle(mark,6,tone,true,-1,true)
+	button.draw_circle(center,12,tone,true,-1,true)
+	if level == DisplayOptions.Quality.CLASSIC:
+		button.draw_circle(center+Vector2(5,-4),10,Night.Ink,true,-1,true)
+		return
+	for i in 8:
+		var ray := Vector2.from_angle(i*PI/4.)
+		button.draw_line(center+ray*17,center+ray*23,tone,2,true)
+	if level == DisplayOptions.Quality.HIGH:
+		Night.orbit(button,center,27,tone)
+		Style.spark(button,center+Vector2(20,-18),6,tone)
 
 static func settings_icon(button: Button, at: Vector2, ink: Color) -> void:
 	for i in 3:
@@ -396,8 +466,10 @@ func _input(event: InputEvent) -> void:
 	if not keyboard.cancel.visible and event is InputEventKey and event.pressed:
 		if event.keycode==KEY_TAB and event.ctrl_pressed:
 			if not event.echo:
-				_page(not keyboard.visible)
+				var active := tabs.find_custom(func(tab): return tab.button_pressed)
+				_page(tabs[posmod(active+(-1 if event.shift_pressed else 1),tabs.size())])
 				if keyboard.visible: keyboard.tabs[keyboard.page].grab_focus()
+				elif video_page.visible: qualities[DisplayOptions.scene_quality].grab_focus()
 				else: sliders[_selected].grab_focus()
 			get_viewport().set_input_as_handled()
 			return

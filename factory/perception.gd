@@ -513,19 +513,22 @@ func sensed_cargo(unit: Patrol) -> Dictionary:
 	if unit.sensed_cargo == 0: return NO_CONTENTS
 	return _summarize(unit.cargo.slice(0,unit.sensed_cargo))
 
-func _count_item(stacks: Dictionary, item: Item, count: int) -> void:
+func _count_item(stacks: Dictionary, item: Item, count: int, source: Item = null) -> void:
 	var key := [item.key_for, item.document_id, item.recording_id, item.icon, item.tier, item.rarity, item.use_method, item.effect_fraction, item.maximum_uses]
 	if not stacks.has(key):
 		stacks[key] = {"name":item.display_name, "icon":item.icon, "count":0, "rarity":item.rarity}
 	stacks[key].count += count
+	if source:
+		if not stacks[key].has("sources"): stacks[key].sources = []
+		stacks[key].sources.append(source)
 
 func _summarize(loot: Array, by_grade := false) -> Dictionary:
 	var stacks := {}
 	for item: Item in loot:
 		if (item.recording_id or item.use_method == Item.Binding.Method.KEY) and item.mixed_stack():
-			for member in item.stack_items(): _count_item(stacks, member, 1)
+			for member in item.stack_items(): _count_item(stacks, member, 1, item if by_grade else null)
 		else:
-			_count_item(stacks, item, item.quantity)
+			_count_item(stacks, item, item.quantity, item if by_grade else null)
 	var items := stacks.values()
 	if by_grade: SearchFixture.order_by_grade(items)
 	var labels := PackedStringArray()

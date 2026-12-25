@@ -2,7 +2,7 @@ extends RefCounted
 
 # One ID per skill. Tape rarity and learned rank are independent.
 const Firearm := preload("res://player/magic_firearm.gd")
-const MIRACLE_SECONDS := 10.0
+const MIRACLE_SECONDS := [0.0,10.0,12.5,15.0]
 const BASE_SLOTS := 3
 const MAX_SLOTS := 18
 const MAX_EXTRA := MAX_SLOTS - BASE_SLOTS
@@ -14,7 +14,7 @@ const TOE_BONUS := [0,1,2,5]
 const SLIP_PER_DEX := [0.0,0.005,0.01,0.02]
 const COMMON := [&"home",&"swift",&"eye",&"sense",&"reserve",&"breath",&"blade",&"power",&"plumber",&"bolt_mastery"]
 const UNCOMMON := [&"affinity",&"current",&"focus",&"stride",&"patience",&"wave",&"balance",&"projection"]
-const STACKING := [&"eye",&"sense",&"affinity",&"wave",&"toes",&"luck",&"projection",&"speaker",&"ecstasy",&"miracle"]
+const STACKING := [&"reserve",&"eye",&"sense",&"affinity",&"wave",&"toes",&"luck",&"projection",&"speaker",&"ecstasy",&"miracle"]
 const GROUPS := [COMMON,UNCOMMON,RARE + [&"miracle"]]
 const CONVERSION := [0.0,0.25,0.5,1.0]
 const FOCUS_RECOVERY := [1.0,0.3,0.6,0.6]
@@ -33,14 +33,15 @@ const COST := {&"home":1,&"swift":1,&"eye":2,&"sense":2,&"reserve":1,&"breath":2
 	&"toes":2,&"endurance":2,&"lucid":2,&"pyramid":1,&"contortion":3,&"luck":1,&"speaker":1,&"ecstasy":4,&"firearms":3,&"miracle":0}
 const BOLT_BONUS := [0,1,2,2]
 const RANKS := {
-	&"miracle":["星辉满时变身 %d 秒，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。" % MIRACLE_SECONDS,"变身期间免疫新增拘束，瞬发法术，\n魔力消耗减半。","变身期间可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。"],
+	&"reserve":["开局时，身旁随机掉落一件普通消耗品。","额外掉落一件随机罕见消耗品。","再掉落一根锐利的针，耐久 1/1，可刺破Ⅱ型拘束衣。"],
+	&"miracle":["星辉满时变身，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。","免疫新增拘束，瞬发法术，\n魔力消耗减半。","可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。"],
 	&"ecstasy":["快感不足一半时，越低越难施法。","高潮时损失的魔力减半。","高潮后获得「大贤者」，上限 1 层。\n下次施法不限部位，必定成功。"],
 	&"plumber":["本局多生成 1 条通风管道。","本局多生成 2 条通风管道。","本局多生成 2 条通风管道。发现通风口时，显示出口房间。"],
 	&"speaker":["战败后播放《关羽之歌》至收押完毕。","近身打附带随机肘击音效。","战斗中，体力 ≤25% 时播放《雨爱》。"],
 	&"projection":["替身持续时间增加 30 秒。","可在自身 1.5 米内放置替身。","点选替身，可控制它在自身 3 米内移动。触发陷阱后替身消失。"],
 	&"toes":["手能碰到脚趾时，脚可用工具解开手部拘束。脚趾敏感度 +1。","手能碰到脚趾时，挣扎的基础力量和灵巧翻倍。脚趾敏感度再 +1。","脚趾自由时可代替手施法。脚趾敏感度再 +3。"],
 	&"luck":["震动装备只使用特殊频率。","成功率高于 75% 的法术必定成功。","箱柜中稀有物品的出现几率 +5%。"],
-	&"wave":["可切换远程波动拳，冷却 2 秒。与炮弹相撞时一同消失。","近战命中时击退敌人。","强化每拳消耗 10 魔力，伤害 +50%，击退更远。挡下首发后伤害减半，挡下第 2 发后消失。"],
+	&"wave":["可切换远程波动拳，冷却 1.5 秒。与炮弹相撞时一同消失。","近战命中时击退敌人。","强化每拳消耗 10 魔力，伤害 +50%，击退更远。挡下首发后伤害减半，挡下第 2 发后消失。"],
 	&"affinity":["吸收魔力漩涡的速度翻倍。","地图上多出 5 个魔力漩涡。","所有魔力恢复量 +20%。"],
 	&"eye":["背后的挂钩也会显示。","视野内的墙缝自动显现。","显示视野内敌人的随身物品。"],
 	&"sense":["感知术指向视野外最近的未知魔力漩涡。","感知术追踪视野外最近的敌人 10 秒。","感知术指向视野外最近的未知保险柜。"],
@@ -70,7 +71,7 @@ static func progress(count: int, id := &"") -> String:
 # The skill page shows these conditions once above all three ranks.
 const CONTEXT := {
 	&"miracle":"每局首次击败铁男获得 1 盘「变身」录像带。首次解锁时立即变身。",
-	&"firearms":"魔法枪械替代近身打。法术最多占 3 栏。\n其余栏位转为弹量，至少 1 发。",
+	&"firearms":"满 4 个法术位时，魔法枪械替代近身打。\n至少留空 4 格，空位越多，弹量越大。",
 	&"focus":"战斗中，体力恢复不会被打断。",
 	&"home":"仅在旧工具间和员工休息室生效。",
 	&"lucid":"适用于法术、控物、飞踢和远程波动拳。",
@@ -78,29 +79,29 @@ const CONTEXT := {
 }
 
 static func description(id: StringName, rank: int) -> String:
-	return CONTEXT.get(id,"") + rank_effect(id,rank)
+	return String(TranslationServer.translate(CONTEXT.get(id,""))) + String(TranslationServer.translate(rank_effect(id,rank)))
 
 static func rank_effect(id: StringName, rank: int) -> String:
 	match id:
+		&"miracle": return String(TranslationServer.translate("持续 %s 秒。")) % String.num(MIRACLE_SECONDS[rank],1) + String(TranslationServer.translate(RANKS[id][rank-1]))
 		&"firearms": return Firearm.effect(rank)
 		&"stride":
-			var saving := "加速跑、跳的额外体力消耗 −%d%%。" % roundi(100 * (1 - SPRINT_COST[rank]))
-			return saving + ("加速时不会摔倒，高潮除外。" if rank == 3 else "")
+			var saving := String(TranslationServer.translate("加速跑、跳的额外体力消耗 −%d%%。")) % roundi(100 * (1 - SPRINT_COST[rank]))
+			return saving + (String(TranslationServer.translate("加速时不会摔倒，高潮除外。")) if rank == 3 else "")
 		&"focus":
-			var rate := "体力恢复速度为平时的 %d%%。" % roundi(FOCUS_RECOVERY[rank]*100)
-			return rate + ("每场战斗自动闪避 1 次。" if rank == 3 else "")
-		&"endurance": return "每件拘束具增加 %d 点体力上限。" % (2*rank)
-		&"lucid": return "冷却时间 −%d%%。" % (10*rank)
-		&"pyramid": return "收押时保留所有可用道具栏里的物品。" if rank==3 else "收押时随机保留 %d 栏物品，仅限可用的道具栏。" % rank
-		&"contortion": return "每点灵巧增加 %s%% 初始滑脱进度。" % str(SLIP_PER_DEX[rank]*100)
-		&"balance": return "摔倒值积累速度 −%d%%。" % (20*rank)
-		&"current": return "震动装备所耗电量的 %d%% 转为魔力。" % roundi(100*CONVERSION[rank])
-		&"patience": return "快感上限 +%d。" % (20*rank)
-		&"home": return "力量和灵巧各 +%d，体力上限 +%d。" % [rank,10*rank]
-		&"swift": return "移动速度 +%d%%。" % (5*rank)
-		&"reserve": return "魔力储存上限 +%d。" % (20*rank)
-		&"power": return "基础力量 +%d。" % rank
-		&"bolt_mastery": return "魔法弹基础伤害 +%d。" % BOLT_BONUS[rank] + ("可向任意方向瞄准。" if rank == 3 else "")
+			var rate := String(TranslationServer.translate("体力恢复速度为平时的 %d%%。")) % roundi(FOCUS_RECOVERY[rank]*100)
+			return rate + (String(TranslationServer.translate("每场战斗自动闪避 1 次。")) if rank == 3 else "")
+		&"endurance": return String(TranslationServer.translate("每件拘束具增加 %d 点体力上限。")) % (2*rank)
+		&"lucid": return String(TranslationServer.translate("冷却时间 −%d%%。")) % (10*rank)
+		&"pyramid": return "收押时保留所有可用道具栏里的物品。" if rank==3 else String(TranslationServer.translate("收押时随机保留 %d 栏物品，仅限可用的道具栏。")) % rank
+		&"contortion": return String(TranslationServer.translate("每点灵巧增加 %s%% 初始滑脱进度。")) % str(SLIP_PER_DEX[rank]*100)
+		&"balance": return String(TranslationServer.translate("摔倒值积累速度 −%d%%。")) % (20*rank)
+		&"current": return String(TranslationServer.translate("震动装备所耗电量的 %d%% 转为魔力。")) % roundi(100*CONVERSION[rank])
+		&"patience": return String(TranslationServer.translate("快感上限 +%d。")) % (20*rank)
+		&"home": return String(TranslationServer.translate("力量和灵巧各 +%d，体力上限 +%d。")) % [rank,10*rank]
+		&"swift": return String(TranslationServer.translate("移动速度 +%d%%。")) % (5*rank)
+		&"power": return String(TranslationServer.translate("基础力量 +%d。")) % rank
+		&"bolt_mastery": return String(TranslationServer.translate("魔法弹基础伤害 +%d。")) % BOLT_BONUS[rank] + (String(TranslationServer.translate("可向任意方向瞄准。")) if rank == 3 else "")
 	return RANKS[id][rank-1]
 
 static func cost(loadout: Dictionary) -> int:

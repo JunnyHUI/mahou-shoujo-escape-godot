@@ -1,4 +1,103 @@
-extends RefCounted
+extends Control
+
+# Transparent child layer: animation never invalidates the parent artwork or report.
+
+const Gloss := preload("res://factory/medal_gloss.gdshader")
+var face := Control.new()
+var gloss := ShaderMaterial.new()
+var animated := false
+var hard := false
+var score := 0
+var diameter := 0.0
+var elapsed := 0.0
+var tint := Color.WHITE
+var power := 0.0
+var trails := 0
+var sparks := 0
+
+func attach(parent: Control, center: Vector2, span: float) -> void:
+	name = "Emblem"
+	face.mouse_filter = MOUSE_FILTER_IGNORE
+	face.show_behind_parent = true
+	add_child(face)
+	face.draw.connect(_paint_face)
+	gloss.shader = Gloss
+	gloss.set_shader_parameter("diameter",span)
+	hide()
+	mouse_filter = MOUSE_FILTER_IGNORE
+	position = center
+	diameter = span
+	parent.add_child(self)
+	visibility_changed.connect(_sync)
+	_sync()
+
+func _paint_face() -> void:
+	paint(face,Vector2.ZERO,diameter,score)
+
+func show_score(value: int, hardcore: bool, active := true) -> void:
+	score = value
+	animated = active
+	hard = hardcore
+	var tier := Progress.MEDALS.find(Progress.medal_tier(score))
+	visible = tier>=0
+	if tier>=0:
+		tint = Color(Stones[tier])
+		power = tier*.1 + .2*(1.0-exp(-maxf(0,score-100)/80.0))
+		trails = 1+int(score>=50)+int(score>=80)+int(score>=120)
+		sparks = 7+roundi(power*25)
+		gloss.set_shader_parameter("phase",tier*.23)
+		gloss.set_shader_parameter("intensity",power if hard else 0.0)
+		gloss.set_shader_parameter("rank",Progress.MEDALS[tier])
+		face.material = gloss if animated else null
+		face.queue_redraw()
+		queue_redraw()
+	_sync()
+
+func _sync() -> void:
+	set_process(hard and score>0 and is_visible_in_tree())
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	queue_redraw()
+
+func _star(at: Vector2, r: float, tone: Color, a: float) -> void:
+	draw_circle(at,r*1.85,Color(tone,a*.09))
+	draw_circle(at,r,Color(tone,a*.24))
+	Style.spark(self,at,r,Color(tone.lerp(Color.WHITE,.64),a))
+
+func _draw() -> void:
+	if not hard or score<=0: return
+	var t := elapsed + score*.31
+	var gold := Color("#ffe797")
+	var scale_px := diameter/170.0
+	# Keep the score plate clear. Each comet follows the outer rim.
+	for j in trails:
+		var sign_dir := 1.0 if j%2==0 else -1.0
+		var theta := sign_dir*(t*(.84+.41*power+.11*j)+j*2.4)
+		var radius := diameter*(.432+.027*(j%2))
+		var tone := tint if j%2==0 else gold
+		var tail := (.38+power*.9)*sign_dir
+		for k in 16:
+			var u := k/16.0
+			var a := theta-tail*u
+			var point := Vector2.from_angle(a)*radius
+			var end := Vector2.from_angle(a-tail/16.0)*radius
+			draw_line(point,end,Color(tone,.72*(1.0-u)),maxf(.75,(2.1+power)*scale_px*(1.0-u)),true)
+		_star(Vector2.from_angle(theta)*radius,(3.3+power*3.4)*scale_px,tone,.98)
+	for i in sparks:
+		var age := fposmod(t*(.29+.05*(i%6))+.618034*i,1.0)
+		var theta := i*2.39996+.18*sin(t+i)+age*.34
+		var ray := Vector2.from_angle(theta)
+		var r := .346+.037*(i%2)+age*.124
+		var pos := ray*r*diameter
+		if absf(pos.x)<diameter*.18 and pos.y>0: continue
+		var pulse := sin(age*PI)
+		var tone := gold if i%3==0 else tint
+		if i%3==0:
+			_star(pos,scale_px*(2.7+power*2.6)*pulse,tone,pulse)
+		else:
+			draw_line(pos,pos-ray*(1.4+power*5)*scale_px,Color(tone,pulse*.88),maxf(1.0,scale_px*1.5),true)
+
 const Style := preload("res://factory/interface_finish.gd")
 const Progress := preload("res://player/escape_progress.gd")
 const Titles := ["铜星","银辉","翠桂","霜羽","幻蝶","绯焰","日冕","夜之冠","星月之翼"]

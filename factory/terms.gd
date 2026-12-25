@@ -94,15 +94,18 @@ static func alert_points(alert: int) -> int:
 	return score
 
 static func effective(raw: int, hardcore: bool) -> int:
-	return raw*2 if hardcore else raw
+	return raw+40 if hardcore else raw
 
-# Older settlements only recorded the selected rules and opening alert bonus.
-static func settlement_danger(row: Dictionary) -> int:
+# Archived rows without a score predate snapshots and used the original multiplier.
+static func settlement_danger(row: Dictionary, new_run := false) -> int:
 	if row.get("danger") is int: return maxi(0,row.danger)
 	if not valid(row.get("terms")): return 0
 	var opening = row.get("alert_danger",0)
 	if not opening is int: return 0
-	return effective(points(row.terms)+opening,row.get("hard",false)==true)
+	var raw := points(row.terms)+int(opening)
+	var hard: bool = row.get("hard",false)==true
+	if hard and not new_run: return raw*2
+	return effective(raw,hard)
 
 # Cumulative gains in basis points before the common and uncommon reserves.
 static func bonus(score: int) -> Vector2i:

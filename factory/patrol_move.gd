@@ -237,12 +237,26 @@ func draw(unit) -> void:
 		var open := 1.0-left/duration if phase == Phase.AIM else 1.0
 		if phase == Phase.MELEE: open = charge if duration-left < duration*BOX_WINDUP else minf(1.0,left/(duration*BOX_RECOVERY))
 		if phase == Phase.RECOVER: open = left/duration
+		var thrust: float = unit._strike_left / unit.STRIKE_FX if phase == Phase.MELEE else 0.
 		for side in [-1,1]:
-			var arm := PackedVector2Array([Vector2(4,side*6),Vector2(7,side*(6+4*open)),Vector2(10+4*open,side*5)])
+			var wrist := Vector2(10+4*open+3*thrust,side*(5.-2.*thrust))
+			var arm := PackedVector2Array([Vector2(4,side*6),Vector2(7,side*(6+4*open)),wrist])
 			unit.draw_polyline(arm,Color("#222634"),4.2,true)
 			unit.draw_polyline(arm,Color("#b3caca"),2.4,true)
 			unit.draw_circle(arm[1],1.6,tint)
 			unit.draw_circle(arm[2],1.4,Color("#ffe1ad"))
+			if thrust > 0.:
+				unit.draw_line(wrist,wrist+Vector2(-6,side*4),Color(tint,thrust),1.1,true)
+		if phase == Phase.HOOK or phase == Phase.PULL:
+			_draw_winch(unit,at,tint)
+			return
+		if phase == Phase.AIM:
+			var wind := smoothstep(0.,1.,open)
+			for side in [-1,1]:
+				var center := at+Vector2(3.,side*(7.-wind*4.))
+				unit.draw_line(center,center+Vector2(4.,-side*2.),Color("#ffe3a0"),1.3,true)
+			unit.draw_circle(at,2.+wind*4.,Color(tint,.26))
+			unit.draw_circle(at,1.+wind*1.2,Color("#fff8d6"))
 	if phase == Phase.RECOVER: return
 	if phase == Phase.MELEE:
 		if charge > 0:
@@ -276,3 +290,45 @@ func draw(unit) -> void:
 		unit.draw_dashed_line(at,tip,tint,1.6,3,true)
 		unit.draw_circle(tip,3.4,Color("#302433"))
 		unit.draw_arc(tip,3.4,-2.4,2.4,14,tint,1.6,true)
+
+# The winch marks move with the cable, including when a pull is interrupted.
+func _draw_winch(unit, at: Vector2, tint: Color) -> void:
+	var pulling := phase == Phase.PULL
+	var tip: Vector2 = unit.to_local(unit.actor.global_position) if pulling else Vector2.RIGHT*travel
+	if not pulling and travel <= at.x: return
+	var dir := at.direction_to(tip)
+	var side := dir.orthogonal()
+	var span := at.distance_to(tip)
+	var ink := Color("#171e2d")
+	var hot := Color("#fff3bf")
+	var time := PULL_TIME-left if pulling else 0.
+	var latch := smoothstep(0.,.12,time)
+	var head := tip-dir*minf(span,7.*latch)
+	unit.draw_line(at,head,ink,3.8,true)
+	unit.draw_line(at,head,Color("#98b8ce"),2.1,true)
+	unit.draw_line(at+side*.65,head+side*.65,Color("#ecf7ff"),.45,true)
+	var mark := fposmod(span,7.)
+	while mark+3. < at.distance_to(head):
+		var link := at+dir*mark
+		unit.draw_line(link,link+dir*3.,ink,2.6,true)
+		unit.draw_line(link+dir,link+dir*2.5,tint,2.,true)
+		mark += 7.
+	# The barbs fold around the contact point and leave the actor visible.
+	for signum in [-1,1]:
+		var wing: Vector2 = side*signum
+		var bend := head+wing*(4.+2.*latch)+dir*(1.+3.*latch)
+		var claw := PackedVector2Array([head-dir*3.,bend,bend+dir*4.-wing*(2.+latch)])
+		unit.draw_polyline(claw,ink,3.4,true)
+		unit.draw_polyline(claw,tint,1.8,true)
+		unit.draw_circle(claw[2],.95,hot)
+		if not pulling:
+			unit.draw_line(bend,bend-dir*minf(13.,span),Color(tint,.65),.8,true)
+	unit.draw_circle(head,3.,ink)
+	unit.draw_circle(head,1.8,hot)
+	if pulling and time < .26:
+		var fade := 1.-time/.26
+		unit.draw_arc(tip,8.+11.*(1.-fade*fade),0,TAU,32,Color(tint,fade),1.35*fade,true)
+		for i in 8:
+			var ray := Vector2.from_angle(TAU*i/8.+.2)
+			var spark := tip+ray*(9.+(1.-fade)*(9.+(i%3)*3.))
+			unit.draw_line(spark,spark+ray*5.*fade,Color(hot,fade),1.1,true)

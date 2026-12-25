@@ -234,7 +234,21 @@ func mouse_search()->void:
 	await open_box()
 	var hand=actor.Inventory.Slot.LEFT_HAND
 	var second=box.loot[1]
-	check(panel.skip.visible,"box: first reveal skippable")
+	check(panel.skip.visible and not box.contents_seen,"box: first reveal skippable but not seen")
+	var origin:Vector2=actor.global_position
+	await create_timer(.33).timeout
+	var partial:=State.capture(stage)
+	var slot:int=stage.containers.find(box)
+	check(not partial.world.boxes[slot].contents_seen and partial.world.boxes[slot].seen_loot.size()==1,"box: save just the revealed row")
+	actor.global_position+=Vector2(180,0)
+	await physics_frame
+	await refresh()
+	check(not panel.visible,"box: stepping away dismisses contents")
+	actor.global_position=origin
+	await physics_frame
+	await refresh()
+	check(panel.source==box and panel.skip.visible and panel.buttons[second].has_node("Unveil"),"box: returning resumes unseen rows")
+	check(not panel.buttons[box.loot[0]].has_node("Unveil"),"box: returning does not replay revealed row")
 	tap(panel.skip)
 	await refresh()
 	check(not panel.skip.visible and not panel.buttons[second].has_node("Unveil") and not stage.hold_target,"box: skip reveals without taking")
@@ -276,12 +290,22 @@ func mouse_search()->void:
 	await scene_changed
 	await physics_frame
 	check(current_scene.total==1 and current_scene.containers[index].opened_once and not current_scene.containers[index].door.opened,"box: closed partial container stays credited")
-	for row in data.world.boxes:row.erase("opened_once")
+	check(State.Slots.load_run(self,bytes_to_var(var_to_bytes(partial))),"box: reload partial reveal")
+	await scene_changed
+	await physics_frame
+	await refresh()
+	restored=current_scene.containers[index]
+	var reopened=current_scene.contents_panel
+	check(not restored.contents_seen and not reopened.buttons[restored.loot[0]].has_node("Unveil") and reopened.buttons[restored.loot[1]].has_node("Unveil"),"box: restored rows retain individual reveal state")
+	for row in data.world.boxes:
+		row.erase("opened_once")
+		row.erase("seen_loot")
 	data.world.total=0
 	check(State.Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"box: load legacy open container")
 	await scene_changed
 	await physics_frame
 	check(current_scene.total==1 and current_scene.containers[index].opened_once,"box: legacy open door reconstructs count")
+	check(current_scene.containers[index].contents_seen,"box: legacy reveal flag remains valid")
 	current_scene.reset_after_custody()
 	check(current_scene.total==1 and current_scene.containers[index].opened_once,"box: restock preserves credit")
 	unload_current_scene()
@@ -408,7 +432,7 @@ func run()->void:
 	await refresh()
 	check(actor.inventory.item_at(hand)==second and box.searched and not panel.visible,"tap takes final item and closes list")
 	check(stage.total==1,"box: emptying awards no second credit")
-	check_unveil()
+	await check_unveil()
 	unload_current_scene()
 	await create_timer(.5).timeout
 	print("BOX ",checks," checks ",errors," errors")
@@ -432,7 +456,15 @@ func check_unveil()->void:
 	var detail=hud.detail_window
 	detail.show_facility(info,true,panel,other)
 	var sensed=detail.fixture_marks.sensed
-	check(other.contents_seen and sensed.get_child(3).has_node("Unveil"),"box: first visible survey starts reveal")
+	check(not other.contents_seen and sensed.get_child(3).has_node("Unveil"),"box: first visible survey starts reveal")
+	detail.close()
+	panel.display(other,Rect2())
+	check(panel.buttons[rare].has_node("Unveil"),"box: interrupted survey cannot skip later contents")
+	panel.display(null,Rect2())
+	await process_frame
+	detail.show_facility(info,true,panel,other)
+	await create_timer(6.0).timeout
+	check(other.contents_seen,"box: completed survey reveals its items")
 	check(stage.total==1 and not other.opened_once,"box: survey alone does not count")
 	detail.close()
 	panel.display(other,Rect2())

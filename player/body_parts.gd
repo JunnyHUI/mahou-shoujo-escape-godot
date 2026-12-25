@@ -50,6 +50,8 @@ signal bead_pulses(count: int, gain: float)
 signal bell_rang(power: int)
 signal slip_motion
 signal struggle_tension(item: Binding, continuing: bool)
+# Partial pulls are local foley only. The struggle signal also alerts nearby enemies via bells.
+signal pull_tension(item: Binding)
 signal binding_notice(point: StringName, item: Binding, event: StringName)
 # Structural changes already refresh durability through equipment_changed.
 signal durability_changed
@@ -179,6 +181,8 @@ func pull_beads(damage: float, manual := false) -> bool:
 	var extra := _pulse_damage(item) if manual else 0.0
 	item.durability = maxf(0.0, item.durability - damage)
 	var crossed := before - item.bead_count()
+	if manual and damage > 0.0 and crossed == 0:
+		pull_tension.emit(item)
 	if item.durability <= 0.0:
 		_remove_binding(Binding.BEADS, &"detached")
 	else:
@@ -399,6 +403,20 @@ var wearing_heels: bool:
 func effective_gag() -> Binding:
 	if miracle_rank: return null
 	return binding_at(Binding.SUIT_FRONT) if sealed_suit else binding_at(&"mouth")
+
+func gag_pressure() -> float:
+	var gag := effective_gag()
+	if not gag: return 0.0
+	if gag.kind in Binding.LIGHT_GAGS: return 0.04
+	match gag.kind:
+		Binding.Kind.OPENER: return 0.08
+		Binding.Kind.CLOTH_WAD: return 0.16
+		Binding.Kind.HARNESS_GAG:
+			var cover := 0.08 if muzzle_state() < Binding.State.LOOSE else 0.0
+			return (0.40 if gag.deep_gag else 0.20) + cover
+		Binding.Kind.LATEX_SUIT_II: return 0.40
+	# With its core removed, the plug behaves like a regular ball gag.
+	return 0.30 if gag.deep_gag else 0.12
 
 func suit_hand(point: StringName) -> bool:
 	return sealed_suit and point in Binding.SUIT_HANDS
@@ -798,6 +816,17 @@ static func _coverage_count(point: StringName) -> int:
 
 # Loadouts and decoy lock maps both retain slot keys, including unlocked items.
 # Inspections also check accessories that do not affect expression or decay.
+static func missing_inspection_site(previous: Dictionary, current: Dictionary) -> bool:
+	# A newly fitted suit or sleeve covers the underlying sites, never the forefoot.
+	var new_suit := current.has(Binding.SUIT_FRONT) and not previous.has(Binding.SUIT_FRONT)
+	var new_sleeve := current.has(&"armbinder") and not previous.has(&"armbinder")
+	for point in previous:
+		if current.has(point): continue
+		if (new_suit or new_sleeve) and point in ARM_COVERAGE: continue
+		if new_suit and point in LIMBS[1] and point not in [&"sole", &"toes"]: continue
+		return true
+	return false
+
 static func inspection_total(slots: Dictionary) -> int:
 	var total := 0
 	for point in slots:
@@ -1224,7 +1253,8 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
 			_wear_new(shoulder, strap)
 	if desired == Binding.Kind.HIGH_HEELS:
 		_erase_equipment(&"toes")
-		_erase_equipment(&"sole")
+		# Uniform fittings retain the outer wrap. Heel traps still strip both layers.
+		if not controlled: _erase_equipment(&"sole")
 	if locked and item.lockable:
 		item.has_lock = true
 	_commit_binding(slot,item)

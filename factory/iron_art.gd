@@ -1,6 +1,7 @@
 extends "res://factory/iron_skill_fx.gd"
 
 const Atlas := preload("res://factory/art/patrol_iron.png")
+const TurretIcon := preload("res://factory/art/restraint_turret.svg")
 const Tile := 128
 const Scale := .4
 const Ink := Color("#111725")
@@ -26,6 +27,7 @@ func _turn_to_target(u, wind: float) -> void:
 	var facing: Vector2 = u.aim
 	var amount := smoothstep(0,.46,wind)
 	match u.act:
+		u.Act.DEPLOY, u.Act.RETRACT: amount = 0
 		u.Act.FREE:
 			amount = 1-smoothstep(.24,1,1-remaining/Duration)
 			facing = point-origin if action in [u.Act.BREACH,u.Act.HOLD] else direction
@@ -79,6 +81,11 @@ func _arm(u, side: int, center: Vector2, stride: float, slump: float, wind: floa
 	var forward: Vector2 = direction if returning else u.aim
 	var basis := -side
 	match pose:
+		u.Act.DEPLOY, u.Act.RETRACT:
+			var grip := smoothstep(.03,.48,wind) if pose==u.Act.DEPLOY else 1.0-smoothstep(.08,.9,wind)
+			wrist = wrist.lerp(Vector2(side*8,12),grip)
+			angle += side*.58*grip
+			closed = grip>.52
 		u.Act.HOLD:
 			target = point-u.global_position if returning else u.actor.global_position-u.global_position
 			stretch = 1
@@ -168,6 +175,9 @@ func paint(u) -> void:
 	var center := Vector2(0,-5+slump*5+absf(stride)-hit*1.6)
 	var brace := 0.0
 	match u.act:
+		u.Act.DEPLOY, u.Act.RETRACT:
+			brace = smoothstep(.0,.48,wind) if u.act==u.Act.DEPLOY else 1.0-smoothstep(.08,.9,wind)
+			center.y += 2.5*brace
 		u.Act.SWEEP,u.Act.CLAW,u.Act.JAB,u.Act.LEAD:
 			brace = smoothstep(0,.52,wind)
 			center += u.aim.normalized()*(5*smoothstep(.63,.96,wind)-2.2*brace)
@@ -233,3 +243,24 @@ func paint(u) -> void:
 			u.draw_line(at+ray*(13-f*10),at+ray*(17-f*10),Color(Amber,f),1)
 	impact(u)
 	if u.shield_left>0: draw_shield(u)
+	if u.act in [u.Act.DEPLOY, u.Act.RETRACT]: _deploy(u,wind)
+
+func _deploy(u, wind: float) -> void:
+	var placing: bool = u.act==u.Act.DEPLOY
+	var fill := wind if placing else 1.0-wind
+	var tint := Amber if placing else Color("#76ecff")
+	var center := Vector2(0,12)
+	var radius := 15.0+4.0*(1.0-fill)
+	for side in [-1,1]:
+		var pad := center+Vector2(side*9,0)
+		u.draw_line(pad, pad+Vector2(side*6,0), Color(tint,.45), 2.4)
+		if placing:
+			_sparks(u,pad,fposmod(wind*6+.21*side,1.0),Amber,4,5)
+	if not placing:
+		u.draw_arc(center,radius+wind*5,0,TAU,40,Color(tint,(1.0-wind)*.52),.85,true)
+		return
+	u.draw_rect(Rect2(-17,-38,34,11),Ink)
+	u.draw_texture_rect(TurretIcon,Rect2(-16,-37.5,10,10),false)
+	u.draw_rect(Rect2(-4,-34,19,3),Color("#445261"))
+	u.draw_rect(Rect2(-4,-34,19*fill,3),tint)
+	u.draw_rect(Rect2(-4+19*fill,-34.5,.7,4),Hot)

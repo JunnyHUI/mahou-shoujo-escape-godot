@@ -121,6 +121,7 @@ var _doors_by_room: Dictionary[String, Array] = {}
 # Dispatch, repair and pathfinding only operate on mobile patrols.
 var units: Array[Node] = []
 var turrets: Array[Turret] = []
+var iron_mounts: Array[Turret] = []
 var mount_indices: Array[int] = []
 var _mount_sites := PackedVector2Array()
 var enemies: Array = []
@@ -190,11 +191,12 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	# belong to the sensor regardless of the player's position or camera.
 	var room := _floor_plan.location_at(origin if cue == Actor.NoiseCue.ALARM else actor.global_position)
 	var loud := cue in [Actor.NoiseCue.FALL, Actor.NoiseCue.VENT, Actor.NoiseCue.ALARM, Actor.NoiseCue.BELL_LARGE]
-	if cue == Actor.NoiseCue.CLIMAX:
+	var quiet := cue == Actor.NoiseCue.CLIMAX and actor.pleasure.voice == Actor.Pleasure.Voice.QUIET
+	if cue == Actor.NoiseCue.CLIMAX and not quiet:
 		var gag := actor.body.effective_gag()
-		loud = gag == null or not gag.deep_gag or (actor.body.loudest_bell() != null and actor.bells.hand < 0)
+		loud = gag == null or not gag.deep_gag
 	var radius := (7.0 if loud else 4.0) * Patrol.UNITS_PER_METRE
-	if cue in [Actor.NoiseCue.BELL_SMALL, Actor.NoiseCue.CONTAINER_SMALL]: radius = Actor.Bells.SMALL_RADIUS
+	if quiet or cue in [Actor.NoiseCue.BELL_SMALL, Actor.NoiseCue.CONTAINER_SMALL]: radius = Actor.Bells.SMALL_RADIUS
 	if cue == Actor.NoiseCue.MONITOR: radius = Actor.Bells.MONITOR_RADIUS
 	radius *= 1.0 + Terms.factor("echo")
 	var fronts := _sound_zones.propagate(room, origin, radius)
@@ -216,6 +218,9 @@ func _investigate_at(origin: Vector2, fronts: Array[SoundZones.Front], ordinary 
 				break
 
 func _exit_tree() -> void:
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.stop_output()
 	if patrols and patrols.child_order_changed.is_connected(_sync_patrols):
 		patrols.child_order_changed.disconnect(_sync_patrols)
 
@@ -279,6 +284,8 @@ func start_shift(point: Vector2, initial_alert: int, debug_factory := false, res
 			if index < _mount_sites.size(): _mount_turret(_mount_sites[index])
 	else:
 		for at in _legacy_sites(): _mount_turret(at)
+	for at in shift.get("iron_sites", []):
+		_mount_turret(at, true)
 	enemies = units + turrets
 	# Alarm reinforcements still need factory routes and a return point in debug.
 	if restoring:
@@ -359,23 +366,54 @@ func _legacy_sites() -> PackedVector2Array:
 		if at.distance_to(_return_point) > Turret.RANGE.back(): sites.append(at)
 	return sites
 
-func _mount_turret(at: Vector2) -> void:
-	var mount := Turret.new()
+func _mount_turret(at: Vector2, deployed := false) -> Turret:
+	var mount := Turret.new(deployed)
 	mount.encounter = self
 	mount.position = to_local(at)
 	add_child(mount)
 	mount.status_changed.connect(get_parent()._patrol_changed.bind(mount))
-	turrets.append(mount)
+	# Keep fixed sites first and Iron's mounts in deployment order for saved targets.
+	if deployed:
+		iron_mounts.append(mount)
+		turrets.append(mount)
+	else:
+		turrets.insert(turrets.size() - iron_mounts.size(), mount)
+	return mount
+
+func _retire_iron_turret(index: int) -> void:
+	var mount: Turret = iron_mounts.pop_at(index)
+	turrets.erase(mount)
+	# No loot or alert. Ignore targets held by the current hit scan.
+	mount.health = 0
+	mount.collision_layer = 0
+	mount.set_physics_process(false)
+	mount.rounds.clear()
+	mount.disengage()
+	mount.queue_free()
+
+func clear_iron_turrets() -> void:
+	while not iron_mounts.is_empty():
+		_retire_iron_turret(-1)
+	enemies = units + turrets
+	queue_redraw()
+
+func deploy_iron_turret(at: Vector2) -> void:
+	if iron_mounts.size() == Turret.IRON_LIMIT:
+		var wreck := iron_mounts.find_custom(func(mount): return mount.health == 0)
+		_retire_iron_turret(maxi(0, wreck))
+	var mount := _mount_turret(at, true)
+	enemies = units + turrets
+	mount.apply_alert(alert.tier)
 
 func _reinforce_turrets() -> void:
 	# Keep destroyed mounts in the count; crossing a threshold twice grants no replacements.
 	var target := mini(Turret.MAX_COUNT, Turret.BASE_COUNT + alert.tier)
-	if _mount_sites.is_empty() or turrets.size() >= target: return
+	if _mount_sites.is_empty() or mount_indices.size() >= target: return
 	for i in _mount_sites.size():
 		if i in mount_indices or actor.global_position.distance_to(_mount_sites[i]) <= Turret.RANGE.back(): continue
 		mount_indices.append(i)
 		_mount_turret(_mount_sites[i])
-		if turrets.size() >= target: break
+		if mount_indices.size() >= target: break
 	enemies = units + turrets
 
 func _remember_loadout() -> void:
@@ -395,7 +433,7 @@ func apply_custody() -> void:
 	_record_custody()
 
 func _record_custody(reapply := true) -> void:
-	if reapply and Terms.rank("repeat"): _custody_rules().finish_order(actor.body,rng)
+	if reapply and Terms.rank("repeat"): _custody_rules().finish_order(actor.body,rng,&"footwear" in _fitting_slots)
 	_passed_last_check = false
 	_remember_loadout()
 	_inspection_left = Alert.INSPECTION_SECONDS[alert.tier]
@@ -432,6 +470,7 @@ func safe_opened(box: Node) -> void:
 		actor.report_action("保险柜开启 · " + notice, &"enemy", preload("res://factory/art/alert_dial.svg"))
 
 func disabled_enemy(unit: Patrol) -> void:
+	if unit.iron: clear_iron_turrets()
 	support.disabled(unit)
 	# Resolve existing cargo before the alert increase can issue elite cards.
 	enemy_disabled.emit(unit)
@@ -488,9 +527,9 @@ func change_alert(delta: int, forged := false) -> String:
 		actor.action_reported.emit("警戒 %d · 敌人可追加%s" % [alert.value,notice], &"enemy")
 	alert_changed.emit()
 	var applied := alert.value - before
-	if applied > 0: return "警戒 +%d" % applied
-	if applied < 0: return "警戒 −%d" % -applied
-	return "警戒已满" if delta > 0 and alert.value == 100 else "警戒不变"
+	if applied > 0: return tr("警戒 +%d") % applied
+	if applied < 0: return tr("警戒 −%d") % -applied
+	return tr("警戒已满" if delta > 0 and alert.value == 100 else "警戒不变")
 
 func _update_roster() -> void:
 	_reinforce_turrets()
@@ -714,16 +753,19 @@ func _inspection_result(check_decoy := false) -> void:
 	var locks := _decoy_locks if check_decoy else actor.body.inspection_locks()
 	var reasons := PackedStringArray()
 	if count < _last_count:
-		reasons.append("拘束具减少")
+		reasons.append(tr("拘束具减少"))
 	for point in _last_locks:
 		if not _last_locks[point] or locks.get(point, false):
 			continue
 		if locks.has(point):
-			reasons.append("锁被打开")
+			reasons.append(tr("锁被打开"))
 			break
 		if count >= _last_count:
-			reasons.append("锁具缺失")
+			reasons.append(tr("锁具缺失"))
 			break
+	# A new item elsewhere cannot offset an unlocked item missing from the recorded loadout.
+	if reasons.is_empty() and Actor.Body.missing_inspection_site(_last_loadout,locks):
+		reasons.append(tr("拘束具缺失"))
 	if check_decoy:
 		var failed := not reasons.is_empty()
 		if not failed: _hunt_active = false
@@ -734,10 +776,10 @@ func _inspection_result(check_decoy := false) -> void:
 		return
 	var seized: int = get_parent().confiscate_items(_visitor) if _factory_shift else 0
 	if seized:
-		reasons.append("发现道具")
+		reasons.append(tr("发现道具"))
 	if not reasons.is_empty():
 		if seized:
-			actor.action_reported.emit("没收了 %d 件道具" % seized, &"enemy")
+			actor.action_reported.emit(tr("没收了 %d 件道具") % seized, &"enemy")
 		actor.body.restore_missing(_last_loadout)
 	var tightened := actor.body.retighten_tension()
 	if not reasons.is_empty():
@@ -750,13 +792,13 @@ func _inspection_result(check_decoy := false) -> void:
 			if updated[point] and not locks.get(point, false):
 				added_lock = true
 				break
-		actor.action_reported.emit("、".join(reasons) + ("，已加固上锁" if added_lock else "，已加固拘束具") + " · " + change, &"enemy")
+		actor.action_reported.emit("、".join(reasons) + tr("，已加固上锁" if added_lock else "，已加固拘束具") + " · " + change, &"enemy")
 		if _visitor:
-			var notice := "物品已没收。" if seized else "检查异常。"
-			_radio.say(_visitor, notice + ("重新上锁。" if added_lock else "加固完成。"), 2.2, true)
+			var notice := tr("物品已没收。" if seized else "检查异常。")
+			_radio.say(_visitor, notice + tr("重新上锁。" if added_lock else "加固完成。"), 2.2, true)
 	else:
 		var notice := _check_result(true)
-		actor.report_action("巡逻检查正常 · " + notice, &"machine", Patrol.portrait(Patrol.Kind.BOX))
+		actor.report_action(tr("巡逻检查正常 · ") + notice, &"machine", Patrol.portrait(Patrol.Kind.BOX))
 	actor.body.refill_beads()
 	var changes := actor.recharge_motors(true)
 	var powered := not changes.is_empty()
@@ -1026,6 +1068,13 @@ func interrupt_custody(unit: Patrol) -> void:
 func is_towing() -> bool:
 	return is_instance_valid(_carrier) and _stage == Transfer.RETURN_PLAYER
 
+func report_device_hit(damage: float) -> void:
+	if not can_engage() or damage <= 0.0:
+		return
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.trigger_hit(damage)
+
 func damage_player(damage: float) -> float:
 	if not can_engage() or damage <= 0.0:
 		return 0.0
@@ -1035,6 +1084,7 @@ func damage_player(damage: float) -> float:
 	if loss > 0.0:
 		actor.impacted.emit()
 		actor.enemy_stamina_lost.emit(loss)
+		report_device_hit(loss)
 	return loss
 
 func _chasing_actor(unit: Patrol) -> bool:
@@ -1627,8 +1677,8 @@ func _draw() -> void:
 
 func _finish_escort() -> void:
 	if _stage == Transfer.FITTING:
-		_fitting_slots.clear()
 		_record_custody()
+		_fitting_slots.clear()
 	if actor.invisible_left <= 0.0:
 		_carrier.remove_collision_exception_with(actor)
 		actor.remove_collision_exception_with(_carrier)

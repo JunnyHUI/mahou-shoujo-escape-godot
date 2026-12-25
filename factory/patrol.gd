@@ -99,6 +99,9 @@ var _travel_origin := Vector2.ZERO
 var _stall := 0.0
 var _detour := Vector2.INF
 var _detour_left := 0.0
+var _pursuit_goal := Vector2.INF
+var _best_gap := INF
+var _flank_side := 1
 var encounter: Node
 @onready var actor: Actor = $"../../Player"
 var special := preload("res://factory/patrol_move.gd").new()
@@ -706,6 +709,7 @@ func _drone_action() -> void:
 	if encounter.support.grace<=0 and actor.stamina < actor.stamina_limit * DRONE_BIND_BELOW:
 		if encounter.alert.add_random(actor.body, encounter.rng, true) != &"":
 			show_contact(true)
+			encounter.report_device_hit(12.0)
 			stock -= 1
 			if stock == 0:
 				reload_left = 30.0
@@ -781,16 +785,63 @@ func _pass_unit(hit: KinematicCollision2D, motion: Vector2, waypoint: Vector2, g
 			tangent = -tangent
 	return tangent * step
 
+# Only the last leg of a normal chase may stop short. Door queues and
+# assignments still require the exact waypoint supplied by the encounter.
+func _pursuit_step(target: Vector2, delta: float, grid: Paths.Grid) -> Vector2:
+	var here := global_position
+	var gap := here.distance_to(target)
+	if target.distance_squared_to(_pursuit_goal) > 12.0 * 12.0:
+		_travel_origin = here
+		_pursuit_goal = target
+		_best_gap = gap
+		_detour_left = 0.0
+		_flank_side = 1
+		_stall = 0.0
+	if _detour_left > 0.0:
+		_detour_left -= delta
+		if _detour_left > 0.0 and here.distance_squared_to(_detour) > 1.0 and (not grid.clear_between(here,target) or test_move(global_transform,(target-here).limit_length(12.0))):
+			return _detour
+		_detour_left = 0.0
+	# Sideways oscillation at a shelf is not progress. Allow a real route
+	# to swing wide while the unit is still advancing along its waypoints.
+	if gap < _best_gap - 6.0 or here.distance_squared_to(_travel_origin) > 48.0 * 48.0:
+		_best_gap = gap
+		_travel_origin = here
+		_stall = 0.0
+	_stall += delta
+	if _stall < REPATH_SECONDS: return target
+	_stall = 0.0
+	var axis := target.direction_to(here)
+	for angle in [0, 45, -45, 90, -90, 135, -135, 180]:
+		var point := target + axis.rotated(deg_to_rad(angle * _flank_side)) * (attack_radius - 1.0)
+		if not grid.can_stand(point) or not grid.clear_between(here,point): continue
+		if not sight.room.clear_between(point,target,eye_height): continue
+		if test_move(global_transform,point-here): continue
+		_detour = point
+		_detour_left = minf(1.5,here.distance_to(point)/speed + .12)
+		_flank_side *= -1
+		return point
+	# If neither side has a clear attack, take the closest reachable
+	# approach and watch the opening instead of stepping back and forth.
+	return target
+
 func _travel_target(target: Vector2, delta: float) -> Vector2:
 	var frame := Engine.get_physics_frames()
 	var task := -1 if encounter.on_assignment(self) else int(mode)
 	if frame > _travel_frame + 1 or _travel_mode != task or target == Vector2.INF:
+		_pursuit_goal = Vector2.INF
 		_travel_mode = task
 		_travel_origin = global_position
 		_stall = 0.0
 		_detour_left = 0.0
 	_travel_frame = frame
 	if target == Vector2.INF: return target
+	if task == Mode.CHASE and not iron and target == last_seen:
+		return _pursuit_step(target,delta,encounter.grid_for(self))
+	if _pursuit_goal.is_finite():
+		_pursuit_goal = Vector2.INF
+		_detour_left = 0.0
+		_stall = 0.0
 	if _detour_left > 0.0:
 		_detour_left -= delta
 		if _detour_left > 0.0 and global_position.distance_squared_to(_detour) > 1.0:
@@ -828,10 +879,12 @@ func move_toward_point(target: Vector2, delta: float, travel_speed := -1.0) -> v
 		return
 	var approach := mode == Mode.INVESTIGATE and target == sound_origin
 	var grid: Paths.Grid = encounter.grid_for(self)
-	var waypoint := paths.waypoint(global_position, target, grid, delta, approach)
+	var closing := mode == Mode.CHASE and _pursuit_goal.is_finite() and target == last_seen
+	var waypoint := paths.waypoint(global_position, target, grid, delta, approach or closing)
 	if mode==Mode.CHASE: delta *= 1.0+Terms.factor("chase")
 	var motion := (waypoint - global_position).limit_length((speed if travel_speed < 0.0 else travel_speed) * delta)
 	if motion.length_squared() < 0.000001:
+		if closing: face_last_sighting()
 		# A blocked threshold may have no reachable path to the far side.
 		var toward := target - global_position
 		if collision_mask & Item.Height.LOW and toward.length_squared() > 0.25:

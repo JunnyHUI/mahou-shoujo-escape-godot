@@ -20,21 +20,61 @@ const PER_LEVEL := 1000
 const MAX_LEVEL := 1 + MAXIMUM - INITIAL
 const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
 # 0.03 shipped with g2_. Some local revision builds used v0.03_ instead.
-static func select_prefix(files: PackedStringArray, fallback := "user://g2_") -> String:
+static func _save_file(file: String) -> bool:
+	return file.ends_with(".cfg") or file.ends_with(".sav") or file.ends_with(".sav.bak")
+
+static func select_prefix(files: PackedStringArray, folder := "user://", fallback := "g2_") -> String:
 	var revision := false
 	for file in files:
-		if not (file.ends_with(".cfg") or file.ends_with(".sav") or file.ends_with(".sav.bak")): continue
-		if file.begins_with("g2_"): return "user://g2_"
+		if not _save_file(file): continue
+		if file.begins_with("g2_"): return folder.path_join("g2_")
 		if file.begins_with("v0.03_"): revision = true
-	return "user://v0.03_" if revision else fallback
+	if revision: return folder.path_join("v0.03_")
+	return "" if fallback.is_empty() else folder.path_join(fallback)
+
+static func _writable(folder: String) -> bool:
+	var path := folder.path_join(".save_probe_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()])
+	var probe := FileAccess.open(path,FileAccess.WRITE)
+	if not probe: return false
+	probe.store_8(1)
+	probe.close()
+	return DirAccess.remove_absolute(path) == OK
+
+# Copy only into a fresh save set. Never remove the original or merge two profiles.
+static func _copy_profile(files: PackedStringArray, source: String, folder: String) -> bool:
+	var copied: Array[String] = []
+	for file in files:
+		if not _save_file(file) or not file.begins_with(source.get_file()): continue
+		var src := source.get_base_dir().path_join(file)
+		var dst := folder.path_join(file)
+		if not FileAccess.file_exists(dst):
+			copied.append(dst)
+			if DirAccess.copy_absolute(src,dst) == OK and FileAccess.get_sha256(src) == FileAccess.get_sha256(dst):
+				continue
+		for path in copied: DirAccess.remove_absolute(path)
+		return false
+	return not copied.is_empty()
+
+static func windows_prefix(home: String, folder: String, writable := _writable) -> String:
+	var files := DirAccess.get_files_at(home)
+	var existing := select_prefix(files,home,"")
+	var has_folder := DirAccess.dir_exists_absolute(folder)
+	var portable := select_prefix(DirAccess.get_files_at(folder),folder,"") if has_folder else ""
+	if not portable.is_empty() and writable.call(folder): return portable
+	var local := home.path_join("g2_") if existing.is_empty() else existing
+	if not existing.is_empty() and writable.call(home): return existing
+	if not portable.is_empty(): return portable
+	if not has_folder:
+		if existing.is_empty() and writable.call(home): return local
+		if DirAccess.make_dir_absolute(folder) != OK: return local
+	if not writable.call(folder): return local
+	if existing.is_empty(): return folder.path_join("g2_")
+	return folder.path_join(existing.get_file()) if _copy_profile(files,existing,folder) else existing
 
 static func _profile_prefix() -> String:
-	var existing := select_prefix(DirAccess.get_files_at("user://"), "")
 	if OS.has_feature("windows") and OS.has_feature("public_release"):
-		var folder := OS.get_executable_path().get_base_dir().path_join("Saves")
-		if DirAccess.dir_exists_absolute(folder) or (existing.is_empty() and DirAccess.make_dir_absolute(folder) == OK):
-			return folder.path_join("g2_")
-	return "user://g2_" if existing.is_empty() else existing
+		return windows_prefix("user://",OS.get_executable_path().get_base_dir().path_join("Saves"))
+	return select_prefix(DirAccess.get_files_at("user://"))
 
 static var profile_prefix := _profile_prefix()
 static var storage_path := profile_prefix + "escape_progress.cfg"
@@ -49,32 +89,56 @@ var credit := 0
 var run_id := ""
 var _awards := {}
 var _settlements := {}
-var _best_danger := -1
+var _best_danger := Vector2i(-1,-1)
+var _cleared_terms := {}
 
-func best_danger() -> int:
-	if _best_danger>=0: return _best_danger
-	_best_danger = 0
+func _record_clear(row: Dictionary) -> void:
+	var mode := int(row.get("hard",false)==true)
+	_best_danger[mode] = maxi(_best_danger[mode],Terms.settlement_danger(row))
+	var terms = row.get("terms")
+	if Terms.valid(terms):
+		for key in terms:
+			_cleared_terms[key] = maxi(_cleared_terms.get(key,0),terms[key])
+
+func _index_clears() -> void:
+	if _best_danger.x>=0: return
+	_best_danger = Vector2i.ZERO
 	for id in _settlements:
 		if _awards.has(id) and _settlements[id] is Dictionary:
-			_best_danger = maxi(_best_danger,Terms.settlement_danger(_settlements[id]))
-	return _best_danger
+			_record_clear(_settlements[id])
 
-func medal_number(tier: int) -> int:
-	return maxi(tier,best_danger()) if tier==MEDALS.back() else tier
+func best_danger(hard := false) -> int:
+	_index_clears()
+	return _best_danger[int(hard)]
+
+func cleared_term_level(key: String) -> int:
+	_index_clears()
+	return _cleared_terms.get(key,0)
+
+func medal_limit(hard := false) -> int:
+	return medal_tier(best_danger(true) if hard else maxi(best_danger(),best_danger(true)))
+
+func medal_number(tier: int, hard := false) -> int:
+	return maxi(tier,best_danger(hard)) if tier==MEDALS.back() else tier
 
 static func medal_tier(score: int) -> int:
 	for i in range(MEDALS.size()-1,-1,-1):
 		if score>=MEDALS[i]: return MEDALS[i]
 	return 0
 
-func worn_medal() -> int:
-	var tier = archive.get("medal",0)
-	return tier if tier is int and tier in MEDALS and tier<=best_danger() else 0
+func medal_mode() -> bool:
+	return archive.get("medal_mode",false)==true
 
-func wear_medal(tier: int) -> bool:
-	if tier!=0 and (tier not in MEDALS or tier>best_danger()): return false
+func worn_medal(hard := false) -> int:
+	var tier = archive.get("hard_medal" if hard else "medal",0)
+	return tier if tier is int and tier in MEDALS and tier<=medal_limit(hard) else 0
+
+func wear_medal(tier: int, hard := false) -> bool:
+	if tier!=0 and (tier not in MEDALS or tier>medal_limit(hard)): return false
 	var next := archive.duplicate()
-	next.medal = tier
+	next.medal = worn_medal(false) if hard else tier
+	next.hard_medal = tier if hard else worn_medal(true)
+	next.medal_mode = hard
 	return _commit(next,tapes)
 
 func settled_runs() -> Array:
@@ -190,7 +254,7 @@ func _read() -> int:
 	var error := config.load(profile_path(storage_path,preset))
 	if error == ERR_FILE_NOT_FOUND:
 		# Revision players could save a build or run before their first settlement.
-		if preset or storage_path == "user://v0.03_escape_progress.cfg": _starter()
+		if preset or storage_path.get_file() == "v0.03_escape_progress.cfg": _starter()
 		return credit
 	if error != OK: return -1
 	var awards = config.get_value("escape", "awards", {})
@@ -215,6 +279,14 @@ func _read() -> int:
 	_awards = awards
 	var saved = config.get_value("escape","settlements",{})
 	if saved is Dictionary: _settlements = saved
+	# Resolve the legacy shared slot before a new settlement can change its provenance.
+	if archive.has("medal") and not archive.has("medal_mode"):
+		var tier = archive.medal
+		var hard: bool = tier is int and tier in MEDALS and tier<=best_danger(true) and (tier>best_danger() or (tier==MEDALS.back() and best_danger(true)>best_danger()))
+		archive.medal_mode = hard
+		if hard:
+			archive.hard_medal = tier
+			archive.medal = 0
 	var amount = config.get_value("escape", "credit", -1)
 	return amount if amount is int and amount >= 0 and amount <= LIMIT else -1
 
@@ -282,7 +354,7 @@ func bank(target: int, carried := {}, cargo: Cargo = null, alert := 0, summary :
 	if not run_id.is_empty() and not summary.is_empty():
 		if first:
 			var snapshot := summary.duplicate(true)
-			snapshot["danger"] = Terms.settlement_danger(summary)
+			snapshot["danger"] = Terms.settlement_danger(summary,true)
 			snapshot["order"] = awards.size()
 			records[run_id] = snapshot
 		elif records.has(run_id) and records[run_id] is Dictionary:
@@ -293,8 +365,8 @@ func bank(target: int, carried := {}, cargo: Cargo = null, alert := 0, summary :
 			record["extras"] = extras
 			records[run_id] = record
 	if not _commit(next,totals,target,awards,history,records): return false
-	if first and not summary.is_empty() and not run_id.is_empty() and _best_danger>=0:
-		_best_danger = maxi(_best_danger,Terms.settlement_danger(records[run_id]))
+	if first and not summary.is_empty() and not run_id.is_empty() and _best_danger.x>=0:
+		_record_clear(records[run_id])
 	return true
 
 # Award the boss separately from the evacuation shipment. All saves share run_id.

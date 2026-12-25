@@ -504,7 +504,7 @@ func _layered_custody(bag: bool) -> void:
 	body.equip_binding(Chest, Kind.ROPE)
 	body.equip_binding(&"armbinder")
 	check(not body.is_worn(&"armbinder") and body.upper_rope.back == Upper.Back.PRAYER, "layers: incompatible rear blocks direct fitting")
-	patrol.rng.seed = 5 # Exercise the zippered suit in this layer-removal test.
+	patrol.rng.seed = 5
 	patrol.alert.value = 70
 	patrol.apply_custody()
 	check(body.upper_rope.front == Upper.Front.JAPANESE and body.upper_rope.back == Upper.Back.STRAIGHT, "layers: custody retains front and changes rear")
@@ -517,6 +517,10 @@ func _layered_custody(bag: bool) -> void:
 	if bag:
 		body.equip_binding(&"armbinder", Kind.PRAYER_BAG)
 		check(body.wearing_prayer_bag() and body.upper_rope.back == Upper.Back.PRAYER, "layers: bag replaces sleeve and changes rear")
+	else:
+		# Select both fixtures explicitly. Retained enchantments no longer consume a random draw.
+		body.equip_binding(&"armbinder", Kind.REINFORCED_ARMBINDER)
+		check(body.binding_at(&"armbinder").kind == Kind.REINFORCED_ARMBINDER, "layers: zippered sleeve fixture")
 	for points in [90,100]:
 		patrol.alert.value = points
 		patrol.apply_custody()
@@ -564,7 +568,55 @@ func _layered_custody(bag: bool) -> void:
 	unload_current_scene()
 	await create_timer(0.3).timeout
 
+func _custody_layers() -> void:
+	change_scene_to_file(Slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var patrol = current_scene.get_node("PatrolEncounter")
+	var body: Body = current_scene.player.body
+	body.primary_family = Family.ROPE
+	body.equip_binding(&"sole")
+	patrol._remember_loadout()
+	body._remove_binding(&"sole")
+	body.equip_binding(&"eyes")
+	patrol._decoy_count = body.restraint_total()
+	patrol._decoy_locks = body.inspection_locks()
+	patrol.alert.value = 40
+	check(patrol._last_count == patrol._decoy_count and not patrol._last_locks[&"sole"],"custody: equal counts with an unlocked sole rope")
+	patrol._inspection_result(true)
+	check(patrol.alert.value == 43 and not body.is_worn(&"sole"),"custody: missing layer on decoy detected without changing actor")
+	body._remove_binding(&"eyes")
+	body.equip_binding(&"mouth",Kind.HARNESS_GAG)
+	body.equip_binding(Binding.MUZZLE)
+	body.equip_binding(&"neck",Kind.BELL_COLLAR,false,true,true)
+	var bell := body.binding_at(&"neck")
+	var muzzle := body.binding_at(Binding.MUZZLE)
+	var harness := body.binding_at(&"mouth")
+	bell.charm_elapsed = 6.0
+	patrol.rng.seed = 31
+	patrol.alert.value = 76
+	Body.Terms.install({"heels":1,"repeat":1})
+	var rules: Alert = patrol._custody_rules()
+	var slots := rules.uniform_slots(body,patrol.rng,true)
+	check(slots.has(&"footwear") and slots.find(&"footwear") < slots.find(&"sole") and &"toes" not in slots,"custody: shoes before sole and no incompatible toes")
+	for point in slots: rules.fit_uniform_piece(body,point,patrol.rng)
+	patrol._record_custody()
+	check(body.is_worn(&"footwear") and body.binding_at(&"footwear").has_lock and body.is_worn(&"sole") and not body.is_worn(&"toes"),"custody: outer sole rope survives standard reissue")
+	check(patrol._last_loadout.has(&"sole") and patrol._last_loadout.has(Binding.MUZZLE),"custody: record completed layers")
+	check(body.binding_at(&"mouth")==harness and body.binding_at(Binding.MUZZLE)==muzzle and harness.has_lock,"custody: preserve muzzle and its harness")
+	check(body.binding_at(&"neck")==bell and bell.charm_elapsed==6.0,"custody: preserve bell collar and timer")
+	current_scene._seize(false)
+	patrol._inspection_result()
+	check(patrol._passed_last_check,"custody: untouched equipment passes inspection")
+	body._remove_binding(&"sole")
+	patrol._inspection_result()
+	check(not patrol._passed_last_check and body.is_worn(&"sole"),"custody: missing outer sole rope gets restored")
+	Body.Terms.install()
+	unload_current_scene()
+	await process_frame
+
 func run() -> void:
+	await _custody_layers()
 	_ring_upgrade()
 	_bag_fittings()
 	_inspection_suit_only()

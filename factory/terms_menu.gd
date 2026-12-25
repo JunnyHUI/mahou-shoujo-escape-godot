@@ -6,6 +6,7 @@ const PRESET_PAGE := -3
 const Style := preload("res://factory/interface_finish.gd")
 const Night := preload("res://factory/night_ui.gd")
 const Device := preload("res://factory/input_device.gd")
+const Art := preload("res://factory/talent_art.gd")
 const Symbols := preload("res://factory/art/terms_tabs.svg")
 const Edge := Color("#394563")
 const Soft := Color("#a7b5ce")
@@ -344,8 +345,21 @@ func _add_row(key: String, y: int, stride: int, width: int) -> void:
 	var top := floori((height-56)*.5)
 	var title := Style.label(rule[1],21,Style.Paper)
 	place(title,Rect2(22,top,124,28),row)
+	var why_x := 156.0
+	var cleared: int = build.progress.cleared_term_level(key)
+	if cleared:
+		var count: int = rule[3].size()
+		var badge := Control.new()
+		badge.name = "Cleared"
+		badge.mouse_filter = MOUSE_FILTER_PASS
+		badge.tooltip_text = tr("已通过") if count==1 else tr("最高通过第 %d 档，共 %d 档") % [cleared,count]
+		badge.accessibility_name = badge.tooltip_text
+		var span := (count*16 if count>1 else 0) + (30 if cleared==count else 0)
+		place(badge,Rect2(title.position.x+title.get_minimum_size().x+12,top+2,span,30),row)
+		badge.draw.connect(_draw_clear.bind(badge,cleared,count))
+		why_x = badge.get_rect().end.x+14
 	var why := Style.label("",17,Color("#ffb6a5"))
-	place(why,Rect2(156,top+1,395,28),row)
+	place(why,Rect2(why_x,top+1,width-268-why_x,28),row)
 	var desc := Style.label("",18,Soft)
 	place(desc,Rect2(22,top+28,width-296,28),row)
 	var field := Panel.new()
@@ -360,6 +374,18 @@ func _add_row(key: String, y: int, stride: int, width: int) -> void:
 		entry.less = _step_button(field,key,-1)
 		entry.more = _step_button(field,key,1)
 	options[key] = entry
+
+func _draw_clear(badge: Control, cleared: int, count: int) -> void:
+	if count>1:
+		for i in count:
+			var p := Vector2(8+i*16,15)
+			Art.diamond(badge,p,6,Night.Gold if i<cleared else Color("#72809c"),i<cleared)
+			if i<cleared: Style.spark(badge,p,3,Color("#fff8da"))
+	if cleared<count: return
+	var center := Vector2(badge.size.x-14,15)
+	badge.draw_circle(center,11,Night.Gold,true,-1,true)
+	badge.draw_arc(center,13,0,TAU,32,Color(Night.Gold,.65),1,true)
+	badge.draw_polyline(PackedVector2Array([center+Vector2(-6,0),center+Vector2(-2,4),center+Vector2(6,-4)]),Night.Ink,2.6,true)
 
 func _step_button(field: Panel, key: String, direction: int) -> Button:
 	var more := direction>0
@@ -438,11 +464,11 @@ func update() -> void:
 		levels[i].set_pressed_no_signal(alert==10*i)
 	panel.queue_redraw()
 	hard.disabled = alert<40
-	hard.text = "   硬核　" + ("警戒 40 解锁" if alert<40 else ("危险值×2 · 无法存档" if hardcore else "关闭"))
+	hard.text = tr("   硬核　") + tr("警戒 40 解锁" if alert<40 else ("危险值 +40 · 无法存档" if hardcore else "已关闭"))
 	hard.set_pressed_no_signal(hardcore)
 	hard.queue_redraw()
 	review.disabled = selected.is_empty()
-	review.text = "已选条例　%d" % selected.size()
+	review.text = tr("已选条例　%d") % selected.size()
 	review.set_pressed_no_signal(group==-1)
 	if clear: clear.disabled = selected.is_empty()
 	var counts := {}
@@ -451,7 +477,7 @@ func update() -> void:
 		counts[category] = counts.get(category,0)+1
 	for i in tabs.size():
 		tabs[i].set_pressed_no_signal(group==i)
-		tabs[i].text = Terms.GROUPS[i]+(" %d"%counts[i] if counts.has(i) else "")
+		tabs[i].text = tr(Terms.GROUPS[i])+(" %d"%counts[i] if counts.has(i) else "")
 	for key in options:
 		var entry: Dictionary = options[key]
 		var level: int = selected.get(key,0)

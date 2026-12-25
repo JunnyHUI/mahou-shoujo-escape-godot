@@ -86,6 +86,9 @@ func _single_sites() -> void:
 		for variant in [false, true]:
 			if variant and not Binding.TYPES[kind].has("dildo_name"): continue
 			body.equip_binding(&"mouth", kind, variant)
+			if kind == Kind.MOUTH_PLUG:
+				_expect(2, "mouth plug with its separate core")
+				body._remove_binding(Binding.PLUG_CORE)
 			_expect(1, "mouth " + str(kind))
 			body.take_off(&"mouth")
 	_expect(0, "no single-site equipment")

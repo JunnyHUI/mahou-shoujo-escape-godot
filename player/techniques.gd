@@ -16,9 +16,10 @@ const PUNCH_DRAIN := 8.0
 const KICK_COST := 10.0
 const PUNCH_INTERVAL := 0.4
 const KICK_INTERVAL := 1.8
+const STANDING_KICK_STUN := 1.0
 const PRESS_WINDOW := 0.14
 const AFTERGLOW_INTERVAL_FACTOR := 1.5
-const WAVE_COOLDOWN := 2.0
+const WAVE_COOLDOWN := 1.5
 const WAVE_MANA := 10.0
 const WAVE_REACH := 150.0
 const WAVE_WINDUP := 0.12
@@ -257,17 +258,33 @@ func confirm_hit(at: Vector2) -> void:
 	contact_point = at
 	contact.emit(swing)
 
+const FIST := Color("#ffbd61")
+const HEEL := Color("#73ffdf")
+
+func muzzle_offset() -> float:
+	var extension := sin(PI * pow(1.-swing_left/swing_seconds(),.7))
+	return [0.,12.,16.,20.][gun_rank]-extension*Firearm.RECOIL[gun_rank]
+
+func contact_progress() -> float:
+	return minf(1.,(swing_seconds()-swing_left)/(.16 if swing == Move.KICK else .12))
+
 func draw_contact(marker: Node2D) -> void:
 	if swing_left <= 0.0 or not contact_point.is_finite(): return
-	var t := (swing_seconds() - swing_left) / (0.16 if swing == Move.KICK else 0.12)
+	var t := contact_progress()
 	if t >= 1.0: return
 	var radius := 9.0 if swing == Move.KICK else 6.5
-	var tint := Color("#94fff2") if swing == Move.KICK else Color("#ffce7e")
+	var tint := HEEL if swing == Move.KICK else FIST
 	marker.draw_set_transform(marker.to_local(contact_point), swing_angle - marker.global_rotation)
-	marker.draw_arc(Vector2.ZERO,radius*(0.35+0.9*t),0,TAU,24,Color(tint,(1.0-t)*0.8),0.68,true)
-	for i in [-2, -1, 1, 2]:
-		var ray := Vector2.UP.rotated(i * 0.76) * radius
-		marker.draw_line(ray * (0.15 + t), ray * (0.75 + t * 0.5), Color(tint, 1.0 - t), 1.15 - 0.75 * t, true)
+	var fade := 1.-t
+	var spread := 1.-fade*fade
+	marker.draw_circle(Vector2.ZERO,radius*(.7+spread),Color(tint,.27*fade))
+	marker.draw_arc(Vector2.ZERO,radius*(.4+spread),-PI-.4,.4,32,Color(tint,fade),1.25*fade,true)
+	for i in range(-3,4):
+		var dir := Vector2.UP.rotated(i*.58)
+		var reach := radius*(2. if i%2 == 0 else 1.25)
+		var tip := dir*reach*(.38+spread)
+		marker.draw_line(tip-dir*reach*.62*fade,tip,Color(tint,fade),1.6*fade,true)
+		marker.draw_circle(tip,.72*fade,Color.WHITE)
 	const Style := preload("res://factory/interface_finish.gd")
 	Style.spark(marker, Vector2.ZERO, radius * (1.0 - t), tint)
 	Style.spark(marker, Vector2.ZERO, radius * 0.62 * (1.0 - t), Color.WHITE)
@@ -277,19 +294,26 @@ func draw_swing(marker: Node2D) -> void:
 		return
 	var punch := swing == Move.PUNCH
 	var phase := 1.0 - swing_left / swing_seconds()
-	var extension := sin(PI * pow(phase, 0.7))
 	marker.draw_set_transform(Vector2.ZERO, swing_angle - marker.global_rotation)
 	if punch and gun_rank:
 		var tint: Color = Firearm.TINT[gun_rank]
 		var recoil: float = Firearm.RECOIL[gun_rank]
-		var muzzle := Vector2(0,-[0.0,12.0,16.0,20.0][gun_rank] + extension*recoil)
+		var muzzle := Vector2.UP*muzzle_offset()
 		marker.draw_line(Vector2(0,-4),muzzle,Color("#19223b"),4.2,true)
 		marker.draw_line(Vector2(0,-5),muzzle,tint,1.7,true)
 		var flare := 1.0-phase
-		marker.draw_circle(muzzle,4.5*flare,Color(tint,flare*.6))
-		marker.draw_line(muzzle,muzzle+Vector2.UP*(6.0+recoil*3)*flare,Color.WHITE,2*flare,true)
+		var bore := 3.2 if gun_rank == Firearm.SNIPER else 2.35
+		var heat := flare*flare
+		marker.draw_line(muzzle-Vector2.RIGHT*bore,muzzle+Vector2.RIGHT*bore,tint,1.2,true)
+		marker.draw_circle(muzzle,(5.+recoil)*flare,Color(tint,heat*.4))
+		var flame := muzzle + Vector2.UP*(8.+recoil*2.)*flare
+		marker.draw_colored_polygon(PackedVector2Array([muzzle-Vector2.RIGHT*bore,flame,muzzle+Vector2.RIGHT*bore]),Color("#fffff1",flare))
 		for side in [-1,1]:
-			marker.draw_line(muzzle,muzzle+Vector2(5*side,-3)*flare,tint,flare,true)
+			var dir := Vector2(side*.85,-.53)
+			var at := muzzle+dir*(1.-heat)*(5.+recoil)
+			marker.draw_line(at,at+dir*4.*flare,Color(tint,flare),1.35*flare,true)
+		if gun_rank == Firearm.SNIPER:
+			marker.draw_arc(muzzle,4.+13.*(1.-heat),-2.9,-.24,28,Color(tint,flare),1.35*flare,true)
 		var casing := Vector2(3+phase*11,-8+phase*9-sin(phase*PI)*4)
 		marker.draw_line(casing,casing+Vector2.from_angle(phase*9)*2,Color("#ffcf76"),1.15,true)
 		return
@@ -303,21 +327,34 @@ func draw_swing(marker: Node2D) -> void:
 			marker.draw_circle(palm,1.8,Color("#e0ffff"))
 		return
 	var base := Vector2(3.8 * hand_side if punch else 1.5, -4.2)
-	var tip := Vector2(base.x * (1.0 - extension), -6.6 - (swing_reach - 6.6) * extension)
+	# Contact resolves on the first frame. Lead with the strike, then retract.
+	var reach := swing_reach
+	if contact_point.is_finite():
+		reach = minf(reach,marker.global_position.distance_to(contact_point))
+	var extension := 1.-smoothstep(.24,1.,phase)
+	var tip := Vector2(base.x * (1.0 - extension), -lerpf(5.,reach,extension))
 	var ink := Color("#192632")
 	var color := Color("#ffe1ac") if punch else Color("#9de1dc")
 	var width := 2.5 if punch else 3.5
 	if punch:
 		for side in [-1,1]:
 			var offset := Vector2(side*2.7,0)
-			marker.draw_line(base+offset*1.6,tip+offset,Color(color,extension*0.84),0.7,true)
+			var tail := base+offset*(1.7+phase)
+			marker.draw_line(tail,tip+offset,Color(FIST,extension*.45),2.,true)
+			marker.draw_line(tail.lerp(tip+offset,.28),tip+offset,Color(color,extension),.75,true)
+		marker.draw_arc(tip,3.+phase*4.,-2.75,-.39,16,Color(FIST,extension),.94,true)
 	else:
-		var reach := tip.length()
-		var start := -2.7+phase*1.3
-		var end := start+0.22+extension*1.25
-		marker.draw_arc(Vector2.ZERO,reach,start,end,22,Color(color,extension*0.25),3.2,true)
-		marker.draw_arc(Vector2.ZERO,reach,start,end,22,Color(color,extension),1.1,true)
-		marker.draw_arc(Vector2.ZERO,reach*0.78,start+0.18,end,18,Color(Color.WHITE,extension*0.8),0.55,true)
+		var follow := smoothstep(.04,.8,phase)
+		var end := -PI*.5+1.03*follow
+		var start := end-1.75*(1.-phase)
+		tip = Vector2.from_angle(end)*tip.length()
+		# Taper the wake into the heel instead of drawing a full attack sector.
+		for i in 8:
+			var u := (i+1.)/8.
+			var a := lerpf(start,end,u)
+			marker.draw_arc(Vector2.ZERO,reach,a-(end-start)/8.,a,4,Color(HEEL,extension*u*.42),1.+u*4.,true)
+		marker.draw_arc(Vector2.ZERO,reach,start,end,26,Color(HEEL,extension),1.1,true)
+		marker.draw_arc(Vector2.ZERO,reach*.82,lerpf(start,end,.28),end,18,Color(Color.WHITE,extension*.88),.64,true)
 	marker.draw_line(base, tip, ink, width + 1.2, true)
 	marker.draw_line(base, tip, color, width, true)
 	if punch:

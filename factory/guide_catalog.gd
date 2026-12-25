@@ -35,7 +35,7 @@ static func entries(page: Page, touch := OS.has_feature("mobile")) -> Array:
 				traits.append({"title":Build.TRAITS[i], "group":stat + "特质",
 					"icon":Strip.status_icon(Strip.first_trait + i),
 					"facts":{"基础配点":"%s %d 点" % [stat,points], "解锁方式":"天赋配置"},
-					"sections":{"效果":Build.DETAILS[i], "如何解锁":"只有基础配点计入解锁条件。"}})
+					"sections":{"效果":Build.trait_detail(i), "如何解锁":"只有基础配点计入解锁条件。"}})
 			return traits
 		_:
 			var effects := []
@@ -87,7 +87,7 @@ const BINDINGS := {
 	Kind.LEATHER_ANKLE_CUFFS:["脚踝", "戴上后自动上锁，腿部束缚升至 2 级。挣扎耐久超过初始值时，双脚会被绑在一起。", "耐久降回 100% 后，双脚可以分开。踝铐仍在，无法滑脱。"],
 	Kind.LATEX_SUIT:["全身", "束住双臂、双手和双腿。脚踝紧并，脚掌和脚趾仍可活动。脱下后才能操作内层装备。", "前后颈的拉链可分别上锁。任选未上锁的一侧朝向挂钩，蹲下勾中位或坐下勾低位，再起身拉开。力量达到 10 时，也能站着勾高位，持续移动扯开。"],
 	Kind.LATEX_SUIT_II:["全身", "从口部包到脚趾，自带高跟鞋效果，体力恢复速度降低 40%。脚趾拘束具可穿在衣内。", "用锐利的针或拘束盒掉落的锋利铁片刺破手腕、手掌或手指处。漏气后变为贴身，可挣扎或切割手部，无法滑脱。"],
-	Kind.HIGH_HEELS:["足部 · 鞋履", "无法用脚拿道具。跳跃距离减半，换姿势的时间和每跳积累的摔倒值翻倍。", "无锁时可滑脱或解开。锁住后仍可切断。穿鞋时会取下脚掌和脚趾上的拘束具，鞋外仍能绑脚掌带。"],
+	Kind.HIGH_HEELS:["足部 · 鞋履", "无法用脚拿道具。跳跃距离减半，换姿势的时间和每跳积累的摔倒值翻倍。", "无锁时可滑脱或解开。锁住后仍可切断。高跟鞋陷阱会取下脚掌和脚趾上的拘束具。收押时可在鞋外保留脚掌拘束。"],
 	Kind.CHASTITY_BELT:["小穴外、后庭外", "戴上即锁。小穴和后庭不能加装装备，内部装备无法取出。外置震动棒的快感减半。", "先开锁，再用手解开。行动不便降至低或双臂自由时可操作。"],
 	Kind.CROTCH_ROPE:["小穴外、后庭", "取出内部装备前需先解开。消耗体力时，刺激强度受敏感度和绳结松紧影响。", "双臂自由时可从任一部位解开。手掌和手指都能活动时可挣扎。可切断，不能滑脱。"],
 	Kind.CROTCH_BELT:["小穴外、后庭", "取出内部装备前需先解开。消耗体力会触发刺激，强度受敏感度和皮带紧度影响。", "双臂自由时可从任一部位徒手解开。有锁先开锁。手掌和手指都能活动时可挣扎。可切断，不能滑脱。"],
@@ -230,7 +230,7 @@ static func _items() -> Array:
 		var enemy := "无人机" if rarity == Loot.Item.Rarity.UNCOMMON else "拘束盒"
 		result.append(_item(shard,"道具 · 切割",{"使用次数":"1 次","堆叠":"最多 3 片"},
 			{"用途":shard.inspection_note,"获取":"每次击毁%s掉落 1 片。" % enemy}))
-	result.append(_item(Loot.Needle,"道具 · 刺破",{"使用次数":"不限"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
+	result.append(_item(Loot.Needle,"道具 · 刺破",{"使用次数":"缝纫台的针不限次数，「早有准备」赠送的针只能用一次。"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
 	var knife := Actor.make_magic_knife()
 	result.append(_item(knife,"道具 · 切割",{"使用次数":"%d 次" % knife.maximum_uses},
 		{"用途":"切割效果与锋利的小刀相同。强化魔力刃 1、2 级时，每把分别可用 3、4 次。","获取":"施放魔力刃后在身边拾取，最多同时存在两把，被收走后消失。强化 3 级改为直接切割。"}))
@@ -256,7 +256,7 @@ static func _skills() -> Array:
 			var sections := {}
 			if id == &"breath": sections["基础效果"] = "未堵嘴时，体力恢复 +25%。"
 			elif id == &"blade": sections["生效条件"] = "携带「魔力刃」时生效。"
-			elif id == &"miracle": sections["习得"] = SecurityGuide.IRON_REWARD + "首次解锁时立即变身。"
+			elif id == &"miracle": sections["习得"] = SecurityGuide.iron_reward() + String(TranslationServer.translate("首次解锁时立即变身。"))
 			elif Skills.CONTEXT.has(id): sections["生效条件"] = Skills.CONTEXT[id]
 			for level in range(1,4):
 				sections["%d 级" % level] = Skills.rank_effect(id,level)
@@ -310,7 +310,7 @@ const EFFECTS := {
 	Id.EXHAUSTED:["体力","体力耗尽",Status.IMPACT[Id.EXHAUSTED] + "。","体力超过上限的一半后恢复行动。"],
 	Id.SAGE:["魔法","装备 3 级「性爱魔法？」后达到高潮",Status.IMPACT[Id.SAGE] + "。上限 1 层。","施法仍需魔力、咏唱和冷却。法术生效后消耗。"],
 	Id.AROUSAL:["快感","快感超过 50%","力量和灵巧各降 1 点。快感达到上限的 60%、70%、80%、90% 时各再降 1 点。未装备「性爱魔法？」时，施法成功率也会下降。","暂停会增加快感的动作，或施放净心咒。"],
-	Id.CLIMAX:["快感","快感达到上限","基础持续 5 秒，期间无法行动。快感默认清零，选择「余温」后保留上限的 10% 或 20%。","高潮声会引来敌人，假阳具口球可将音量从大降至中。"],
+	Id.CLIMAX:["快感","快感达到上限","基础持续 5 秒，期间无法行动。快感默认清零，选择「余温」后保留上限的 10% 或 20%。","指针进入绿区时按一下，忍住后只发出小声。口球和累计次数会增加难度。出现「忍不住了」时次数清零。"],
 	Id.AFTERGLOW:["快感","高潮结束","基础持续 30 秒。超出快感上限的比例越高，高潮和余韵持续越久。快感增量、体力上限、移速和体术伤害减半，体术攻击间隔 +50%。","余韵期间，坐着或躺着挪动同样的距离不会额外消耗体力。"],
 	Id.CORNER:["环境","部位接触尖锐角落","接触部位挣扎时力量 +%d。" % Actor.CORNER_STRENGTH,"让目标部位贴近床角或有棱角的门把手。"],
 	Id.OIL:["道具","拘束具已润滑","接下来 3 次有效滑脱的伤害翻倍。","选中润滑过的拘束具，点状态图标查看剩余次数。"],

@@ -61,7 +61,7 @@ func check_original_pages() -> void:
 	check(Guide.entries(Guide.Page.EFFECTS).size()==Guide.Status.NAMES.size(),"guide effect coverage")
 	for touch in [false,true]:
 		var help := str(Guide.entries(Guide.Page.HELP,touch))
-		check("危险值翻倍" in help and not "掉率翻倍" in help and "下次多用 3 分钟" in help, "guide difficulty and repeat repair")
+		check("危险值 +40" in help and not "掉率翻倍" in help and "下次多用 3 分钟" in help, "guide difficulty and repeat repair")
 		check("1%、3%、10%" in help and "30%、40%、55%" in help, "guide base supply odds")
 
 func run() -> void:

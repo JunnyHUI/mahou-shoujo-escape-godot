@@ -83,10 +83,16 @@ signal item_taken(item: Actor.Item)
 signal restocked
 var loot: Array[Actor.Item] = []
 var _pickup_pulse := 0.0
-var contents_seen := false
+# Track actual loot, not row positions: pickups and surveys can change row order.
+var seen_loot := {}
+var contents_seen: bool:
+	get: return not loot.is_empty() and loot.all(has_seen)
 var opened_once := false
 var searched:=false
 var searchable:=false
+
+func has_seen(item: Actor.Item) -> bool:
+	return seen_loot.has(item)
 
 # Keep equal grades in their original order, including priority keys.
 static func order_by_grade(entries: Array) -> void:

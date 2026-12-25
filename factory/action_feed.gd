@@ -36,6 +36,7 @@ func configure(player: Actor, source: Portrait, anchor: Control, modals: Array[C
 	commands = anchor
 	windows = modals
 	actor.pleasure.climax.connect(_on_climax)
+	actor.pleasure.voice_resolved.connect(_voice_result)
 	for window in windows:
 		window.visibility_changed.connect(_sync_visibility)
 	_sync_visibility()
@@ -51,9 +52,11 @@ func _sync_visibility() -> void:
 func _on_climax(_scale: float) -> void:
 	# Clear earlier speech on the same beat as the interruption.
 	clear_messages()
+	portrait.refresh_expression(actor.body)
+
+func _voice_result() -> void:
 	var muffled := actor.body.effective_gag() != null
 	var pool := &"climax_muffled" if muffled else &"climax"
-	portrait.refresh_expression(actor.body)
 	climax_line_selected.emit(_pick_spoken(pool, Actor.Pleasure.ExpressionStage.BREATHLESS, muffled))
 
 func report(words: String, cue: StringName) -> void:

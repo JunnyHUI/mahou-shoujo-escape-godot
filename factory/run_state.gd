@@ -33,7 +33,7 @@ const TRANSFER := ["_transfer_source","transfer_destination","transfer_progress"
 const FIELD_ACTION := ["slot","method","progress","_base_duration","_tool_source","_channel_oiled","_channel_started","_muscle_used"]
 const CAST := ["_paid_mana","_arm_method","_arm_chance","cast_progress","_cast_location","_cast_slot","bolt_charge","bolt_front","bolt_aim"]
 const TECHNIQUES := ["rounds","reloading","burst_index","reset_left","ranged","empowered","swing_ranged","swing_strong","wave_left","punch_left","kick_left","kick_duration","swing","swing_left","swing_angle","swing_reach","hand_side"]
-const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration","after_left","_next_after","calm_left","calm_rate"]
+const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration","climax_count","voice","voice_masked","voice_window","voice_stop","after_left","_next_after","calm_left","calm_rate"]
 const WEAR := ["worn_fit","navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
 const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","direct_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
 	"spotted_for","memory_left","last_seen","noise_epoch","sound_origin","_look_time","_blocked_time","hunt_route","hunt_stop","hunt_lap","hunt_anchor","attack_wait","_box_remote",
@@ -72,7 +72,7 @@ static func capture(stage) -> Dictionary:
 		"custody_count":stage.custody_count,
 		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
 		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
-		"build":{"skill_revision":1,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
+		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	if p.build.progress.preset: data.preset = true
 	# Keep the active rank with the run so a saved finale can resume independently.
 	var miracle_rank: int = p.build.skill(&"miracle")
@@ -198,11 +198,7 @@ static func prepare(stage) -> void:
 	p.build.sensitivity.assign(data.build.sensitivity)
 	p.build.extra_spell_slots = data.build.get("extra_spell_slots",0)
 	p.build.restore_slots(data.build.get("extra_slots",0))
-	p.build.loadout.clear()
-	for path in data.build.spells:
-		for spell in p.Talents.OPTIONS:
-			if spell.resource_path == path:
-				p.build.equip(spell,true)
+	p.build.restore_spells(data.build.spells)
 
 # Keep the middle site's equipment when both legacy slots were occupied.
 const OLD_ARM := &"upper_arm_top"
@@ -332,6 +328,10 @@ static func restore(stage) -> void:
 	stage.camera.force_update_scroll()
 	Survey.restore(stage,book,data.survey)
 	stage.perception.directions.restore(stage,data.get("directions",{}))
+	# Legacy saves can still target deployed turrets. Resolve indices before retiring them.
+	var encounter = stage.get_node("PatrolEncounter")
+	if encounter.iron_unit and encounter.iron_unit.health == 0:
+		encounter.clear_iron_turrets()
 	var uses: int = data.actor.values.get("blade_uses",0)
 	if uses > 0 and not stage.player.has_magic_knife():
 		stage.player.conjure_knife(uses)
@@ -424,7 +424,11 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	if not data.has("cast"):
 		return
 	var cast: Dictionary = data.cast
-	for spell in [p.PERCEPTION,p.BOLT,p.UNLOCK] + p.build.loadout:
+	# A legacy spell trimmed by the new reserve can finish its already-started cast.
+	var spells: Array = p.build.loadout
+	if data.build.get("skill_revision",0) < Slots.SKILL_REVISION and p.build.skills.has(&"firearms"):
+		spells = p.Talents.spells_from_paths(data.build.spells)
+	for spell in [p.PERCEPTION,p.BOLT,p.UNLOCK] + spells:
 		if spell.resource_path == cast.spell:
 			p.casting = spell
 			break
@@ -642,7 +646,8 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p._last_stamina_limit = p.stamina_limit
 	p.set_block_signals(true)
 	_put(p,VITALS,data.values)
-	p.miracle_time = minf(p.miracle_time,p.build.Skills.MIRACLE_SECONDS)
+	p.mana_stored = minf(p.mana_stored,p.mana_storage_capacity)
+	p.miracle_time = minf(p.miracle_time,p.build.Skills.MIRACLE_SECONDS[body.miracle_rank])
 	# Older saves started this timer while the effect was still active.
 	if p.pleasure.calm_left > 0.0:
 		p.spell_cooldowns.erase(p.Talents.CALM.resource_path)
@@ -652,6 +657,11 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	_put(p.balance,BALANCE,data.balance)
 	p.balance.set_block_signals(false)
 	_put(p.techniques,TECHNIQUES,data.cooldowns)
+	if p.build.skills.has(&"firearms") and not p.techniques.gun_rank:
+		p.techniques.rounds = 0
+		p.techniques.reloading = false
+		p.techniques.burst_index = 0
+		p.techniques.reset_left = 0.0
 	p.spell_rng.state = data.rng[0]
 	p.pleasure.rng.state = data.rng[1]
 	p.balance.rng.state = data.rng[2]
@@ -701,7 +711,8 @@ static func _world(stage,book: Items) -> Dictionary:
 	for door in stage.alarm_gates:
 		w.gates[door.access_code] = stage.alarm_gates[door].capture()
 	for box in stage.containers:
-		w.boxes.append({"at":box.position,"kind":box.kind,"loot":book.list(box.loot),"searched":box.searched,"contents_seen":box.contents_seen,"opened_once":box.opened_once})
+		w.boxes.append({"at":box.position,"kind":box.kind,"loot":book.list(box.loot),"searched":box.searched,"contents_seen":box.contents_seen,"opened_once":box.opened_once,
+			"seen_loot":book.list(box.loot.filter(box.has_seen))})
 	w.stools = stage.stools.map(func(stool): return stool.position)
 	for door in stage.openables:
 		var row := {"breached":door.breached,"lock":door.has_lock,"open":door.opened,"offset":_door_offset(door)}
@@ -730,7 +741,12 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 		var box = stage.containers[i]
 		box.loot.assign(book.resolve(w.boxes[i].loot))
 		box.searched = w.boxes[i].searched
-		box.contents_seen = w.boxes[i].get("contents_seen", false)
+		box.seen_loot.clear()
+		var observed = w.boxes[i].get("seen_loot",[])
+		if observed is Array:
+			for item in box.loot:
+				if w.boxes[i].get("contents_seen",false) or book.id(item) in observed:
+					box.seen_loot[item] = true
 		if not w.boxes[i].has("contents_seen"):
 			preload("res://search_fixture.gd").order_by_grade(box.loot)
 		box.queue_redraw()
@@ -809,6 +825,8 @@ static func _shift(stage,book: Items) -> Dictionary:
 		"visitor":units.find(e._visitor),
 		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[]}
 	if not e.mount_indices.is_empty(): data.mount_indices = e.mount_indices.duplicate()
+	if not e.iron_mounts.is_empty():
+		data.iron_sites = e.iron_mounts.map(func(mount): return mount.global_position)
 	for mount in e.turrets:
 		data.turrets.append(_take(mount, mount.SAVE_FIELDS))
 	data.destroyed = e.destroyed
@@ -870,6 +888,8 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 		mount.apply_alert(e.alert.tier)
 		if i < mounts.size():
 			_put(mount, mount.SAVE_FIELDS, mounts[i])
+			# Earlier deployments used the same health pool as fixed turrets.
+			mount.health = mini(mount.health, mount.max_health)
 			mount.restore_flight(mounts[i])
 	_put(e.security,e.security.SAVE_FIELDS,data.get("security",{}))
 	# Old saves counted objects. Rebuild both snapshots after slot migrations,

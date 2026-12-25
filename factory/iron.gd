@@ -1,6 +1,6 @@
 extends "res://factory/patrol.gd"
 
-enum Act { FREE, CLAW, SWEEP, PULSE, WINDUP, CHARGE, HOLD, BREACH, JAB, LEAD, HAMMER, ANCHOR }
+enum Act { FREE, CLAW, SWEEP, PULSE, WINDUP, CHARGE, HOLD, BREACH, JAB, LEAD, HAMMER, ANCHOR, DEPLOY, RETRACT }
 const Openable := preload("res://factory/openable.gd")
 const Lanes := preload("res://factory/iron_lanes.gd")
 const MAX_HP := 360
@@ -26,6 +26,8 @@ var tactical_state: Dictionary:
 var shield_source := Vector2.ZERO
 const SHIELD_DURATION := 5.0
 const SHIELD_COOLDOWN := 10.0
+const DEPLOY_WINDUP := 2.0
+const DEPLOY_RECOVERY := 1.25
 const SHIELD_HALF := PI/3
 const SHIELD_RADIUS := 23.0
 const TIMERS := ["shield_left","shield_cooldown","peek_left","overheat","interrupt_guard","rest","idle_heat","lane_wait","withdraw","lure_time","peace"]
@@ -39,6 +41,7 @@ var idle_heat := 0.0
 var shield_road := Vector2.ZERO
 var shield_left := 0.0
 var shield_cooldown := 0.0
+var deploy_pending := false
 var peek_left := 0.0
 var peek_road := Vector2.ZERO
 var peek_out := false
@@ -61,14 +64,15 @@ var _last_point := Vector2.INF
 const IronArt := preload("res://factory/iron_art.gd")
 const GraspUI := preload("res://factory/capture_arm_controls.gd")
 const REQUIRED_FIELDS := ["act","left","aim","cycle","upgrade","capture","hp","turn","fault","introduced","distant"]
-const FIELDS := REQUIRED_FIELDS + TIMERS + ["tactical_state","shield_source","shield_road","peek_road","peek_out","peek_count","watch_point","recovery","phase","heat","cooldowns","misses","follow","fooled","last_move","prior_move","decoy_lost","recognized_decoy"]
+const FIELDS := REQUIRED_FIELDS + TIMERS + ["tactical_state","shield_source","shield_road","deploy_pending","peek_road","peek_out","peek_count","watch_point","recovery","phase","heat","cooldowns","misses","follow","fooled","last_move","prior_move","decoy_lost","recognized_decoy"]
 const CHARGE_SPEED := 210.0
 const WINDUP_TIME := .9
 const STRIKE_TIME := .72
 const CLAW_RADIUS := 12.0
 const SWEEP_RADIUS := 47.0
 const PULSE_RADIUS := 96.0
-const RECOVERY_PER_SECOND := 3.0
+const RECOVERY_DELAY := 8.0
+const RECOVERY_PER_SECOND := 6.0
 const HP := [24.0,24.0]
 const INTERVAL := [4.0,3.0]
 var tier: int:
@@ -114,6 +118,9 @@ static func valid_state(state: Variant, door_count: int) -> bool:
 	var recharge = state.get("shield_cooldown",0.0)
 	if shield>SHIELD_DURATION or recharge>SHIELD_COOLDOWN or shield>recharge: return false
 	if shield>0 and not state.has("shield_road"): return false
+	if not state.get("deploy_pending",false) is bool: return false
+	if state.act in [Act.DEPLOY, Act.RETRACT]:
+		if state.get("deploy_pending",false) or state.left>(DEPLOY_WINDUP if state.act==Act.DEPLOY else DEPLOY_RECOVERY): return false
 	if state.get("heat",0.0)>100 or state.get("overheat",0.0)>5: return false
 	if not state.get("phase",1) is int or state.get("phase",1) not in [1,2,3]: return false
 	for key in ["misses","fooled"]:
@@ -180,7 +187,8 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, source :=
 			interrupt_guard = 3
 	if fault > 0 or overheat > 0: damage = roundi(damage*1.5)
 	if health <= damage or knock_down:
-		shield_left = 0
+		if health <= damage or act not in [Act.DEPLOY,Act.RETRACT]: shield_left = 0
+		deploy_pending = false
 		release()
 	super(damage,knock_down,duration,source)
 	if health > 0 and phase_for_health() > phase:
@@ -294,6 +302,7 @@ func lose_actor() -> void:
 	super()
 
 func disengage() -> void:
+	deploy_pending = false
 	if act!=Act.FREE: release()
 	_end_pursuit()
 	super()
@@ -302,8 +311,9 @@ func _physics_process(delta: float) -> void:
 	_art.advance(delta)
 	if shield_left>0:
 		shield_left = maxf(0,shield_left-delta)
-		if down_left>0 or not encounter.can_engage() or act==Act.HOLD or (shield_road!=Vector2.ZERO and sees_actor() and not _near_lane(shield_road)):
+		if not encounter.can_engage() or act==Act.HOLD or (shield_road!=Vector2.ZERO and sees_actor() and not _near_lane(shield_road)):
 			shield_left = 0
+	if shield_left<=0: deploy_pending = false
 	shield_cooldown = maxf(0,shield_cooldown-delta)
 	tactics.advance(self,delta)
 	fault = maxf(0,fault-delta)
@@ -360,8 +370,8 @@ func _recover(delta: float) -> void:
 		recovery = 0.0
 		peace = 0
 		return
-	peace = minf(10+delta,peace+delta)
-	recovery += clampf(peace-10,0,delta) * RECOVERY_PER_SECOND
+	peace = minf(RECOVERY_DELAY+delta,peace+delta)
+	recovery += clampf(peace-RECOVERY_DELAY,0,delta) * RECOVERY_PER_SECOND
 	var gain := floori(recovery + 0.000001)
 	if gain == 0: return
 	health = mini(max_health,health + gain)
@@ -375,25 +385,38 @@ func shield_axis() -> Vector2:
 func _near_lane(road: Vector2) -> bool:
 	return lanes.mouth(actor.global_position)==road or lanes.at_entrance(road,actor.global_position)
 
-# Lane bait and stalled pursuit consume the same defensive cooldown.
-func on_lane_hit(travel: Vector2) -> void:
-	if shield_cooldown>0 or peek_count<1 or health<=0 or down_left>0 or act==Act.HOLD or pursuing_decoy: return
-	if not encounter.can_engage() or (withdraw<=0 and mode not in [Mode.CHASE,Mode.SEARCH]): return
-	if not _near_lane(peek_road): return
-	var axis := global_position.direction_to(lanes.edges[peek_road])
-	if axis.dot(-travel.normalized()) < cos(SHIELD_HALF)-.00001: return
-	raise_shield(lanes.edges[peek_road],peek_road)
+# Resolve the triggering hit first. A lane shield still watches its entrance.
+func on_ranged_hit(travel: Vector2) -> void:
+	if health<=0 or down_left>0 or act==Act.HOLD or not encounter.can_engage(): return
+	var incoming := -travel.normalized()
+	var road := Vector2.ZERO
+	if peek_count>0 and _near_lane(peek_road):
+		var axis := global_position.direction_to(lanes.edges[peek_road])
+		if axis.dot(incoming)>=cos(SHIELD_HALF)-.00001: road = peek_road
+	var source := global_position + incoming * maxf(SHIELD_RADIUS,global_position.distance_to(actor.global_position))
+	if raise_shield(source,road):
+		# The shield is immediate. Finish a committed strike before deploying.
+		deploy_pending = true
+		if act==Act.FREE and special.phase==special.Phase.IDLE: _begin_deployment()
 
-func raise_shield(source: Vector2, road := Vector2.ZERO) -> void:
-	if shield_cooldown>0 or source==global_position: return
+func _begin_deployment() -> void:
+	deploy_pending = false
+	act = Act.DEPLOY
+	left = DEPLOY_WINDUP
+	aim = shield_axis()
+	follow = false
+
+func raise_shield(source: Vector2, road := Vector2.ZERO) -> bool:
+	if shield_cooldown>0 or source==global_position: return false
 	shield_road = road
 	shield_source = source
 	shield_left = SHIELD_DURATION
 	shield_cooldown = SHIELD_COOLDOWN
+	return true
 
 # Clip to the first solid obstacle before testing the exposed arc.
 func shield_contact(start: Vector2, end: Vector2) -> Vector2:
-	if shield_left<=0 or start==end or down_left>0 or health<=0: return Vector2.INF
+	if shield_left<=0 or start==end or health<=0: return Vector2.INF
 	# The chassis moves before projectiles and can sweep the rim over a shot.
 	var from := start
 	var inside := start.distance_squared_to(global_position)<SHIELD_RADIUS*SHIELD_RADIUS
@@ -551,6 +574,7 @@ func _scan_sighting(_offset: Vector2, heading: float, delta: float) -> void:
 	_animate_travel(delta,0.0)
 
 func _update_behavior(delta: float) -> void:
+	if deploy_pending and act==Act.FREE: _begin_deployment()
 	if act == Act.FREE:
 		if rest > 0 or _guard_lane(delta) or tactics.steer(self,delta): return
 		super(delta)
@@ -560,6 +584,16 @@ func _update_behavior(delta: float) -> void:
 		return
 	var active_delta := minf(left,delta)
 	left = maxf(0,left-delta)
+	if act in [Act.DEPLOY, Act.RETRACT]:
+		if left<=.000001:
+			if act==Act.DEPLOY:
+				act = Act.RETRACT
+				left = DEPLOY_RECOVERY
+				encounter.deploy_iron_turret(global_position)
+			else:
+				act = Act.FREE
+				left = 0.0
+		return
 	var offset := actor.global_position-global_position
 	if act == Act.BREACH:
 		if panel.opened: tactics.opened(self,panel)
@@ -692,6 +726,7 @@ func _resolve_strike(offset: Vector2) -> void:
 				_art.resolve(self,actor.global_position,true)
 				grab()
 				if act == Act.HOLD:
+					encounter.report_device_hit(12.0)
 					misses = 0
 					return
 			_art.resolve(self,global_position+aim,false)
@@ -702,6 +737,7 @@ func _resolve_strike(offset: Vector2) -> void:
 				actor.cancel_cast()
 				actor.mana = maxf(0,actor.mana-15)
 				actor.delay_active_spells(2)
+				encounter.report_device_hit(15.0)
 		Act.SWEEP,Act.HAMMER:
 			var slam := act==Act.HAMMER
 			_strike_patrols()
@@ -732,6 +768,8 @@ func claw_width() -> float:
 	return 7.0 if act == Act.JAB else CLAW_RADIUS
 
 func windup_time() -> float:
+	if act==Act.DEPLOY: return DEPLOY_WINDUP
+	if act==Act.RETRACT: return DEPLOY_RECOVERY
 	return MOVES[act].x if MOVES.has(act) else STRIKE_TIME
 
 func charge_duration() -> float:

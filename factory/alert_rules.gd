@@ -81,9 +81,10 @@ func opening(body: Body, selection: Dictionary, run_seed: int) -> void:
 	finish_order(body,roll)
 	order={}
 
-func finish_order(body: Body, roll: RandomNumberGenerator) -> void:
+func finish_order(body: Body, roll: RandomNumberGenerator, shoes_pending := false) -> void:
 	if order.is_empty(): return
 	var original_suit:=body.binding_at(Binding.SUIT_FRONT)
+	var shoes_issued := tier == 3 and not body.sealed_suit and not shoes_pending
 	if original_suit and order.has("repeat"):
 		body._remove_binding(Binding.SUIT_FRONT,&"")
 	var kinds := {
@@ -99,9 +100,20 @@ func finish_order(body: Body, roll: RandomNumberGenerator) -> void:
 			kinds[slot]=current.kind
 		elif slot == &"armbinder" and body.primary_family == Binding.Family.ROPE:
 			kinds[slot] = choose_sleeve(body,kinds[slot],roll,uniform_grade)
-		if current and slot==&"mouth" and tier==3: continue
+		if current and slot==&"mouth" and (current.kind==Binding.Kind.HARNESS_GAG or _keep_mouthpiece(current)): continue
+		# High alert already issued the shoes before the outer sole layer.
+		if current and slot==&"footwear" and shoes_issued:
+			body.add_lock(slot)
+			continue
 		var locked:=slot==&"footwear" or tier==3 or (current!=null and current.has_lock)
-		body.equip_binding(slot,kinds[slot],false,locked,uniform_grade==3,uniform_grade==4,fit,tier,false,true,roll)
+		var variant := slot==&"mouth" and current!=null and current.dildo_gag
+		var locked_parts: Array[StringName] = []
+		if slot == &"armbinder" and current and current.is_sleeve and not locked:
+			for part in Body.SHOULDERS + Body.BAND_SITES.keys():
+				var strap := body.binding_at(part)
+				if strap and strap.has_lock: locked_parts.append(part)
+		body.equip_binding(slot,kinds[slot],variant,locked,uniform_grade==3,uniform_grade==4,fit,tier,false,true,roll)
+		for part in locked_parts: body.add_lock(part)
 	var pool := Body.LIMBS[1].duplicate()
 	pool.append(&"neck")
 	if body.primary_family==Binding.Family.LEATHER and not body.is_worn(&"armbinder"): pool.append_array(Body.LIMBS[0])
@@ -242,12 +254,14 @@ func _fit_limb(body: Body, point: StringName, rng: RandomNumberGenerator, locked
 # Equipment requests must not collide with egg placement sites in the queue.
 const PULL_FITTING := &"pull_fitting"
 const INSERT_FITTING := &"insert_wand"
+const ROLL_SLEEVE := &"roll_sleeve"
 
 func _uniform_points(body: Body, points: Array, rng: RandomNumberGenerator) -> Array:
 	var result := []
 	for point in points:
 		if point in Binding.PALM_AND_FINGERS:
-			if point == &"palm": result.append_array(_hand_points(body,rng))
+			if point == &"palm":
+				result.append_array(Binding.PALM_AND_FINGERS if order.has("finger") else _hand_points(body,rng))
 		elif point != &"wrist" and _upper_site(body,point):
 			if Upper.WRIST_SLOT in result: continue
 			if _can_add_upper(body, &"wrist" in result, straight_arms):
@@ -268,7 +282,9 @@ func uniform_slots(body: Body, rng := RandomNumberGenerator.new(), recapture := 
 		for limb in Body.LIMBS:
 			for point in limb:
 				if point not in BASE: slots.append(point)
-	if body.fitting_blocked(&"toes"):
+	if order.has("heels") and &"sole" in slots:
+		slots.insert(slots.find(&"sole"), &"footwear")
+	if body.fitting_blocked(&"toes") or order.has("heels"):
 		slots.erase(&"toes")
 	# Only fill vacancies on recapture. Keep each existing unit's clock and battery.
 	if tier >= 2:
@@ -288,7 +304,12 @@ func uniform_slots(body: Body, rng := RandomNumberGenerator.new(), recapture := 
 	# The suit covers the other targets, so it must be fitted last.
 	if sleeve_kind != -1 and not order.has("sleeve"): slots.append(&"armbinder")
 	if value == 100 and not order.has("suit") and not order.has("heels") and not order.has("sleeve"): slots.append(Binding.SUIT_FRONT)
-	return _uniform_points(body,slots,rng)
+	var queue := _uniform_points(body,slots,rng)
+	# Decide before fitting any new arm pieces. The escort saves this queue mid-transfer.
+	if body.primary_family == Binding.Family.LEATHER and &"armbinder" in queue:
+		var keep_inner := recapture and (Body.ARM_COVERAGE.any(body.is_worn) or body.is_worn(&"armbinder"))
+		if not keep_inner and not order.has("finger"): queue[queue.find(&"armbinder")] = ROLL_SLEEVE
+	return queue
 
 func _roll_sleeve(body: Body, kind: int, rng: RandomNumberGenerator) -> int:
 	if kind == Binding.Kind.REINFORCED_ARMBINDER:
@@ -321,6 +342,9 @@ func _roll_collar(rng: RandomNumberGenerator) -> Binding.Kind:
 	if tier >= 2 and rng.randi_range(0,1) == 1: return Binding.Kind.BELL_COLLAR
 	return Binding.Kind.COLLAR
 
+func _keep_mouthpiece(item: Binding) -> bool:
+	return item.kind in [Binding.Kind.MOUTH_PLUG, Binding.Kind.OPENER]
+
 func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerator.new()) -> void:
 	if point == PULL_FITTING:
 		_equip_beads(body,rng,true)
@@ -338,11 +362,25 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 	if point in Binding.EGG_SITES:
 		body.equip_egg(point, tier,true)
 		return
+	var roll_sleeve := point == ROLL_SLEEVE
+	if roll_sleeve: point = &"armbinder"
+	var current := body.binding_at(point)
+	var locked := tier == 3 or (current != null and current.has_lock)
+	if current and current.kind == Binding.Kind.LEATHER_ANKLE_CUFFS:
+		body.add_lock(point)
+		return
 	if _random_site(point):
 		var incoming := point == &"wrist" and tier >= 2 and body.primary_family == Binding.Family.ROPE and _can_add_upper(body,true,tier == 3)
-		_fit_limb(body, point, rng, tier == 3, incoming, false, uniform_grade, value == 100 or order.has("suit") or order.has("heels"))
+		_fit_limb(body, point, rng, locked, incoming, false, uniform_grade, value == 100 or order.has("suit") or order.has("heels"))
+		return
+	# Refitting the base piece would detach the core or cover, or reroll an enchantment.
+	var keep_collar := point == &"neck" and current != null and (current.kind == Binding.Kind.BELL_COLLAR or current.charm != Binding.Charm.NONE)
+	var keep_gag := point == &"mouth" and current != null and (_keep_mouthpiece(current) or body.is_worn(Binding.MUZZLE))
+	if keep_collar or keep_gag:
+		if tier == 3: body.add_lock(point)
 		return
 	var kind := body.default_kind(point)
+	var variant := false
 	match point:
 		Binding.SUIT_FRONT:
 			if body.is_worn(point): return
@@ -350,9 +388,13 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 		&"armbinder":
 			if sleeve_kind == -1: return
 			if body.primary_family == Binding.Family.LEATHER:
-				kind = _roll_sleeve(body,sleeve_kind,rng)
-				var worn := body.binding_at(point)
-				if worn and worn.kind in Binding.REINFORCED_SLEEVES and kind != worn.kind: return
+				if body.wearing_jacket() and sleeve_kind == Binding.Kind.ARMBINDER:
+					kind = Binding.Kind.JACKET
+				elif current and current.kind in Binding.REINFORCED_SLEEVES:
+					kind = current.kind
+				else:
+					# Older escort queues only have the slot name. Keep their existing inner pieces.
+					kind = _roll_sleeve(body,sleeve_kind,rng) if roll_sleeve else sleeve_kind
 			else:
 				kind = choose_sleeve(body,sleeve_kind,rng,uniform_grade)
 		&"nipples":
@@ -360,8 +402,9 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 				_equip_ring(body)
 				return
 		&"mouth":
-			if tier >= 2: kind = Binding.Kind.HARNESS_GAG
-	body.equip_binding(point, kind, point == &"mouth" and tier == 3, tier == 3, uniform_grade==3, uniform_grade==4, fit, tier,false,true,rng)
+			if tier >= 2 or (current and current.kind == Binding.Kind.HARNESS_GAG): kind = Binding.Kind.HARNESS_GAG
+			variant = tier == 3 or (current != null and current.dildo_gag)
+	body.equip_binding(point, kind, variant, locked, uniform_grade==3, uniform_grade==4, fit, tier,false,true,rng)
 
 func apply_uniform(body: Body, rng := RandomNumberGenerator.new(), recapture := false) -> void:
 	body.refill_beads()

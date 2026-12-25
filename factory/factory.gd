@@ -284,7 +284,11 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 	if nearest:
 		# Keep the movement heading and posture footprint independent from the attack.
 		player.techniques.swing_angle = Vector2.UP.angle_to(aim)
-		nearest.take_hit(damage, move == Actor.Techniques.Move.KICK)
+		var kick := move == Actor.Techniques.Move.KICK
+		if kick and nearest is Patrol and player.posture == Actor.Posture.STANDING:
+			nearest.take_hit(damage, true, moves.STANDING_KICK_STUN)
+		else:
+			nearest.take_hit(damage, kick)
 		moves.confirm_hit(origin + aim * best)
 		if nearest is Patrol and move == Actor.Techniques.Move.PUNCH and moves.wave_rank >= 2:
 			nearest.push_back(aim * moves.PUSH_DISTANCE * (2.0 if moves.swing_strong else 1.0))

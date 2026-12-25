@@ -5,6 +5,20 @@ const Terms := preload("res://factory/terms.gd")
 signal changed
 signal value_changed(amount: float)
 signal climax(scale: float)
+signal voice_resolved
+enum Voice { IDLE, WAITING, QUIET, MISSED, OVERWHELMED }
+const VOICE_LIMIT := 1.30
+var climax_count := 0
+const RESTED_WIDTH := 0.50
+const STRAINED_WIDTH := 0.22
+const VOICE_TIMEOUT := 1.75
+const VOICE_MARGIN := VOICE_TIMEOUT * 0.20
+var voice := Voice.IDLE
+var voice_masked := false
+var voice_window := Vector2.ZERO
+var voice_stop := 0.0
+var voice_elapsed: float:
+	get: return lock_duration - lock_left
 enum ExpressionStage { COOL, COMPOSED, SOFT, BREATHLESS, CLIMAX }
 const MAXIMUM := 100.0
 const DECAY_DELAY := 5.0
@@ -83,8 +97,43 @@ func gain(amount: float) -> void:
 		lock_duration = 5.0 * scale
 		lock_left = lock_duration
 		_next_after = 30.0 * scale
+		voice = Voice.WAITING
+		voice_masked = false
 		climax.emit(scale)
+		# Resolve only after the landing has decided whether impact noise takes precedence.
+		if voice_window == Vector2.ZERO:
+			climax_count = 0
+			_resolve_voice(Voice.OVERWHELMED)
+		else:
+			climax_count += 1
 	changed.emit()
+
+# Snapshot the window before stamina is spent. Recovery must not move the target.
+func prepare_voice(stamina_ratio: float, scale: float, gag: float) -> void:
+	var fatigue := 1.0 - clampf(stamina_ratio / 0.75, 0.0, 1.0)
+	var recent := minf(after_left / 30.0, 1.0)
+	var excess := clampf((scale - 1.0) / 0.2, 0.0, 1.0)
+	var prior := mini(climax_count, 10) * 0.03
+	var pressure := 0.5 * fatigue + 0.3 * recent + 0.3 * excess + gag + prior
+	if pressure >= VOICE_LIMIT - 0.000001:
+		voice_window = Vector2.ZERO
+		return
+	var width := lerpf(RESTED_WIDTH, STRAINED_WIDTH, pressure)
+	var start := rng.randf_range(VOICE_MARGIN, VOICE_TIMEOUT - VOICE_MARGIN - width)
+	voice_window = Vector2(start, start + width)
+
+func in_voice_window() -> bool:
+	return voice == Voice.WAITING and voice_elapsed >= voice_window.x - 0.000001 and voice_elapsed <= voice_window.y + 0.000001
+
+func try_quiet() -> void:
+	if voice != Voice.WAITING or lock_left <= 0.0: return
+	_resolve_voice(Voice.QUIET if in_voice_window() else Voice.MISSED)
+	changed.emit()
+
+func _resolve_voice(result: Voice) -> void:
+	voice_stop = minf(voice_elapsed, VOICE_TIMEOUT)
+	voice = result
+	voice_resolved.emit()
 
 func advance(delta: float, restraint_count := 0, decay_factor := 1.0) -> void:
 	var was_marked := mark_left > 0.0
@@ -104,7 +153,10 @@ func advance(delta: float, restraint_count := 0, decay_factor := 1.0) -> void:
 	var was_after := after_left > 0.0
 	var locked_time := minf(delta, lock_left)
 	lock_left = maxf(0.0, lock_left - locked_time)
+	if was_locked and voice == Voice.WAITING and voice_elapsed >= VOICE_TIMEOUT:
+		_resolve_voice(Voice.MISSED)
 	if was_locked and lock_left < 0.000001:
+		voice = Voice.IDLE
 		lock_left = 0.0
 		after_left = _next_after
 	after_left = maxf(0.0, after_left - (delta - locked_time))

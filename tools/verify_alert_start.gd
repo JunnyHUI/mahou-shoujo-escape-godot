@@ -303,8 +303,8 @@ func test_abandon_and_hardcore() -> void:
 	terms.set_alert(40)
 	click(terms.panel.get_node("Hard"))
 	terms.toggle("chase",3)
-	check(terms.summary.total==60 and terms.summary.gains[1].text=="+24.0%","hardcore doubles before step")
-	check(terms.summary.rates[2].text=="25.8%","hardcore media preview")
+	check(terms.summary.total==70 and terms.summary.gains[1].text=="+30.0%","hardcore adds 40 before step")
+	check(terms.summary.rates[2].text=="31.8%","hardcore media preview")
 	click(terms.start)
 	await scene_changed
 	await physics_frame

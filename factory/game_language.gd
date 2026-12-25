@@ -28,7 +28,7 @@ static func _read(table: Translation, path: String) -> void:
 		var row := file.get_line().split("\t")
 		if row.size() <= column or row[0].is_empty() or row[column].strip_edges().is_empty(): continue
 		if note >= 0 and row.size() > note and row[note] == "SKIP": continue
-		table.add_message(row[0], row[column])
+		table.add_message(row[0].replace("\\n","\n"), row[column].replace("\\n","\n"))
 
 static func apply(code: String) -> void:
 	if code != Codes[0] and not _loaded.has(code):

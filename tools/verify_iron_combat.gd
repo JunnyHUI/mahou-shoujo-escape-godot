@@ -159,13 +159,19 @@ func _shoot(s,p,b,kind: String) -> void:
 
 func _shield(s,p,b) -> void:
 	var hp: int = b.health
+	var e = b.encounter
+	var count: int = e.iron_mounts.size()
 	_shoot(s,p,b,"bolt")
 	check(b.health==hp-2 and b.shield_left==5 and b.shield_cooldown==10,"opening bolt hurts and deploys shield")
+	check(e.iron_mounts.size()==count and b.act==b.Act.DEPLOY,"counter starts with a windup")
 	var state = bytes_to_var(var_to_bytes(s.RunState._take(b,b.FIELDS)))
 	check(b.valid_state(state,0),"save active shield")
 	var bad = state.duplicate(true)
 	bad.shield_left = 6.0
 	check(not b.valid_state(bad,0),"reject oversized shield timer")
+	bad = state.duplicate(true)
+	bad.left = b.DEPLOY_WINDUP + .1
+	check(not b.valid_state(bad,0),"reject oversized deployment timer")
 	b.shield_left = 0
 	s.RunState._put(b,b.FIELDS,state)
 	b.restore_ai()
@@ -178,6 +184,17 @@ func _shield(s,p,b) -> void:
 		_shoot(s,p,b,kind)
 		check(b.health==hp-2 and b.recoil==recoil and b._art.block_time>0,"shield intercepts "+kind)
 	check(remaining>0 and b.shield_left==remaining and b.shield_cooldown==cd,"blocked hits cannot extend shield")
+	check(e.iron_mounts.size()==count,"blocked hits do not skip windup")
+	b._update_behavior(b.left-.01)
+	check(e.iron_mounts.size()==count and b.act==b.Act.DEPLOY,"no early deployment")
+	b._update_behavior(.01)
+	check(e.iron_mounts.size()==count+1 and e.iron_mounts.back().global_position==b.global_position and b.act==b.Act.RETRACT,"place exactly once before recovery")
+	var retract = s.RunState._take(b,b.FIELDS)
+	check(b.valid_state(retract,0),"save recovery")
+	b._update_behavior(b.DEPLOY_RECOVERY-.01)
+	check(b.act==b.Act.RETRACT and b.shield_left==remaining,"shield remains up in recovery")
+	b._update_behavior(.01)
+	check(b.act==b.Act.FREE and e.iron_mounts.size()==count+1,"recovery completes without replacement")
 	var origin: Vector2 = b.global_position
 	var axis: Vector2 = b.shield_axis()
 	for degrees in [60,61,90,180]:
@@ -207,7 +224,8 @@ func _shield(s,p,b) -> void:
 	b.restore_ai()
 	b.withdraw = wait
 	b.take_hit(1,false)
-	check(b.health==hp-3,"direct damage ignores shield")
+	check(b.health==hp-3 and b.act==b.Act.DEPLOY,"direct damage ignores shield without interrupting deployment")
+	b.release()
 
 func _peeks(s,p,b) -> void:
 	var roads: Array = b.lanes.edges.keys()
@@ -229,8 +247,28 @@ func _peeks(s,p,b) -> void:
 		p.global_position = pos
 		b._physics_process(dt)
 	check(b.peek_road==road and b.peek_count==0,"first hide and lip jitter do not count")
-	b.on_lane_hit(-inward)
-	check(b.shield_left==0,"no shield on first hide")
+	check(b.shield_left==0,"first hide alone does not trigger a shield")
+	await physics_frame
+	var hp: int = b.health
+	_shoot(s,p,b,"gun")
+	check(b.health==hp-2 and b.shield_left==5 and b.shield_road==Vector2.ZERO,"first ranged hit triggers without peek history")
+	check(b.encounter.iron_mounts.is_empty() and b.act==b.Act.DEPLOY,"gunshot starts deployment")
+	b.take_hit(1,false)
+	check(b.act==b.Act.DEPLOY,"ordinary punch does not cancel")
+	b.interrupt_guard = 1
+	b.take_hit(1,true)
+	check(b.act==b.Act.DEPLOY,"resisted interrupt keeps deployment")
+	b.interrupt_guard = 0
+	b.take_hit(1,true)
+	check(b.act==b.Act.FREE and b.down_left>0 and b.shield_left==5,"successful interrupt cancels deployment only")
+	_shoot(s,p,b,"bolt")
+	check(b.health==hp-5,"shield intercepts during interrupted deployment")
+	b.down_left = 0
+	b.on_ranged_hit(-inward)
+	check(b.act==b.Act.FREE and b.encounter.iron_mounts.is_empty() and b.shield_cooldown==10,"interrupt does not reset recovery")
+	b.shield_left = 0
+	b.shield_cooldown = dt
+	b._physics_process(dt)
 	for i in 3:
 		p.global_position = main if i==1 else lip
 		for j in 3: b._physics_process(dt)
@@ -268,7 +306,7 @@ func _peeks(s,p,b) -> void:
 	b.restore_ai()
 	p.global_position = inside
 	b._physics_process(dt)
-	b.on_lane_hit(-b.shield_axis())
+	b.on_ranged_hit(-b.shield_axis())
 	check(b.shield_left==0,"quick return cannot reset cooldown")
 	check(b.mode==b.Mode.RETURN and b.withdraw>0 and b.watch_point==lookout,"loaded quick return reuses lookout")
 	p.global_position = main

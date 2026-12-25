@@ -11,6 +11,9 @@ const Fixture := preload("res://search_fixture.gd")
 const Brass := Color("#ff9339")
 const Ice := Color("#24ddfc")
 
+var emitters := PackedVector4Array()
+var wall_count := 0
+
 func _ready() -> void:
 	z_index = 3
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -19,6 +22,9 @@ func _ready() -> void:
 	material = additive
 
 func pool(at: Vector2, span: Vector2, color: Color, power: float) -> void:
+	if span.x >= 79 and span.y >= 70:
+		var height := 16. if power < .25 else 12.
+		emitters.append(Vector4(at.x,at.y,-height if color==Brass else height,63. if power < .25 else 74.))
 	var glow := Sprite2D.new()
 	glow.use_parent_material = true
 	glow.texture = Glow
@@ -35,6 +41,7 @@ func lamp(at: Vector2, vertical: bool, warm: bool) -> void:
 	pool(at,Vector2(92,96),hue,.19)
 
 func dress(stage: Node2D, floor_node: Node2D) -> void:
+	wall_count = emitters.size()
 	# Fixed furniture casts onto the floor. The stool's contact shadow travels with the stool.
 	for item in stage.get_children():
 		var bounds: Rect2

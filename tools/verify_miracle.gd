@@ -13,9 +13,12 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		push_error("Miracle: "+label)
 
-func reload_stage(legacy := false) -> void:
+func reload_stage(legacy := false, prior_shift := {}) -> void:
 	var data = bytes_to_var(var_to_bytes(current_scene.RunState.capture(current_scene)))
-	if legacy: data.actor.values.miracle_time = 15.0
+	if legacy:
+		data.actor.values.miracle_time = 15.0
+		data.shift.iron_sites = prior_shift.iron_sites
+		data.shift.turrets.append_array(prior_shift.turrets.slice(-prior_shift.iron_sites.size()))
 	check(Slots._can_restore(data),"valid save")
 	var bad = data.duplicate(true)
 	bad.actor.values.miracle_time = INF
@@ -149,14 +152,18 @@ func run() -> void:
 	b._recover(2.0)
 	check(b.health==b.MAX_HP-12 and b.mode==b.Mode.SEARCH,"no healing while searching")
 	b.disengage()
-	b._recover(10.0)
-	check(b.health==b.MAX_HP-12,"iron waits ten seconds before healing")
+	b._recover(8.0)
+	check(b.health==b.MAX_HP-12,"iron waits eight seconds before healing")
 	for i in 60: b._recover(1.0/60)
-	check(b.health==b.MAX_HP-9,"heal three per second after disengaging")
+	check(b.health==b.MAX_HP-6,"heal six per second after disengaging")
 	b.down_left = 1.0
 	b._recover(1.0)
-	check(b.health==b.MAX_HP-9,"no recovery when down")
+	check(b.health==b.MAX_HP-6,"no recovery when down")
 	b.down_left = 0.0
+	b._recover(7.75)
+	check(b.health==b.MAX_HP-6,"iron restarts the wait after downtime")
+	b._recover(0.75)
+	check(b.health==b.MAX_HP-3,"iron only heals for time past the eight-second delay")
 	b._recover(13.0)
 	check(b.health==b.MAX_HP and b.recovery==0.0,"cap at full health")
 	b.global_position = p.global_position+Vector2.RIGHT*16
@@ -202,8 +209,22 @@ func run() -> void:
 	var profile = p.build.progress
 	var before = profile.archive.coins
 	var hero = s.miracle.hud.hero_voice
+	var fixed: Array = e.turrets.duplicate()
+	for i in 3: e.deploy_iron_turret(b.global_position + Vector2.RIGHT * i * 20)
+	b.take_hit(1,false)
+	check(e.iron_mounts.size()==3,"nonlethal hit leaves deployments intact")
 	var pre_kill := var_to_bytes(s.RunState.capture(s))
+	var retired: Array = e.iron_mounts.duplicate()
+	retired[0].warning_left = .15
+	var disabled := []
+	e.enemy_disabled.connect(func(unit): disabled.append(unit))
 	b.take_hit(999,false)
+	check(disabled==[b] and e.iron_mounts.is_empty(),"only boss grants defeat rewards")
+	for mount in retired:
+		check(mount.is_queued_for_deletion() and not mount.health and not mount.collision_layer and not mount.is_locked() and mount not in e.enemies and mount not in e.turrets,"retire deployment on defeat")
+	for mount in fixed:
+		check(mount in e.enemies and mount in e.turrets and mount.health>0,"fixed gun stays operational")
+	check(not s.RunState.capture(s).shift.has("iron_sites"),"no deployments saved after defeat")
 	b._recover(100.0)
 	check(b.health==0,"no healing after defeat")
 	check(hero.playing and hero.stream.resource_path.ends_with("/miracle/awaken.wav"),"first unlock voice")
@@ -220,17 +241,22 @@ func run() -> void:
 	profile = p.build.progress
 	b = s.get_node("PatrolEncounter").iron_unit
 	check(profile.run_id==same_run and b.health>0 and p.miracle_time==0,"same run before replay kill")
+	check(b.encounter.iron_mounts.size()==3,"restore deployments with live boss")
 	b.take_hit(999,false)
 	check(not p.capture_arm and p.miracle_time==10 and p.body.miracle_rank==1,"replay restores transformation")
 	check(profile.archive.coins==before+10 and profile.tapes==awarded,"replay grants no extra coins or skill progress")
 	await reload_stage()
 	check(current_scene.player.miracle_time>9 and current_scene.player.miracle_time<=10,"restore current transformation")
-	await reload_stage(true)
+	await reload_stage(true,bytes_to_var(pre_kill).shift)
+	check(current_scene.get_node("PatrolEncounter").iron_mounts.is_empty(),"discard orphan deployments from legacy save")
 	s = current_scene
 	p = s.player
 	check(p.body.miracle_rank==1 and p.miracle_time>9 and p.miracle_time<=10,"restore first transformation")
-	p.body.equip_binding(&"mouth")
+	p.body.equip_binding(&"mouth",p.body.Binding.Kind.BALL_GAG)
+	var untie = p.body.Binding.Method.UNTIE
+	check(not p.escape.can_untie(&"mouth") and not p.escape.start(&"mouth",untie),"transformation blocks manual removal after load")
 	p.body.equip_binding(&"wrist")
+	check(not p.escape.can_choose_qte_method(&"wrist",untie),"no manual shortcut inside QTE")
 	var voice = s.miracle.hud.hero_voice
 	var cues := []
 	voice.event_spoken.connect(func(cue,_index,_length): cues.append(cue))
@@ -241,6 +267,10 @@ func run() -> void:
 	check(cues.count(&"gag_on")==1 and p.body.effective_gag()!=null,"one mouth reaction on expiry")
 	check(p.body.binding_at(&"wrist")==gear and gear.durability==original,"same bindings intact")
 	check(not p.starlight,"no charge from restoration")
+	p.body._remove_binding(&"wrist")
+	check(p.escape.can_untie(&"mouth") and p.escape.start(&"mouth",untie),"normal removal resumes after expiry")
+	p.escape.cancel()
+	p.body.equip_binding(&"wrist")
 	p.body._remove_binding(&"mouth")
 	voice.stop()
 	s.miracle.transform_now(true)
@@ -270,6 +300,11 @@ func run() -> void:
 		profile.run_id = "test"+str(count)
 		var rank := 3 if count==6 else 2
 		check(profile.defeat_iron()==rank and p.build.skill(&"miracle")==rank,"learned rank at tape "+str(count))
+		if count==3:
+			s.miracle.gain(100)
+			s.miracle.activate()
+			check(p.body.miracle_rank==2 and p.miracle_time==12.5,"rank two duration")
+			s.miracle.finish()
 		var saved := Progress.new()
 		saved.run_id = profile.run_id
 		check(saved.tapes[&"miracle"]==count and saved.archive.coins==before+10*count and saved.defeat_iron()==0,"one tape and payout per run after reload "+str(count))
@@ -279,9 +314,16 @@ func run() -> void:
 	check(p.starlight==5,"equip charge")
 	p.body._remove_binding(&"wrist",&"escaped")
 	check(p.starlight==13,"escape charge")
+	p.body.equip_binding(&"mouth",p.body.Binding.Kind.BALL_GAG)
+	check(p.escape.can_untie(&"mouth"),"unlocked before transformation")
 	s.miracle.gain(100)
 	s.miracle.activate()
-	check(p.body.miracle_rank==3 and p.miracle_time==10,"manual activation")
+	check(p.body.miracle_rank==3 and p.miracle_time==15.0,"manual activation")
+	var max_rank := s.RunState.capture(s) as Dictionary
+	check(Slots._can_restore(max_rank),"rank three timer allowed")
+	max_rank.actor.values.miracle_time = 15.01
+	check(not Slots._can_restore(max_rank),"reject timer past rank three maximum")
+	check(not p.escape.start(&"mouth",untie),"existing gear cannot be untied during transformation")
 	p.body.equip_binding(&"wrist")
 	check(not p.body.is_worn(&"wrist"),"immunity")
 	s.miracle.activate()
@@ -289,6 +331,7 @@ func run() -> void:
 	check(s.miracle.hud.hero_voice.stream.resource_path.ends_with("/miracle/finale.wav"),"finisher voice")
 	for i in 240: await physics_frame
 	check(not p.body.miracle_rank and not p.finale_time and Engine.time_scale==1,"end")
+	check(not p.body.is_worn(&"mouth"),"finisher still removes unlocked gear")
 	s.reset_after_custody()
 	check(not s.cell_gate.breached,"repair")
 	profile.run_id = "test7"

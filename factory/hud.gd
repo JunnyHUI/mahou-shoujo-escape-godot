@@ -130,8 +130,9 @@ func _ready() -> void:
 	move_child(console, 0)
 	add_child(binding_audio)
 	add_child(preload("res://factory/hop_audio.gd").new(player))
-	player.body.binding_equipped.connect(binding_audio.on_tension)
+	player.body.binding_equipped.connect(binding_audio.on_equipped)
 	player.body.struggle_tension.connect(binding_audio.on_tension)
+	player.body.pull_tension.connect(binding_audio.on_tension)
 	$StruggleTrial.practice_tension.connect(binding_audio.on_tension)
 	add_child(ui_sounds)
 	ui_sounds.field.bind(player)
@@ -191,9 +192,9 @@ func _ready() -> void:
 	$MagicHUD.finding_heading.move_child(findings_lens,1)
 	findings_lens.visible = $MagicHUD.picture.visible
 	add_child(preload("res://factory/pleasure_vignette.gd").new(player.pleasure))
-	var cutin := preload("res://factory/climax_cutin.gd").new(player.pleasure)
+	var cutin := preload("res://factory/climax_cutin.gd").new(player, input_device)
 	add_child(cutin)
-	action_feed.climax_line_selected.connect(cutin.present.bind(player.body))
+	action_feed.climax_line_selected.connect(cutin.present)
 	var pause_menu := preload("res://factory/pause_menu.gd").new()
 	pause_menu.name = "PauseMenu"
 	add_child(pause_menu)

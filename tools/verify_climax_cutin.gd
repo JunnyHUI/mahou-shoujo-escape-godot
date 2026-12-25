@@ -31,7 +31,7 @@ func _play(stage, rope: bool, amount: float) -> void:
 	check(cutin.is_visible_in_tree() and actor.movement_locked, "threshold presents cutin during lock")
 	check(figure.mesh == (cutin.RopeClip if rope else cutin.Clip), "motion follows run material")
 	check(figure.texture == (cutin.RopeAtlas if rope else cutin.Atlas), "atlas matches motion")
-	check(cutin.lettering.text in load("res://factory/action_barks.gd").choices_for(cue, 0), "speech follows mouth state")
+	check(cutin.lettering.text.is_empty() and cutin.prompt.visible, "wait for voice before speaking")
 	check(is_zero_approx(figure._frame), "motion starts at first frame")
 	if rope:
 		check(figure.last_frame == 150 and figure.fps == 30, "rope uses complete five-second motion")
@@ -41,6 +41,8 @@ func _play(stage, rope: bool, amount: float) -> void:
 	for part in [0.24, 0.62, 0.94]:
 		meter.advance(meter.lock_left - duration * (1.0 - part))
 		check(cutin.visible and is_equal_approx(cutin.progress, part), "cutin follows remaining lock")
+		if meter.voice_elapsed >= meter.VOICE_TIMEOUT:
+			check(cutin.lettering.text in load("res://factory/action_barks.gd").choices_for(cue, 0), "speech follows mouth state")
 		var cycles := 1 if rope else maxi(1, roundi(duration * figure.fps / figure.last_frame))
 		var expected := fposmod(part * cycles, 1.0) * float(figure.last_frame)
 		check(is_equal_approx(figure.shader_material.get_shader_parameter(&"motion_frame"), expected), "pose at " + str(part))

@@ -241,7 +241,7 @@ func run() -> void:
 	p.mana=20
 	t.advance(0.01,true)
 	t.cancel_input()
-	check(t.wave_left==2 and p.mana==10 and not t.ready_for(t.Move.PUNCH),"paid once plus cooldown")
+	check(t.wave_left==1.5 and p.mana==10 and not t.ready_for(t.Move.PUNCH),"paid once plus cooldown")
 	var data = State.capture(s)
 	check(Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"save in flight")
 	await scene_changed
@@ -249,7 +249,7 @@ func run() -> void:
 	s=current_scene
 	p=s.player
 	t=p.techniques
-	check(not has_meta(&"load_error") and t.strong_wave and t.ranged and t.wave_left>1.8 and p.pleasure.maximum==160,"restored wave and stats")
+	check(not has_meta(&"load_error") and t.strong_wave and t.ranged and t.wave_left>1.3 and t.wave_left<=1.5 and p.pleasure.maximum==160,"restored wave and stats")
 	post=s.get_node("PracticePost")
 	for i in 24: await physics_frame
 	check(post.hits==1 and post.total_damage>=9,"restored projectile hits once")

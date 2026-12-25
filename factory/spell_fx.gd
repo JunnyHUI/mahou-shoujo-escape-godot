@@ -104,6 +104,9 @@ func _draw() -> void:
 	if actor.casting:
 		draw_set_transform(to_local(actor.global_position))
 		_chant(actor.casting.effect, actor.cast_progress, actor.bolt_charge)
+		if actor.casting == Actor.BOLT:
+			var facing := actor.bolt_aim if not actor.bolt_aim.is_zero_approx() else Vector2.UP.rotated(actor.marker.global_rotation)
+			_charge_orb(facing*12.,actor.cast_progress,actor.bolt_charge)
 		if actor.casting == Actor.BOLT and not actor.bolt_aim.is_zero_approx() and not actor.capture_arm:
 			var dir := actor.bolt_aim
 			var tip := dir*28.0
@@ -189,10 +192,38 @@ func _dissolve(t: float, depleted: bool) -> void:
 	if depleted:
 		_spark(Vector2.ZERO, 5.5 * sin(PI * t), Color(Color.WHITE, fade))
 
+func _charge_orb(point: Vector2, progress: float, charge: float) -> void:
+	if progress <= .01: return
+	var energy := (.36+.64*charge)*progress
+	var r := 2.2+3.*energy
+	var tint: Color = TINT[Effect.BOLT]
+	draw_circle(point,r*1.65,Color(tint,.23*energy))
+	for i in 4:
+		var angle := PI*.5*i+charge*TAU
+		var at := point+Vector2.from_angle(angle)*(r+2.)
+		draw_arc(point,r+2.,angle+.18,angle+1.1,12,Color(tint,energy),.7,true)
+		_spark(at,1.6*energy,Color.WHITE)
+	draw_circle(point,r*energy,Color(tint,progress),true,-1,true)
+	draw_circle(point,r*energy*.62,Color("#fff8ff"),true,-1,true)
+
+# An open center leaves the player and the targeting arrow readable.
+func _seal(radius: float, spin: float, count: int, tint: Color) -> void:
+	var step := TAU/count
+	for i in count:
+		var a := step*i+spin
+		var d := Vector2.from_angle(a)
+		var center := d*radius
+		var along := d*2.1
+		var across := d.orthogonal()*1.15
+		draw_arc(Vector2.ZERO,radius,a+.12,a+step-.12,12,Color(tint,.65*tint.a),.55,true)
+		draw_colored_polygon(PackedVector2Array([center+along,center+across,center-along,center-across]),tint)
+		draw_line(center-along*1.7,center-along,Color(Color.WHITE,tint.a),.55,true)
+
 func _chant(effect: int, progress: float, charge: float) -> void:
 	var tint := Color(TINT[effect], 0.58 + 0.4 * progress)
 	var r := 12.0 - progress * 2.0
 	var spin := progress * PI + charge * TAU
+	_seal(r+4.2,-spin*.42,6,Color(tint,.28+.56*progress))
 	draw_arc(Vector2.ZERO, r+2.5,-PI/2,TAU*progress-PI/2,64,Color(tint,0.9),0.65,true)
 	for i in 9:
 		var phase := fposmod(i*0.37 + progress*2.0 + charge,1.0)
@@ -215,6 +246,7 @@ func _release(effect: int, t: float, radius: float) -> void:
 			# A single bright pulse, then a corona that settles on the actual hit radius.
 			var front := radius * (1.0 - pow(1.0 - minf(t*2.8,1.0),3.0))
 			var flare := 1.0-smoothstep(0.04,0.6,t)
+			_seal(14.+out*9.,-.48*out,8,Color(tint,alpha))
 			draw_circle(Vector2.ZERO,front,Color(tint,0.18*flare))
 			draw_arc(Vector2.ZERO,front,0,TAU,96,Color(tint,0.16*alpha),4.0,true)
 			draw_arc(Vector2.ZERO,front,0,TAU,96,tint,0.96,true)
@@ -233,6 +265,14 @@ func _release(effect: int, t: float, radius: float) -> void:
 		Effect.BURST:
 			var front := radius * (1.0 - pow(1.0 - minf(t*2.1,1.0),3.0))
 			var heat := (1.0-t)*(1.0-t)
+			# Two counter-rotating triangles break apart inside the blast radius.
+			for side in [-1,1]:
+				var corners := PackedVector2Array()
+				for i in 4:
+					var a: float = i*TAU/3.+side*(PI/6.+.55*t)
+					corners.append(Vector2.from_angle(a)*radius*(.42+.48*out))
+				draw_polyline(corners,Color("#ab65ff",.38*alpha),2.4,true)
+				draw_polyline(corners,Color("#ffeaff",alpha),.58,true)
 			draw_circle(Vector2.ZERO,front,Color("#7033df",heat*0.24))
 			draw_circle(Vector2.ZERO,radius*0.28*heat,Color("#f2ddff",heat))
 			for i in 12:
@@ -248,6 +288,10 @@ func _release(effect: int, t: float, radius: float) -> void:
 				draw_arc(Vector2.ZERO,front*0.76,a-t*0.42,a+0.3-t*0.42,10,Color("#ffbcea",alpha),0.8,true)
 				_spark(end,1.9*alpha,core)
 		Effect.PERCEPTION:
+			for i in 24:
+				var d := Vector2.from_angle(i*TAU/24.)
+				var r := 8.+39.*t
+				draw_line(d*r,d*(r-(4. if i%3==0 else 1.55)),Color(tint,alpha*.68),.5,true)
 			for i in 4:
 				var a := i*PI/2 + out*0.8
 				var r := 8.0 + 39.0*t
@@ -259,6 +303,7 @@ func _release(effect: int, t: float, radius: float) -> void:
 				draw_polyline(PackedVector2Array([p-Vector2(6,0),p+Vector2(-3,side*2.2),p+Vector2(0,side*3),p+Vector2(3,side*2.2),p+Vector2(6,0)]), tint, 0.7, true)
 			draw_circle(p, 1.6, core)
 		Effect.UNLOCK:
+			_seal(14.+out*3.,out*.72,5,tint)
 			for i in 4:
 				var angle := i*PI/2+out*PI/2
 				draw_arc(Vector2.ZERO,8.5+3.0*out,angle,angle+1.1,16,tint,0.65,true)
@@ -270,6 +315,9 @@ func _release(effect: int, t: float, radius: float) -> void:
 			draw_circle(p + Vector2.DOWN, 0.95, Color("#432e61", alpha))
 			_spark(p + Vector2(5.0, -4.0), 2.0, core)
 		Effect.MUSCLE:
+			for side in [-1,1]:
+				var a: float = side*PI*.5
+				draw_arc(Vector2.ZERO,10.+5.*out,a-1.2,a+1.2,24,Color(tint,alpha*.48),1.8,true)
 			for i in 8:
 				var p := Vector2.from_angle(i*TAU/8)*Vector2(11,5)
 				var h := fposmod(i*0.37+t,1.0)
@@ -278,6 +326,18 @@ func _release(effect: int, t: float, radius: float) -> void:
 				var p := Vector2(0, -7.0 - 9.0 * out - i * 3.2)
 				draw_polyline(PackedVector2Array([p+Vector2(-4,2),p,p+Vector2(4,2)]),tint,1.35,true)
 		Effect.BLADE:
+			for i in 3:
+				var a := -2.48+i*.91
+				var dir := Vector2.from_angle(a)
+				var hilt := dir*(10.+out*2.)
+				var length := 12.*sin(PI*clampf((t-.06*i)/.88,0.,1.))
+				if length < .2: continue
+				var edge := dir.orthogonal()
+				var point := hilt+dir*length
+				draw_colored_polygon(PackedVector2Array([hilt-edge*1.45,point,hilt+edge*1.45]),tint)
+				draw_line(hilt,point,core,.66,true)
+				draw_line(hilt-edge*2.5,hilt+edge*2.5,core,.92,true)
+				_spark(point,1.8*alpha,core)
 			for i in 3:
 				var p := Vector2((i - 1) * 5, 2 - i * 2)
 				var d := Vector2(6, -11)
@@ -289,6 +349,7 @@ func _release(effect: int, t: float, radius: float) -> void:
 				draw_colored_polygon(PackedVector2Array([p-d*(1.0-t),tip-edge,tip+edge]), tint)
 				_spark(tip, 1.6, core)
 		Effect.CALM:
+			_seal(13.+sin(t*PI)*5.,out*.56,6,Color(tint,.6*alpha))
 			for i in 2:
 				var ripple := smoothstep(i*0.18,1.0,t)
 				draw_arc(Vector2.ZERO,7.0+ripple*15.0,0,TAU,60,Color(tint,0.68*sin(PI*ripple)),0.7,true)
@@ -298,6 +359,10 @@ func _release(effect: int, t: float, radius: float) -> void:
 				draw_arc(p, 3.5 * out, a - 1.95, a + 1.95, 24, tint, 0.6, true)
 				_spark(p, 1.5, core)
 		Effect.TELEPORT, Effect.BLINK:
+			for side in [-1,1]:
+				var x: float = side*(6.+10.*out)
+				draw_line(Vector2(x,-19.*alpha),Vector2(x,13.*alpha),Color(tint,.3*alpha),2.8,true)
+				_spark(Vector2(x,-12.+t*19.),3.*alpha,core)
 			for i in 10:
 				var p := Vector2.from_angle(i*TAU/10)*Vector2(12,5)
 				var h := (1.0-out)*(15.0+i%3*4)
@@ -312,6 +377,9 @@ func _release(effect: int, t: float, radius: float) -> void:
 			for side in [-1,1]:
 				var drift := out if effect == Effect.DECOY else 1.0-out
 				var center := Vector2(side*10.0*drift,0)
+				for j in 3:
+					var p := center+Vector2(side*8.,j*6.-6.)
+					_spark(p,alpha*(1.3+drift),core)
 				draw_arc(center,7.5,-PI/2*side,PI/2*side,22,Color(tint,alpha*0.7),0.8,true)
 				for j in 5:
 					var y := -6.0 + j*3.0

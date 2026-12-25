@@ -465,6 +465,32 @@ func menu_flow() -> void:
 	check(menu.build.save(),"save selection")
 	var copy := Build.new()
 	check(copy.skills=={&"home":3,&"eye":3},"reload selection")
+	menu.build.skills = {}
+	menu.build.points = Vector3i(0,0,3)
+	menu.build.progress.tapes[&"firearms"] = 6
+	menu._sync()
+	menu._open_skills()
+	panel = menu.skill_panel
+	var gun: int = panel.ids.find(&"firearms")
+	panel._select(gun)
+	click(panel.switches[gun])
+	check(menu.build.skills.has(&"firearms") and "未生效" in panel.status.text,"firearms: keep equipped under four")
+	menu._close_skills()
+	check("枪械未生效" in menu.slots.text,"firearms: inactive in spell menu")
+	menu._adjust(2,1)
+	check(menu.build.spell_capacity()==0 and "弹匣 2 发" in menu.slots.text,"firearms: four slots activate sniper")
+	menu._adjust(2,5)
+	check("弹匣 4 发" in menu.slots.text,"firearms: nine empty slots")
+	click(menu.spell_buttons[2])
+	check(menu.build.used_slots()==2 and "弹匣 3 发" in menu.slots.text,"firearms: subtract two spell slots immediately")
+	menu._open_skills()
+	panel = menu.skill_panel
+	panel._select(gun)
+	click(panel.rank_buttons[1])
+	check("14 发" in panel.status.text and menu.build.magazine_capacity()==14,"firearms: rifle selection matches live capacity")
+	menu._close_skills()
+	menu._adjust(2,-6)
+	check(menu.build.skills.has(&"firearms") and not menu.build.skill(&"firearms") and menu.build.used_slots()==2,"firearms: inactive after refund")
 	menu.free()
 	var build := Build.new()
 	var extra := -Skills.BASE_SLOTS
@@ -508,7 +534,7 @@ func run() -> void:
 	actor.build.adjust_spell_slots(-3)
 	actor.build.loadout.assign(debug_spells)
 	check(actor.home_rank==3 and actor.strength==7 and actor.dexterity==4 and actor.stamina_limit==165,"starting stats")
-	check(actor.mana_storage_capacity==170 and actor.mana_limit==110 and is_equal_approx(actor.base_move_speed(),actor.speed*1.15),"reserve and movement")
+	check(actor.mana_storage_capacity==110 and actor.mana_limit==110 and is_equal_approx(actor.base_move_speed(),actor.speed*1.15),"reserve and movement")
 	var start:Vector2=actor.position
 	var rooms:={}
 	for patch in stage.get_node("Floor").patches: rooms[patch.name]=patch.area.get_center()
@@ -544,7 +570,7 @@ func run() -> void:
 		actor.build.skills = {&"wave":3, &"lucid":rank, &"blade":rank}
 		sheet.effects._refresh()
 		sheet.effects._hover(wave_icon,true)
-		var duration: String = ["2秒","1.8秒","1.6秒","1.4秒"][rank]
+		var duration: String = ["1.5 秒","1.35 秒","1.2 秒","1.05 秒"][rank]
 		check(duration in sheet.effects.caption.text and "强化消耗 10 魔力" in sheet.effects.caption.text,"wave: live cooldown and cost at lucid rank %d" % rank)
 		sheet.effects._hover(wave_icon,false)
 		var blade_hint: String = hud_magic._effect(Build.BLADE)

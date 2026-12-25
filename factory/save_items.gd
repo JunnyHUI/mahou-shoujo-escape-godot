@@ -68,7 +68,7 @@ func capture(stage) -> Dictionary:
 		if item.is_shard:
 			data.records.back().append({"shard":item.rarity})
 		elif item.is_needle:
-			data.records.back().append({"needle":true})
+			data.records.back().append({"needle":true} if item.reusable else {"prepared_needle":true})
 		elif item.supply_id in Loot.Supplies.TOOLS:
 			data.records.back().append({"tool":item.supply_id})
 			if item.last_pick_use: data.records.back()[10].last_pick = true
@@ -85,6 +85,7 @@ func _extra(record: Array, vault_seed: int) -> Item:
 	if record.size() > 10 and record[10].has("relic"): return Loot.relic(record[10].relic)
 	if record.size() > 10 and record[10].has("shard"): return Loot.shard(record[10].shard)
 	if record.size() > 10 and record[10].get("needle",false): return Loot.Needle.duplicate()
+	if record.size() > 10 and record[10].get("prepared_needle",false): return Loot.prepared_needle()
 	if record.size() > 10 and record[10].has("tool"):
 		return Loot.supply(record[10].tool)
 	if record.size() > 10 and record[10].get("garter",false):

@@ -8,6 +8,8 @@ uniform sampler2D heel_plates : source_color, PLATE_FILTER, repeat_disable;
 uniform sampler2D equipped_legs : source_color, PLATE_FILTER, repeat_disable;
 uniform sampler2D rope_legs : source_color, PLATE_FILTER, repeat_disable;
 uniform bool rope_upper = false;
+uniform bool suit_footprint = false;
+uniform float lining_weight = 0.0;
 uniform bool fitted_waist = false;
 uniform sampler2D foot_plate : source_color, PLATE_FILTER, repeat_disable;
 uniform float calf_shift = 0.0;
@@ -83,7 +85,7 @@ void fragment() {
 	float height = float(textureSize(TEXTURE, 0).y);
 	float leg_height = float(textureSize(equipped_legs, 0).y);
 	vec2 gear_uv = UV;
-	if (suit_enabled) {
+	if (suit_footprint) {
 		// The suit's feet are wider and shifted on the same 662 x 2410 canvas.
 		// Map only equipment samples back to the shared foot and shoe plates.
 		gear_uv.x = ((UV.x * 662.0 - 352.0) / 1.266 + 330.0) / 662.0;
@@ -97,6 +99,11 @@ void fragment() {
 		&& textureSize(foot_plate, 0) == ivec2(662, 2400) && CLEAR_MARGIN(metal_plates) && CLEAR_MARGIN(foot_plate);
 	bool rope_ready = textureSize(rope_legs, 0) == ivec2(1986, 1792) && CLEAR_MARGIN(rope_legs);
 	// Match the two mesh rows of UpperRope.front_frame without double-blending hair.
+	if (lining_weight > 0.0) {
+		// Fade the alternate lengths of loose hair beside the outer silhouette.
+		float sides = smoothstep(175.0, 252.0, abs(gear_uv.x * 662.0 - 331.0));
+		COLOR.a *= 1.0 - sides * lining_weight * smoothstep(450.0, 650.0, row) * (1.0 - smoothstep(1040.0, 1250.0, row));
+	}
 	if (rope_upper && row >= 408.0 && row < 936.0) {
 		COLOR.a = 0.0;
 	}

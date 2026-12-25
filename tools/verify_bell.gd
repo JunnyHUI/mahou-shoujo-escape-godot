@@ -148,7 +148,7 @@ func check_charms(p, cues: Array) -> void:
 	p.mana_stored = 0
 	p.mana_clock = 0
 	p._refill_mana(5)
-	check(is_equal_approx(p.mana,0.85*p.mana_gain_factor()),"mana suppression")
+	check(is_equal_approx(p.mana,1.5*0.85*p.mana_gain_factor()),"mana suppression")
 	neck.charm = C.ALARM
 	cues.clear()
 	check(b.take_off(N) and cues==[Cue.BELL_MEDIUM] and b.collar_charm==C.NONE,"alarm and cleanup")

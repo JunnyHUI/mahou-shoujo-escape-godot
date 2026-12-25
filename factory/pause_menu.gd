@@ -548,6 +548,8 @@ func _open_pairing(origin: Button) -> void:
 func _open_audio(origin: Button) -> void:
 	panel.hide()
 	var menu := AudioMenu.new()
+	if hud.factory.has_method("apply_lighting"):
+		menu.lighting_changed.connect(Callable(hud.factory,"apply_lighting"))
 	menu.closed.connect(_restore_panel.bind(origin))
 	add_child(menu)
 
@@ -624,6 +626,9 @@ func pause_trial(trial: Control) -> void:
 	_open(trial)
 
 func _open(trial: Control) -> bool:
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.stop_output()
 	prior_focus = get_viewport().gui_get_focus_owner()
 	prior_pause = get_tree().paused
 	paused_trial = trial

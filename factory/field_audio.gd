@@ -38,9 +38,9 @@ const Spells := {
 	Spell.Effect.CALM: preload("res://factory/audio/field/calm.wav"),
 	Spell.Effect.BURST: preload("res://factory/audio/field/burst.wav"),
 	Spell.Effect.BLADE: preload("res://factory/audio/field/blade.wav"),
-	Spell.Effect.DAZZLE: preload("res://factory/audio/field/calm.wav"),
-	Spell.Effect.BLINK: preload("res://factory/audio/field/invisible.wav"),
-	Spell.Effect.TELEPORT: preload("res://factory/audio/field/invisible.wav"),
+	Spell.Effect.DAZZLE: preload("res://factory/audio/field/dazzle.wav"),
+	Spell.Effect.BLINK: preload("res://factory/audio/field/blink.wav"),
+	Spell.Effect.TELEPORT: preload("res://factory/audio/field/teleport.wav"),
 }
 
 signal requested
