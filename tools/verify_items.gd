@@ -2,6 +2,7 @@ extends SceneTree
 
 # Checks items/items.json and the item lists in factory/rooms.json.
 # Reads the files directly, so a broken table is named here instead of failing somewhere in the game.
+# No item carries a weight yet, so weighted draws are checked against an edited copy of the table.
 const RoomsCheck := preload("res://tools/verify_rooms.gd")
 const ITEMS := "res://items/items.json"
 const ROOMS := "res://factory/rooms.json"
@@ -180,6 +181,39 @@ func check_detection(source: Dictionary, rooms: Dictionary) -> void:
 	check(RoomsCheck.repeats('{"甲": {"uses": 1, "uses": 2}}') == ["重复书写 uses"], "重复的键须判红")
 	for broken in [null, {}, []]: check(not problems(broken, rooms).is_empty(), "空表须判红")
 
+func count_saws() -> int:
+	var loot = load("res://factory_loot.gd")
+	seed(1)
+	var saws := 0
+	for i in 200:
+		if loot._local_tool("旧工具间", 1).supply_id == &"saw": saws += 1
+	return saws
+
+# Equal weights keep the caller's own random call, so old seeds stay the same.
+func check_draws() -> void:
+	var draw = load("res://items/draw.gd")
+	var catalog = load("res://items/catalog.gd")
+	var names := ["a", "b", "c"]
+	var even := [1000, 1000, 1000]
+	seed(7)
+	var drawn := range(20).map(func(_i): return draw.one(names, even))
+	seed(7)
+	check(drawn == range(20).map(func(_i): return names.pick_random()), "等权须与 pick_random 同法同次数")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	drawn = range(20).map(func(_i): return draw.one(names, even, rng))
+	rng.seed = 7
+	check(drawn == range(20).map(func(_i): return names[rng.randi_range(0, 2)]), "等权须与 randi_range 同法同次数")
+	check(range(50).all(func(_i): return draw.one(names, [1, 5000000, 1], rng) == "b"), "不等权须按权重抽")
+	var plain := count_saws()
+	var kept: Dictionary = catalog._rows
+	var heavy: Dictionary = kept.duplicate(true)
+	heavy[&"saw"]["weight"] = 1000000
+	catalog._rows = heavy
+	var weighted := count_saws()
+	catalog._rows = kept
+	check(plain > 60 and plain < 140 and weighted > 190, "表里的 weight 须进入箱内抽取：不写时 %d/200，写大后 %d/200" % [plain, weighted])
+
 func run() -> void:
 	var source := FileAccess.get_file_as_string(ITEMS)
 	var table = JSON.parse_string(source)
@@ -187,6 +221,8 @@ func run() -> void:
 	var found := problems(table, rooms)
 	if table is Dictionary: found += RoomsCheck.repeats(source)
 	for text in found: check(false, text)
-	if found.is_empty(): check_detection(table, rooms)
+	if found.is_empty():
+		check_detection(table, rooms)
+		check_draws()
 	print("Items: %d items, %d failures" % [table["items"].size() if table is Dictionary and table.get("items") is Dictionary else 0, failures])
 	quit(1 if failures else 0)
