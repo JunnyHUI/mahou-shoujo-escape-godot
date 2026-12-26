@@ -912,7 +912,7 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 					motor.charge=minf(motor.capacity,motor.charge+_paid_mana*Terms.factor("recharge"))
 					break
 		if Terms.rank("feedback"): pleasure.gain(_paid_mana*Terms.factor("feedback"))
-		if spell not in [Talents.INVISIBLE, Talents.CALM]:
+		if spell.cooldown_after.is_empty():
 			_start_cooldown(spell.id, spell.cooldown)
 	spell_cast.emit(spell, result, method)
 
