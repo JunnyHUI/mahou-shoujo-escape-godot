@@ -1,0 +1,41 @@
+{
+  "items": {
+    "saw": {"name": "生锈的锯条", "kind": "tool", "rarity": 1, "base": "rusty_saw", "uses": 3, "effect": 0.05, "time": 1},
+    "scissors": {"name": "剪刀", "kind": "tool", "rarity": 1, "base": "sharp_knife", "uses": 5, "effect": 0.05, "time": 1, "icon": "shears.svg", "model": "scissors.glb", "note": ""},
+    "wire": {"name": "细长的铁丝", "kind": "tool", "rarity": 1, "base": "slender_wire", "uses": 2, "effect": 0, "time": 4},
+    "oil_pack": {"name": "小袋润滑油", "kind": "tool", "rarity": 1, "base": "squeeze_oil", "uses": 1, "effect": 0.1, "time": 1, "icon": "oil_pack.svg", "model": "oil_pouch.glb", "note": ""},
+    "knife": {"name": "锋利的小刀", "kind": "tool", "rarity": 2, "base": "sharp_knife", "uses": 6, "effect": 0.1, "time": 1},
+    "oil": {"name": "挤压型润滑油", "kind": "tool", "rarity": 2, "base": "squeeze_oil", "uses": 3, "effect": 0.1, "time": 1},
+    "shears": {"name": "裁皮剪", "kind": "tool", "rarity": 3, "base": "sharp_knife", "uses": 6, "effect": 0.15, "time": 1, "icon": "tailor_shears.svg", "model": "leather_shears.glb", "note": ""},
+    "picks": {"name": "开锁工具组", "kind": "tool", "rarity": 3, "base": "slender_wire", "uses": 6, "effect": 0, "time": 2, "icon": "pick_set.svg", "model": "pick_kit.glb", "note": ""},
+    "spring": {"name": "掰直的弹簧", "kind": "tool", "rarity": 2, "base": "slender_wire", "uses": 4, "effect": 0, "time": 3, "icon": "straight_spring.svg", "model": "straight_spring.glb", "note": ""},
+    "packing": {"name": "装箱单", "kind": "paper", "rarity": 1},
+    "returns": {"name": "退件单", "kind": "paper", "rarity": 1},
+    "test": {"name": "机体测试记录", "kind": "paper", "rarity": 2},
+    "inspection": {"name": "锁扣检验单", "kind": "paper", "rarity": 2},
+    "drone": {"name": "无人机装配图", "kind": "paper", "rarity": 3},
+    "latch": {"name": "锁扣设计图", "kind": "paper", "rarity": 3},
+    "work_order": {"name": "生产工单", "kind": "paper", "rarity": 1},
+    "test_order": {"name": "试机单", "kind": "paper", "rarity": 1},
+    "shift": {"name": "交接班记录", "kind": "paper", "rarity": 1},
+    "ledger": {"name": "出入库台账", "kind": "paper", "rarity": 2},
+    "service": {"name": "设备检修记录", "kind": "paper", "rarity": 2},
+    "shipping": {"name": "出货计划表", "kind": "paper", "rarity": 3},
+    "overhaul": {"name": "大修方案", "kind": "paper", "rarity": 3},
+    "capsule": {"kind": "general", "rarity": 2, "base": "shock_capsule", "share": 2200},
+    "binding_key": {"kind": "general", "rarity": 2, "base": "restraint_key", "share": 1700},
+    "orb": {"name": "林肯法球", "kind": "general", "rarity": 3, "share": 1200, "once": true, "icon": "lincoln_orb.svg", "model": "lincoln_orb.glb", "note": "每 5 秒恢复 1 点魔力，每 12 秒获得 1 次闪避。最多保留 1 次，优先消耗。放入空间背包后失效。"},
+    "dagger": {"name": "闪烁匕首", "kind": "general", "rarity": 3, "share": 1200, "once": true, "icon": "blink_dagger.svg", "model": "blink_dagger.glb", "note": "闪现冷却缩短至 {dagger_cooldown} 秒。就绪时受伤或被戴上拘束具，闪现禁用 {hit_lock} 秒，重复触发会刷新。放入空间背包后失效。"},
+    "needle": {"kind": "fixed", "rarity": 3, "base": "needle"},
+    "pointed_shard": {"name": "尖锐的铁片", "kind": "fixed", "rarity": 2, "base": "sharp_knife", "uses": 1, "effect": 0.25, "icon": "pointed_shard.svg", "model": "pointed_shard.glb"},
+    "sharp_shard": {"name": "锋利的铁片", "kind": "fixed", "rarity": 3, "base": "sharp_knife", "uses": 1, "effect": 0.4, "icon": "sharp_shard.svg", "model": "sharp_shard.glb"},
+    "master_key": {"name": "万能钥匙", "kind": "fixed", "rarity": 3, "base": "restraint_key", "icon": "master_key.svg", "model": "master_key.glb", "note": "可开一次门锁、保险柜锁或拘束具锁。刷卡门除外。"},
+    "garter": {"name": "腿环", "kind": "fixed", "rarity": 2, "icon": "garter.svg", "model": "garter.glb", "note": "大腿根空着时可戴上腿环，增加 2 格收纳。"}
+  },
+  "chances": {
+    "bands": {"tape": 1200, "paper": 2300, "general": 4900, "tool": 1600},
+    "rarity": [[6900, 3000, 100], [5700, 4000, 300], [3500, 5500, 1000]],
+    "placement": [[8000, 1900, 100], [5700, 4000, 300], [3500, 5500, 1000]]
+  },
+  "star_pool": ["saw", "scissors", "wire", "oil_pack", "knife", "oil", "spring", "capsule", "binding_key"]
+}
