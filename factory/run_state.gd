@@ -71,7 +71,7 @@ static func capture(stage) -> Dictionary:
 	var data := {"time":Time.get_datetime_string_from_system(false,true),"debug":stage.debug_factory,"id":p.build.progress.run_id,
 		"custody_count":stage.custody_count,
 		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
-		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"scene_seed":stage.scene_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
+		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"scene_seed":stage.scene_seed,"vault_seed":stage.vault_seed,"layout_revision":stage.layout_revision,
 		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	if p.build.progress.preset: data.preset = true
 	# Keep the active rank with the run so a saved finale can resume independently.
@@ -165,7 +165,6 @@ static func prepare(stage) -> void:
 		if tree.has_meta(Terms.DRAFT_SEED): tree.remove_meta(Terms.DRAFT_SEED)
 		stage.vault_seed = stage.run_seed
 		body.primary_family = Binding.Family.ROPE if stage.run_seed & 1 else Binding.Family.LEATHER
-		stage.prior_duct = tree.get_meta(&"last_tool_duct",[])
 		return
 	var data: Dictionary = tree.get_meta(Slots.PENDING)
 	tree.remove_meta(Slots.PENDING)
@@ -182,8 +181,6 @@ static func prepare(stage) -> void:
 	stage.run_seed = data.seed
 	stage.vault_seed = data.get("vault_seed", data.seed)
 	body.primary_family = data.get("primary_family", Binding.Family.LEATHER)
-	stage.layout_revision = data.get("layout_revision",1)
-	stage.prior_duct = data.prior
 	var p = actor
 	p.build.progress.run_id = data.id
 	p.build.points = data.build.points
@@ -226,86 +223,6 @@ static func _seed_for(state: int) -> int:
 	for i in 5: inverse *= 2 - step * inverse
 	return (state - origin) * inverse
 
-# Keep the middle site's equipment when both legacy slots were occupied.
-const OLD_ARM := &"upper_arm_top"
-const ARM := &"mid_upper_arm"
-
-static func _merge_arm(rows: Dictionary) -> bool:
-	if not rows.has(OLD_ARM):
-		return false
-	var duplicate := rows.has(ARM)
-	if not duplicate:
-		rows[ARM] = rows[OLD_ARM]
-	rows.erase(OLD_ARM)
-	return duplicate
-
-static func _migrate_arm(data: Dictionary) -> void:
-	var duplicate := _merge_arm(data.actor.wear)
-	# Do not finish a pending attempt on a different piece of equipment.
-	for key in ["action", "trial", "cast"]:
-		var field := "_cast_slot" if key == "cast" else "slot"
-		if data.has(key) and data[key].get(field) == OLD_ARM:
-			if duplicate:
-				data.erase(key)
-				if key == "action": data.erase("pick")
-			else:
-				data[key][field] = ARM
-	var shift: Dictionary = data.shift
-	_merge_arm(shift.loadout)
-	_merge_arm(shift.timers.get("_last_locks", {}))
-	if shift.has("decoy"):
-		_merge_arm(shift.decoy.locks)
-	if shift.has("escort"):
-		var queue: Array = shift.escort.fitting
-		if ARM in queue:
-			queue.erase(OLD_ARM)
-		elif OLD_ARM in queue:
-			queue[queue.find(OLD_ARM)] = ARM
-
-# Legacy chest ropes could exist without a front tie and had their own QTEs.
-# Keep unrelated actions, belt and ring states, and the separate inspection baseline.
-static func _migrate_chest_rope(data: Dictionary) -> void:
-	if data.get("binding_revision",1) >= Slots.CHEST_REVISION: return
-	var wear: Dictionary = data.actor.wear
-	var chest := Slots.chest_rope_slot(wear)
-	if data.has("trial") and Slots.chest_rope_trial(data.trial,chest):
-		data.erase("trial")
-	if chest != &"":
-		if not Binding.chest_rope_supported(wear):
-			wear.erase(chest)
-		if data.has("action") and data.action.slot == chest:
-			if not wear.has(chest) or data.action.method not in Binding.CHEST_ROPE_METHODS:
-				data.erase("action")
-	var shift: Dictionary = data.shift
-	var previous := Slots.chest_rope_slot(shift.loadout)
-	if previous != &"" and not Binding.chest_rope_supported(shift.loadout):
-		shift.loadout.erase(previous)
-		shift.timers.get("_last_locks",{}).erase(previous)
-
-# Wear, inspection baselines and detached results are separate snapshots.
-static func _migrate_durability(data: Dictionary) -> void:
-	if data.get("binding_revision",1) >= Slots.DURABILITY_REVISION: return
-	var rows: Array = data.actor.wear.values() + data.shift.loadout.values()
-	var trial: Dictionary = data.get("trial",{})
-	if trial.has("removed"): rows.append(trial.removed)
-	for row in rows:
-		var scale := Binding.durability_scale(row.kind)
-		if scale == 1.0: continue
-		var base: float = Binding.TYPES[row.kind].maximum
-		var slip := roundf(base * scale) / base
-		var pull := roundf(base * scale * Binding.STRUGGLE_SCALE) / (base * Binding.STRUGGLE_SCALE)
-		row.durability *= pull
-		row.max_durability *= pull
-		row.slip_durability *= slip
-		row.slip_max_durability *= slip
-		if row.has("storage_gains"):
-			for i in row.storage_gains.size():
-				row.storage_gains[i] *= Vector4(pull,pull,slip,slip)
-		if trial.get("slip",false) and is_same(row,data.actor.wear.get(trial.slot)):
-			trial.start *= slip
-			trial.state.displayed_durability *= slip
-	data.binding_revision = Slots.DURABILITY_REVISION
-
 static func restore(stage) -> void:
 	var data: Dictionary = stage.resume_data
 	stage.resume_data = {}
@@ -314,9 +231,6 @@ static func restore(stage) -> void:
 		stage.get_tree().set_meta(&"load_error","存档与当前地图不匹配")
 		stage.get_tree().change_scene_to_file.call_deferred("res://factory/title_screen.tscn")
 		return
-	_migrate_arm(data)
-	_migrate_chest_rope(data)
-	_migrate_durability(data)
 	# Legacy handcuffs allowed oil and slipping. Cancel only those pending
 	# attempts, leaving the held tool, stamina and valid unlocks untouched.
 	if data.has("action") and data.action.slot == &"wrist" and data.actor.wear[&"wrist"].kind == Binding.Kind.HANDCUFFS:
@@ -326,8 +240,6 @@ static func restore(stage) -> void:
 	if data.get("pickup_lines") is Dictionary:
 		stage.get_node("Overlay/Location").hero_voice.pickup_lines = data.pickup_lines.duplicate()
 	_restore_actor(stage.player,data.actor)
-	if stage.layout_revision < 4:
-		book.merge_legacy_keys(data)
 	book.restore(stage,data.items)
 	_restore_world(stage,book,data.world)
 	if data.actor.has("seat"):
@@ -918,7 +830,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			mount.health = mini(mount.health, mount.max_health)
 			mount.restore_flight(mounts[i])
 	_put(e.security,e.security.SAVE_FIELDS,data.get("security",{}))
-	# Old saves counted objects. Rebuild both snapshots after slot migrations,
+	# Old saves counted objects. Rebuild both snapshots,
 	# independently of the actor's current equipment and any cached counts.
 	data.timers._last_count = Body.inspection_total(data.loadout)
 	_put(e,SHIFT,data.timers)

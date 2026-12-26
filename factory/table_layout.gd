@@ -15,13 +15,13 @@ static func _sites() -> Dictionary:
 	sites.make_read_only()
 	return sites
 
-static func roll(plan: Dictionary, run_seed: int, revision: int, scale: float) -> Dictionary:
+static func roll(plan: Dictionary, run_seed: int, scale: float) -> Dictionary:
 	var rooms := {}
 	var choices := {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed ^ 0x5441424c
 	for room: String in plan.wall_layouts:
-		# Preserve the original rolls and order for stock, key IDs and legacy saves.
+		# These rolls precede the stock on the shared stream. Changing them changes every seed.
 		var wanted: int = [1,2,2,3].pick_random()
 		var options: Array = plan.wall_layouts[room]
 		var sizes: Array = options.map(func(option): return option.size())
@@ -29,7 +29,7 @@ static func roll(plan: Dictionary, run_seed: int, revision: int, scale: float) -
 		if wanted not in sizes: wanted = sizes.min()
 		var layout: Array = options.filter(func(option): return option.size() == wanted).pick_random()
 		rooms[room] = layout
-		if revision < 5 or not SITES.has(room): continue
+		if not SITES.has(room): continue
 		var site: Vector2 = SITES[room] + plan.get("shifts",{}).get(room,Vector2.ZERO)
 		var area := Rect2(site - SIZE * 0.5, SIZE)
 		var candidates := []

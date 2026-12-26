@@ -37,13 +37,13 @@ func _frame(gun: Turret, at: Vector2) -> void:
 	transform.origin += at - transform * gun.global_position
 	root.canvas_transform = transform
 
-func _screen_limit(stage, e) -> void:
-	var gun: Turret = e.turrets[1]
+func _screen_limit(stage, e, live: int, heading: Vector2) -> void:
+	var gun: Turret = e.turrets[live]
 	var field := Turret.Playfield.rect(root.get_visible_rect().size)
 	var center := field.get_center()
 	var outside := Vector2(field.end.x + 1, center.y)
 	var previous := root.canvas_transform
-	stage.player.global_position = gun.global_position + Vector2.from_angle(deg_to_rad(150)) * 32
+	stage.player.global_position = gun.global_position + heading * 32
 	e.change_alert(69 - e.alert.value)
 	_frame(gun, outside)
 	gun._physics_process(0.6)
@@ -79,7 +79,7 @@ func _screen_limit(stage, e) -> void:
 	gun.stock = gun.stock_limit
 	root.canvas_transform = previous
 
-func _shoot(stage, e) -> void:
+func _shoot(stage, e, live: int, heading: Vector2) -> void:
 	var gun: Turret = e.turrets[0]
 	var p = stage.player
 	var door = e._doors_by_room["监控室"][0]
@@ -162,14 +162,14 @@ func _shoot(stage, e) -> void:
 	gun.take_hit(5,false)
 	check(gun.health == 0 and gun.collision_layer == 0 and e.alert.value == 5, "turret: permanent shutdown")
 	for row in [[20,5,140],[40,6,160],[70,8,180],[90,9,180],[100,10,180]]:
-		if row[0] == 70: _screen_limit(stage, e)
+		if row[0] == 70: _screen_limit(stage, e, live, heading)
 		e.change_alert(row[0]-e.alert.value)
-		check(gun.health == 0 and e.turrets[1].stock == row[1] and e.turrets[1].view_distance == row[2], "turret: scale live stations only")
+		check(gun.health == 0 and e.turrets[live].stock == row[1] and e.turrets[live].view_distance == row[2], "turret: scale live stations only")
 
-func _check_redraw(stage, gun: Turret) -> void:
+func _check_redraw(stage, gun: Turret, heading: Vector2) -> void:
 	stage.process_mode = Node.PROCESS_MODE_DISABLED
 	_frame(gun, Turret.Playfield.rect(root.get_visible_rect().size).get_center())
-	stage.player.global_position = gun.global_position + Vector2.from_angle(deg_to_rad(150)) * 32
+	stage.player.global_position = gun.global_position + heading * 32
 	stage.player.invisible_left = 1.0
 	gun._physics_process(0.01)
 	await process_frame
@@ -256,13 +256,11 @@ func run() -> void:
 	e = current_scene.get_node("PatrolEncounter")
 	check(e.mount_indices.size() == 6 and PackedVector2Array(e.turrets.map(func(gun): return gun.global_position)) == positions, "turret: same mounts in same order on reload")
 	check(e.iron_mounts.size()==3 and e.iron_mounts[0].health==8 and e.iron_mounts[0].max_health==12, "counter damage restored")
-	check(e.iron_mounts.back().health==12 and e.turrets[0].max_health==23, "legacy deployment clamped without touching fixed guns")
+	check(e.iron_mounts.back().health==12 and e.turrets[0].max_health==23, "deployment clamped without touching fixed guns")
 	e.deploy_iron_turret(spare)
 	check(e.iron_mounts.size()==3 and e.iron_mounts[0].global_position==positions[7] and e.iron_mounts.back().global_position==spare, "counter age order survives reload")
-	# Exercise the fixed door and long-aisle fixtures from a pre-randomization save.
-	fresh.shift.erase("mount_indices")
 	if not State.Slots.load_run(self, fresh):
-		check(false,"turret: fixed layout save rejected")
+		check(false,"turret: initial save rejected")
 		quit(1)
 		return
 	await scene_changed
@@ -270,26 +268,43 @@ func run() -> void:
 	await physics_frame
 	stage = current_scene
 	e = stage.get_node("PatrolEncounter")
-	check(e.mount_indices.is_empty() and e.turrets.size() == 4 and e.enemies.size() == e.units.size()+4, "turret: legacy entrances and corners")
+	check(e.turrets.size() == 4 and e.enemies.size() == e.units.size()+4, "turret: mounts join the enemies")
 	for gun in e.turrets:
 		check(gun not in e.units and e._floor_plan.location_at(gun.position) == "环廊" and gun.has_line_to(gun.position), "turret: clear corridor, separate from dispatch")
 		check(stage.describe_fixture(gun)[2] == Turret.Art, "turret: inspection art")
-	_shoot(stage,e)
-	var mount: Turret = e.turrets[1]
-	# The archive approach opens into a long aisle on this seed.
-	var heading := Vector2.from_angle(deg_to_rad(150))
-	check(mount.has_line_to(mount.position + heading * 155), "turret: clear long-range fixture")
+	# Pick a mount on a long aisle, with room for a second target on the other side.
+	var live := 0
+	var heading := Vector2.ZERO
+	var away := Vector2.ZERO
+	for index in [1,2,3]:
+		for step in 72:
+			var ray := Vector2.from_angle(deg_to_rad(step*5))
+			if live or not e.turrets[index].has_line_to(e.turrets[index].position + ray * 155): continue
+			for turn in [120,-120]:
+				if live or not e.turrets[index].has_line_to(e.turrets[index].position + ray.rotated(deg_to_rad(turn)) * 32): continue
+				live = index
+				heading = ray
+				away = ray.rotated(deg_to_rad(turn))
+	check(live > 0, "turret: clear long-range fixture")
+	var other := 3 if live == 2 else 2
+	# The door drill needs a gun facing the monitoring room door.
+	var entrance = e._doors_by_room["监控室"][0]
+	e.turrets[0].global_position = entrance.to_global(Vector2(19, -42 * e._inside_side(entrance)))
+	await physics_frame
+	await physics_frame
+	_shoot(stage,e,live,heading)
+	var mount: Turret = e.turrets[live]
 	stage.player.global_position = mount.position + heading * 32
 	mount.stock = 2
 	mount._physics_process(0.65)
 	mount._physics_process(0.6)
 	var burst := State.capture(stage)
-	check(State.Slots._can_restore(burst) and burst.shift.turrets[1].firing, "turret: save active burst")
-	stage.player.global_position = mount.position + Vector2.from_angle(deg_to_rad(30)) * 32
+	check(State.Slots._can_restore(burst) and burst.shift.turrets[live].firing, "turret: save active burst")
+	stage.player.global_position = mount.position + away * 32
 	mount._physics_process(0.45)
 	check(mount.rounds.size() == 2 and is_equal_approx(mount.rounds[0].travel, 144.0) and mount.rounds[1].travel == 0.0 and mount.reload_left == 6, "turret: overlapping shots and reload")
 	check(mount.rounds.size() == 2 and mount.rounds[0].dir.dot(mount.rounds[1].dir) < 0.0, "turret: independent projectile headings")
-	var target: Turret = e.turrets[2]
+	var target: Turret = e.turrets[other]
 	var bolt := State.Bolt.new()
 	stage.add_child(bolt)
 	bolt.target = target
@@ -298,19 +313,19 @@ func run() -> void:
 	var snap := State.capture(stage)
 	check(State.Slots._can_restore(snap), "turret: valid mid-flight save")
 	var broken := snap.duplicate(true)
-	broken.shift.turrets[1].stock = 1
+	broken.shift.turrets[live].stock = 1
 	check(not State.Slots._can_restore(broken), "turret: reject loaded and reloading")
 	broken = snap.duplicate(true)
-	broken.shift.turrets[1].rounds[0].dir = Vector2.ZERO
+	broken.shift.turrets[live].rounds[0].dir = Vector2.ZERO
 	check(not State.Slots._can_restore(broken), "turret: reject invalid direction")
 	var grades := []
-	for shot in snap.shift.turrets[1].rounds:
+	for shot in snap.shift.turrets[live].rounds:
 		check(shot.grade in [3,4],"turret: high alert shot grade at launch")
 		grades.append(shot.grade)
 	broken = snap.duplicate(true)
-	broken.shift.turrets[1].rounds[0].grade = 5
+	broken.shift.turrets[live].rounds[0].grade = 5
 	check(not State.Slots._can_restore(broken), "turret: invalid grade")
-	broken.shift.turrets[1].rounds[0].erase("grade")
+	broken.shift.turrets[live].rounds[0].erase("grade")
 	check(State.Slots._can_restore(broken), "turret: pre-grade round")
 	var old := burst.duplicate(true)
 	for row in old.shift.turrets:
@@ -319,23 +334,20 @@ func run() -> void:
 		row.erase("firing")
 		row.erase("rounds")
 	check(State.Slots._can_restore(old), "turret: single-round legacy snapshot")
-	var legacy := snap.duplicate(true)
-	legacy.shift.erase("turrets")
-	check(State.Slots._can_restore(legacy), "turret: pre-turret save")
 	if State.Slots.load_run(self, bytes_to_var(var_to_bytes(snap))):
 		await scene_changed
 		await physics_frame
 		e = current_scene.get_node("PatrolEncounter")
-		mount = e.turrets[1]
+		mount = e.turrets[live]
 		check(mount.rounds.map(func(shot):return shot.grade)==grades,"turret: preserve shot grades across load")
 		var bolts := current_scene.get_children().filter(func(node):return node is State.Bolt)
-		check(bolts.size() == 1 and bolts[0].target == e.turrets[2], "turret: restored homing target")
+		check(bolts.size() == 1 and bolts[0].target == e.turrets[other], "turret: restored homing target")
 		check(e.turrets[0].health == 0 and mount.stock == 0 and mount.reload_left > 5.8 and mount.rounds.size() == 2, "turret: restore destruction, flight and reload")
 	else: check(false, "turret: load failed")
 	if State.Slots.load_run(self, burst):
 		await scene_changed
 		await physics_frame
-		mount = current_scene.get_node("PatrolEncounter").turrets[1]
+		mount = current_scene.get_node("PatrolEncounter").turrets[live]
 		check(mount.firing and mount.warning_left == 0.0 and mount.stock == 1, "turret: loaded burst keeps lock")
 		for i in 27: mount._physics_process(1.0/60.0)
 		check(mount.stock == 0 and mount.reload_left > 0.0, "turret: loaded burst continues immediately")
@@ -343,17 +355,14 @@ func run() -> void:
 	if State.Slots.load_run(self, old):
 		await scene_changed
 		await physics_frame
-		mount = current_scene.get_node("PatrolEncounter").turrets[1]
+		mount = current_scene.get_node("PatrolEncounter").turrets[live]
 		check(mount.rounds.size() == 1 and mount.rounds[0].dir.is_equal_approx(heading), "turret: migrate single projectile")
 	else: check(false, "turret: old projectile load failed")
-	legacy.shift.bolts.clear()
-	if State.Slots.load_run(self, legacy):
+	if State.Slots.load_run(self, fresh):
 		await scene_changed
 		await physics_frame
-		e = current_scene.get_node("PatrolEncounter")
-		check(e.turrets.size() == 4 and e.turrets[0].health == Turret.HEALTH and e.turrets[0].stock == 10, "turret: initialize legacy save at current alert")
-		await _check_redraw(current_scene, e.turrets[1])
-	else: check(false, "turret: legacy load failed")
+		await _check_redraw(current_scene, current_scene.get_node("PatrolEncounter").turrets[live], heading)
+	else: check(false, "turret: initial save rejected again")
 	# Let the mixer release the current voice after the last restored scene exits.
 	unload_current_scene()
 	await create_timer(0.2).timeout

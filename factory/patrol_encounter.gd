@@ -107,10 +107,6 @@ var _last_count := 0
 var _last_locks: Dictionary[StringName, bool] = {}
 var _last_loadout: Dictionary[StringName, Actor.Body.Binding] = {}
 var _opened_safes := {}
-var _branch_area := Rect2()
-var _branch_entry: Node2D
-var _branch_exit: Node2D
-var _outer_door := {}
 var _door_routes := {}
 const SAME_ROOM := []
 var _doors_by_room: Dictionary[String, Array] = {}
@@ -276,15 +272,12 @@ func start_shift(point: Vector2, initial_alert: int, debug_factory := false, res
 	_posts = Routes.posts($"../Floor")
 	hunt_routes.prepare_hunts(_floor_plan, _doors_by_room, cell, get_parent().run_seed)
 	_return_point = point
-	# Old saves index mounts and airborne rounds by their original fixed order.
+	# Saves index mounts and airborne rounds in this order.
 	var shift: Dictionary = get_parent().resume_data.shift if restoring else {}
-	if $"../Floor".active_plan.has("turret_candidates") and (not restoring or shift.has("mount_indices")):
-		_mount_sites = _ambush_sites()
-		mount_indices.assign(shift.get("mount_indices", range(Turret.BASE_COUNT)))
-		for index in mount_indices:
-			if index < _mount_sites.size(): _mount_turret(_mount_sites[index])
-	else:
-		for at in _legacy_sites(): _mount_turret(at)
+	_mount_sites = _ambush_sites()
+	mount_indices.assign(shift.get("mount_indices", range(Turret.BASE_COUNT)))
+	for index in mount_indices:
+		if index < _mount_sites.size(): _mount_turret(_mount_sites[index])
 	for at in shift.get("iron_sites", []):
 		_mount_turret(at, true)
 	enemies = units + turrets
@@ -347,24 +340,6 @@ func _ambush_sites() -> PackedVector2Array:
 				sites.append(at)
 				if sites.size() == Turret.SITE_COUNT: return sites
 				break
-	return sites
-
-func _legacy_sites() -> PackedVector2Array:
-	var floor_map := $"../Floor"
-	var sites := PackedVector2Array()
-	for room in Vaults.ROOMS:
-		if _doors_by_room.has(room):
-			var door: Node2D = _doors_by_room[room][0]
-			sites.append(door.to_global(Vector2(19, -42 * _inside_side(door))))
-	# Branches use the generated layout's centre lines. Offset toward the outer corner.
-	for path: Array in floor_map.active_plan.get("branches", {}).values():
-		if sites.size() >= 4: break
-		var bend: Vector2 = path[1]
-		var incoming: Vector2 = path[0].direction_to(bend)
-		var outgoing: Vector2 = bend.direction_to(path[2])
-		if absf(incoming.dot(outgoing)) > 0.01: continue
-		var at: Vector2 = floor_map.world(bend.x, bend.y) + (incoming - outgoing) * 9.0
-		if at.distance_to(_return_point) > Turret.RANGE.back(): sites.append(at)
 	return sites
 
 func _mount_turret(at: Vector2, deployed := false) -> Turret:
@@ -537,7 +512,7 @@ func _update_roster() -> void:
 	for unit: Patrol in enemies:
 		unit.apply_alert(alert.tier)
 	if not _factory_shift: return
-	var elites: bool = alert.tier >= 2 and get_parent().layout_revision >= Vaults.REVISION
+	var elites: bool = alert.tier >= 2
 	var count := alert.security_stage if _scheduled_patrols else (2 if elites else 0)
 	while _reserve.size() < count:
 		var index := Routes.BASE.size() + _reserve.size()
@@ -1204,11 +1179,7 @@ func _player_crossing(door: Node2D) -> bool:
 		return true
 	return door is HingedDoor and door.blocks_seat(actor.global_position,radius+actor.safe_margin)
 
-func set_branch(area: Rect2, main: Node2D, side: Node2D, closet: Node2D, doors: Dictionary) -> void:
-	_branch_area = area
-	_branch_entry = main
-	_branch_exit = side
-	_outer_door = {closet: side, side: main} if main else {}
+func set_doors(doors: Dictionary) -> void:
 	_door_routes.clear()
 	_doors_by_room.clear()
 	for door: Node2D in doors:
@@ -1219,9 +1190,7 @@ func set_branch(area: Rect2, main: Node2D, side: Node2D, closet: Node2D, doors: 
 
 func _room_door(point: Vector2, other := Vector2.INF, leaving := false) -> Node2D:
 	if not _doors_by_room.is_empty():
-		if _branch_area.has_point(point): return _branch_exit
 		var room := _floor_plan.location_at(point)
-		if _branch_entry and room == _branch_entry.get_meta(&"room"): return _branch_entry
 		if not _doors_by_room.has(room): return null
 		var doors := _doors_by_room[room]
 		if doors.size() == 1: return doors[0]
@@ -1345,7 +1314,7 @@ func _door_path(origin: Vector2, target: Vector2) -> Array:
 	var from := _room_door(origin, target, true)
 	var to := _room_door(target, origin)
 	if from == to: return SAME_ROOM
-	# Only the crossing chain is fixed until set_branch. Door choice, clearance
+	# Only the crossing chain is fixed until set_doors. Door choice, clearance
 	# and yielding still depend on the current positions on every approach.
 	if not _door_routes.has(from): _door_routes[from] = {}
 	var destinations: Dictionary = _door_routes[from]
@@ -1355,21 +1324,12 @@ func _door_path(origin: Vector2, target: Vector2) -> Array:
 	return route
 
 func _crossings_between(from: Node2D, to: Node2D) -> Array:
-	if from and to and from != _branch_exit and to != _branch_exit and from.has_meta(&"room") and from.get_meta(&"room") == to.get_meta(&"room"):
+	if from and to and from.has_meta(&"room") and from.get_meta(&"room") == to.get_meta(&"room"):
 		return []
-	var outgoing := []
-	var incoming := []
-	while from:
-		outgoing.append([from, -_inside_side(from)])
-		from = _outer_door.get(from)
-	while to:
-		incoming.append([to, _inside_side(to)])
-		to = _outer_door.get(to)
-	while not outgoing.is_empty() and not incoming.is_empty() and outgoing.back()[0] == incoming.back()[0]:
-		outgoing.pop_back()
-		incoming.pop_back()
-	incoming.reverse()
-	return outgoing + incoming
+	var crossings := []
+	if from: crossings.append([from, -_inside_side(from)])
+	if to: crossings.append([to, _inside_side(to)])
+	return crossings
 
 func _aligned_for_entry(x: float, approach_x: float, lane: float) -> bool:
 	return minf(absf(x - approach_x), absf(x - lane)) <= 12.0
@@ -1439,11 +1399,9 @@ func _route_to(target: Vector2) -> void:
 # The corridor outside the tool room turns immediately past the door.
 func _passage_x(door: Node2D) -> float:
 	if _factory_shift and door == cell: return 6.0
-	if _outer_door.has(door): return 0.0
 	return -3.0
 
 func _inside_side(door:Node2D)->float:
-	if door == _branch_exit: return -1.0
 	if not door.has_meta(&"room"):return -1.0
 	return _floor_plan.room_side(door)
 

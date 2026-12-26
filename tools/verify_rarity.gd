@@ -171,10 +171,7 @@ func themes() -> void:
 	var found := false
 	seed(177)
 	for roll in 100:
-		var old := Loot._reward("零件库",Item.Rarity.UNCOMMON,99,Loot.SPRING_REVISION-1)
-		check(old.supply_id!=&"spring","legacy stock excludes springs")
-		var now := Loot._reward("零件库",Item.Rarity.UNCOMMON,99,Loot.SPRING_REVISION)
-		found = found or now.supply_id==&"spring"
+		found = found or Loot._reward("零件库",Item.Rarity.UNCOMMON,99).supply_id==&"spring"
 	check(found,"spring in parts store")
 	for i in Loot.FILES.size():
 		var paper := Loot.document(i)
@@ -182,9 +179,9 @@ func themes() -> void:
 	for room in Loot.ROOM_STOCK:
 		for tier in [1,2,3]:
 			if Loot.ROOM_STOCK[room].y:
-				var paper := Loot._reward(room,tier,12,Loot.ROOM_STOCK_REVISION)
+				var paper := Loot._reward(room,tier,12)
 				check(paper.tier==tier and room in paper.stock_rooms,"local document "+room+str(tier))
-			var tool := Loot._reward(room,tier,99,Loot.ROOM_STOCK_REVISION)
+			var tool := Loot._reward(room,tier,99)
 			check(tool.tier==tier and room in tool.stock_rooms,"local tool "+room+str(tier))
 	var box := Loot.Fixture.new()
 	box.room="档案室"
@@ -210,62 +207,52 @@ func themes() -> void:
 	safe.free()
 	box.free()
 
-func sweep(stage, revision: int) -> void:
+func sweep(stage) -> void:
 	var expected := {}
 	for id in Loot.Skills.COMMON: expected[id] = Item.Rarity.COMMON
-	if revision >= Loot.UNCOMMON_REVISION:
-		for id in Loot.Skills.UNCOMMON: expected[id] = Item.Rarity.UNCOMMON
-	if revision >= Loot.RARE_REVISION:
-		for id in Loot.Skills.RARE: expected[id] = Item.Rarity.RARE
-		check(expected.size()==Loot.RECORDINGS.size() and expected.has_all(Loot.RECORDINGS.keys()),"all skills assigned a recording rarity")
+	for id in Loot.Skills.UNCOMMON: expected[id] = Item.Rarity.UNCOMMON
+	for id in Loot.Skills.RARE: expected[id] = Item.Rarity.RARE
+	check(expected.size()==Loot.RECORDINGS.size() and expected.has_all(Loot.RECORDINGS.keys()),"all skills assigned a recording rarity")
 	var totals := [[0,0,0],[0,0,0],[0,0,0]]
-	var no_rare := 0
 	var empty_archives := 0
 	var videos := {}
 	var required := {}
 	for gate in stage.new_doors:
 		required[gate.access_code if "access_code" in gate else gate.lock_kind] = true
-	for box in stage.containers:
+	var ordinary: Array = stage.containers.filter(func(box): return box.passcode.is_empty())
+	for box in ordinary:
 		if box.kind=="safe": required[box.door.lock_kind] = true
 	for i in 500:
 		seed(i)
 		for box in stage.containers: box.loot.clear()
-		# Replay the same rolls before the four fixed devices and optional bonus.
-		Loot._fill_boxes(stage.containers,stage.card_rooms,revision,false)
+		# Replay the same rolls before the four fixed devices, garters and extra supplies.
+		Loot._fill_boxes(ordinary,stage.card_rooms,false)
 		var lengths := {}
-		var rolled_rare := false
-		for box in stage.containers:
+		for box in ordinary:
 			lengths[box]=box.loot.size()
-			if revision>=Loot.ROOM_STOCK_REVISION:check_stock(box)
-			for item in box.loot:
-				if item.rarity==Item.Rarity.RARE: rolled_rare=true
+			check_stock(box)
 			box.loot.clear()
 		seed(i)
-		var safe := Loot.populate(stage.containers,stage.card_rooms,revision)
+		Loot.populate(stage.containers,stage.card_rooms)
+		var safe := Loot.exit_safe(stage.containers)
 		if not stage.containers.any(func(box):return box.room=="档案室" and box.loot.any(func(it):return it.document_id!=&"")):
 			empty_archives+=1
 		var devices := [0,0,0]
-		var bonus := 0
-		for box in stage.containers:
+		for box in ordinary:
 			var seen := false
 			for extra in box.loot.slice(lengths[box]):
 				if extra is Loot.Remote:
 					check(not seen,"remote boxes must differ")
 					seen=true
 					devices[extra.rarity-1]+=1
-				else:
-					check(extra.rarity==Item.Rarity.RARE and (extra.document_id != &"" or (revision>=Loot.RARE_REVISION and extra.recording_id in Loot.Skills.RARE)),"bonus type")
-					bonus+=1
 			box.loot.resize(lengths[box])
 		check(devices==[3,0,1],"remote count")
-		check(bonus==int(not rolled_rare),"guarantee only on dry rolls")
 		var keys := {}
-		var rare := false
 		# A random wire is identical to the guaranteed one. Only discount a leading
 		# wire from a box with at least one other reward, preferring a three-item box.
 		var start: Item
 		var largest := 1
-		for box in stage.containers:
+		for box in ordinary:
 			if box.room!="旧工具间" or box.kind=="safe": continue
 			var head: Item = box.loot.front()
 			if head.supply_id!=&"wire": continue
@@ -273,10 +260,9 @@ func sweep(stage, revision: int) -> void:
 			if size>largest:
 				start = head
 				largest = size
-		for box in stage.containers:
+		for box in ordinary:
 			var rewards := 0
 			for item: Item in box.loot:
-				if item.rarity==Item.Rarity.RARE: rare=true
 				if item.is_room_key() or String(item.key_for).begins_with("safe_"):
 					check(not keys.has(item.key_for),"duplicate credential")
 					keys[item.key_for] = true
@@ -289,20 +275,18 @@ func sweep(stage, revision: int) -> void:
 				rewards += 1
 				totals[box.tier-1][item.rarity-1] += 1
 				if item.recording_id:
-					check(expected.get(item.recording_id)==item.rarity,"recording ID and rarity for layout %d" % revision)
+					check(expected.get(item.recording_id)==item.rarity,"recording ID and rarity")
 					videos[item.recording_id] = true
 			check(rewards in [1,2],"random slots %s %d roll %d" % [box.room,rewards,i])
 		check(start and keys.size()==required.size() and keys.has_all(required.keys()),"required items")
-		if not rare: no_rare+=1
-	check(no_rare>0 and no_rare<500,"both guarantee branches")
-	check(videos.has_all(expected.keys()),"all recordings for layout %d" % revision)
+	check(videos.has_all(expected.keys()),"all recordings")
 	for i in 3:
 		var count:int=totals[i][0]+totals[i][1]+totals[i][2]
 		if count==0: continue
 		for j in 3:
 			var p:float=Loot.ODDS[i][j]/100.0
 			check(absf(totals[i][j]-count*p)<6*sqrt(count*p*(1-p)),"sample distribution")
-	print("Layout ",revision,": 500 rolls on ",stage.containers.size()," containers: ",totals," bonus runs: ",no_rare," empty archives: ",empty_archives)
+	print("500 rolls on ",ordinary.size()," containers: ",totals," empty archives: ",empty_archives)
 
 func run() -> void:
 	key_stacks()
@@ -310,59 +294,56 @@ func run() -> void:
 	presentation()
 	themes()
 	var play: String = ProjectSettings.get_setting_with_override("application/run/play_scene")
-	for revision in [7,Loot.RARITY_REVISION,Loot.REMOTE_REVISION,Loot.SKILL_REVISION,Loot.UNCOMMON_REVISION,Loot.RARE_REVISION,Loot.GARTER_REVISION,Loot.ROOM_STOCK_REVISION]:
-		var stage = load(play).instantiate()
-		stage.layout_revision = revision
-		if revision==Loot.ROOM_STOCK_REVISION: stage.get_node("Player").build.points=Vector3i(4,3,5)
-		seed(893)
-		root.add_child(stage)
-		current_scene = stage
-		await physics_frame
-		var bag = stage.player.inventory
-		var tape := Loot.recording(&"kick",2)
-		bag.pockets[0] = tape
-		bag._merge_stack(tape,Loot.recording(&"kick",2))
-		bag._merge_stack(tape,Loot.recording(&"punch",2))
-		var sensed = stage.perception._summarize([tape,Loot.recording(&"kick",3)])
-		check(sensed.items.size()==3 and sensed.items[0].count==2,"sensed recording groups")
-		var row = preload("res://container_contents.gd").item_row(tape.inventory_label(),tape.icon,tape.rarity)
-		check(row.get_child(-1).text=="罕见","recording badge")
-		row.free()
-		var codes := []
-		if revision==Loot.ROOM_STOCK_REVISION:
-			for box in stage.containers:
-				for key in box.loot.duplicate():
-					if not String(key.key_for).begins_with("room_") or codes.size()>=6: continue
-					check(bag.receive(key,Inventory.Slot.LEFT_HAND,Item.Height.LOW),"pick up room key")
-					codes.append(key.key_for)
-					box.loot.erase(key)
-			check(codes.size()>=2,"multiple room keys in layout")
-			bag.move_pocket_item(Inventory.Slot.LEFT_HAND,Inventory.Slot.size()+1,Item.Height.LOW)
-		var fingerprint := []
-		for box in stage.containers: fingerprint.append(box.loot.map(func(item):return item.display_name))
-		var data := State.capture(stage)
-		data.erase("initial_alert") # Older runs have no bonus.
-		check(Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"load")
-		await scene_changed
-		await physics_frame
-		stage = current_scene
-		check(not has_meta(&"load_error") and stage.layout_revision==revision,"layout version")
-		var copy: Item = stage.player.inventory.pockets[0]
-		check(copy.icon==Loot.Tapes[1],"tape cover after load")
-		check(copy.recording_id==&"kick" and copy.tier==2 and copy.quantity==3 and copy.stack_members[0].recording_id==copy.recording_id and copy.stack_members[1].recording_id==&"punch","tape load")
-		for i in stage.containers.size():
-			check(fingerprint[i]==stage.containers[i].loot.map(func(item):return item.display_name),"stock replay")
-		stage.reset_after_custody()
-		if not codes.is_empty():
-			var keys: Item = stage.player.inventory.pockets[1]
-			check(keys and keys.quantity==codes.size() and codes.all(keys.opens_lock),"room keys after load and custody")
-		check(copy.quantity==3 and stage.player.inventory.pockets[0]==copy,"custody retains recording stack")
-		for box in stage.containers:
-			if revision>=Loot.ROOM_STOCK_REVISION: check_stock(box)
-			check(not box.loot.has(copy) and not copy.stack_members.any(func(member):return box.loot.has(member)),"no duplicated recording")
-		if revision>=Loot.SKILL_REVISION: sweep(stage,revision)
-		unload_current_scene()
-		await process_frame
+	var stage = load(play).instantiate()
+	stage.get_node("Player").build.points=Vector3i(4,3,5)
+	seed(893)
+	root.add_child(stage)
+	current_scene = stage
+	await physics_frame
+	var bag = stage.player.inventory
+	var tape := Loot.recording(&"kick",2)
+	bag.pockets[0] = tape
+	bag._merge_stack(tape,Loot.recording(&"kick",2))
+	bag._merge_stack(tape,Loot.recording(&"punch",2))
+	var sensed = stage.perception._summarize([tape,Loot.recording(&"kick",3)])
+	check(sensed.items.size()==3 and sensed.items[0].count==2,"sensed recording groups")
+	var row = preload("res://container_contents.gd").item_row(tape.inventory_label(),tape.icon,tape.rarity)
+	check(row.get_child(-1).text=="罕见","recording badge")
+	row.free()
+	var codes := []
+	for box in stage.containers:
+		for key in box.loot.duplicate():
+			if not String(key.key_for).begins_with("room_") or codes.size()>=6: continue
+			check(bag.receive(key,Inventory.Slot.LEFT_HAND,Item.Height.LOW),"pick up room key")
+			codes.append(key.key_for)
+			box.loot.erase(key)
+	check(codes.size()>=2,"multiple room keys in layout")
+	bag.move_pocket_item(Inventory.Slot.LEFT_HAND,Inventory.Slot.size()+1,Item.Height.LOW)
+	var fingerprint := []
+	for box in stage.containers: fingerprint.append(box.loot.map(func(item):return item.display_name))
+	var data := State.capture(stage)
+	data.erase("initial_alert") # Older runs have no bonus.
+	check(Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"load")
+	await scene_changed
+	await physics_frame
+	stage = current_scene
+	check(not has_meta(&"load_error"),"load without initial alert")
+	var copy: Item = stage.player.inventory.pockets[0]
+	check(copy.icon==Loot.Tapes[1],"tape cover after load")
+	check(copy.recording_id==&"kick" and copy.tier==2 and copy.quantity==3 and copy.stack_members[0].recording_id==copy.recording_id and copy.stack_members[1].recording_id==&"punch","tape load")
+	for i in stage.containers.size():
+		check(fingerprint[i]==stage.containers[i].loot.map(func(item):return item.display_name),"stock replay")
+	stage.reset_after_custody()
+	if not codes.is_empty():
+		var keys: Item = stage.player.inventory.pockets[1]
+		check(keys and keys.quantity==codes.size() and codes.all(keys.opens_lock),"room keys after load and custody")
+	check(copy.quantity==3 and stage.player.inventory.pockets[0]==copy,"custody retains recording stack")
+	for box in stage.containers:
+		check_stock(box)
+		check(not box.loot.has(copy) and not copy.stack_members.any(func(member):return box.loot.has(member)),"no duplicated recording")
+	sweep(stage)
+	unload_current_scene()
+	await process_frame
 	await create_timer(0.6).timeout
 	print("RARITY failures ",failures)
 	quit(int(failures>0))

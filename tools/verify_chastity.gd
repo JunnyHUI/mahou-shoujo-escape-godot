@@ -57,9 +57,6 @@ func run() -> void:
 	check(is_equal_approx(body.vibration_gain(5.0,B.WAND),2*reduced) and body.vibration_gain(5.0,B.INSERT) == internal, "only external motor halved")
 	body.restore_missing(snapshot)
 	check(body.binding_at(Front).has_lock and body.binding_at(Front)==body.binding_at(Rear), "inspection restores shared belt")
-	var legacy := {"actor":{"wear":{&"vagina_outer":{"kind":B.Kind.CHASTITY_BELT}}}}
-	State.Slots._upgrade_trial_belt(legacy)
-	check(legacy.actor.wear.has(Front) and not legacy.actor.wear.has(&"vagina_outer"), "upgrade old trial belt")
 	unload_current_scene()
 	await create_timer(0.3).timeout
 	print("CHASTITY ",checks," checks ",errors," errors")

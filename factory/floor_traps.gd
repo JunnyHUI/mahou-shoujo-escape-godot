@@ -43,7 +43,7 @@ func configure(player: Actor, manager: Encounter, access: FloorAccess) -> void:
 	# different cells, without having to rebuild the static obstacle index.
 	var floor_node := get_parent()
 	var known := {}
-	var outside := [""] + Rooms.GATES.values()
+	var outside := ["", Rooms.EXIT]
 	for patch: Dictionary in floor_node.patches:
 		var area: Rect2 = patch.area.grow(-HALF-1)
 		if not area.has_area(): continue

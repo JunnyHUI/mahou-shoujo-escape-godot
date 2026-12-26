@@ -34,9 +34,10 @@ var custody_count := 0
 var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
-var layout_revision := MapFloor.CREVICE_REVISION
+var layout_revision := MapFloor.LAYOUT_REVISION
 var needle_home:Vector2
 var _pickup_scan := 0.0
+# Unused here. The online branch still sets it.
 var prior_duct: Array
 var resume_data := {}
 @export var debug_factory:=false:
@@ -93,10 +94,7 @@ func _enter_tree()->void:
 	for path in ["GroundItems/StoragePass","GroundItems/CellDoorKey","GroundItems/StorageSaw","GroundItems/StorageOil","GroundItems/CellWire"]:
 		get_node(path).free()
 	var floor_plan:MapFloor=get_node("Floor")
-	if layout_revision < MapFloor.MONITOR_REVISION:
-		floor_plan.active_plan = MapFloor.original
-	elif layout_revision >= MapFloor.RANDOM_REVISION:
-		floor_plan.generate(run_seed)
+	floor_plan.generate(run_seed)
 	for furnishing in floor_plan.active_plan.furnishings:
 		if furnishing[0]=="sewing-bench":
 			# Keep the pickup ray outside the bench collider and away from the stool below.
@@ -114,8 +112,6 @@ func _enter_tree()->void:
 	for spring in $ManaSprings.get_children():spring.free()
 	var crevice:Array=Rooms.info(Rooms.START).crevice
 	$Equipment/WallCrevice.position=floor_plan.local_world(Rooms.START,crevice[0],crevice[1])-Vector2(6.6,0)
-	# The packing closet is reached through both doors of the returns store.
-	var route := {}
 	for spec in floor_plan.active_plan.doors:
 		var door:Openable
 		var info:=Rooms.info(spec[3])
@@ -124,7 +120,7 @@ func _enter_tree()->void:
 			if spec[3]==Rooms.START:
 				door.handle_side=1
 				door.body_push_enabled=true
-		elif Rooms.GATES.has(spec[3]):
+		elif spec[3]==Rooms.GATE:
 			door=$Doors/Exit
 			readers.append(door)
 		elif spec[4]=="转门":
@@ -160,17 +156,10 @@ func _enter_tree()->void:
 		door.double_sided_handle=true
 		door.collision_layer=7
 		door.set_meta(&"room",Rooms.behind(spec[3]))
-		match info.get("branch"):
-			"store": route["side" if spec[2] else "main"]=door
-			"closet": route["closet"]=door
 		_door_by_room[spec[3]]=door
 		new_doors[door]=spec[3]+" · "+spec[4]
 		if not door.get_parent():get_node("Doors").add_child(door)
-	if layout_revision >= MapFloor.RANDOM_REVISION:
-		$PatrolEncounter.set_branch(Rect2(),null,null,null,new_doors)
-		return
-	var branch:=Rect2(MapFloor.world(568.6,851),Vector2(99.4,72)*MapFloor.PLAN_SCALE)
-	$PatrolEncounter.set_branch(branch,route.main,route.side,route.closet,new_doors)
+	$PatrolEncounter.set_doors(new_doors)
 
 func _ready()->void:
 	for gate in readers:
@@ -184,7 +173,7 @@ func _ready()->void:
 		if resume_data.is_empty():
 			# Only the mouth reaches the high reader from the floor while standing.
 			var slot := Actor.Inventory.Slot.MOUTH
-			var card := Loot.access_card(Rooms.GATE if layout_revision>=MapFloor.RANDOM_REVISION else Rooms.OLD_GATE,exit_gate.access_code)
+			var card := Loot.access_card(Rooms.GATE,exit_gate.access_code)
 			player.inventory.receive(card,slot,player.held_height(slot),Actor.Item.Height.HIGH)
 		# Wait for the patrols to attach their child visuals before freeing them.
 		for unit in $Patrols.get_children():unit.free()
@@ -198,11 +187,11 @@ func _ready()->void:
 	seed(run_seed)
 	drop_rng.seed = run_seed ^ 0x44524F50
 	var plan:Dictionary=$Floor.active_plan
-	var layouts:=TableLayout.roll(plan,run_seed,layout_revision,FIXTURE_SCALE)
+	var layouts:=TableLayout.roll(plan,run_seed,FIXTURE_SCALE)
 	for room:String in layouts:
 		var layout:Array=layouts[room]
 		var safe_number:=0
-		if layout_revision >= Vaults.REVISION and room in Vaults.ROOMS:
+		if room in Vaults.ROOMS:
 			var site: Vector3 = Vaults.SITES[Vaults.ROOMS.find(room)]
 			var at: Vector2 = Vector2(site.x,site.y) + plan.shifts[room]
 			layout = layout + [["safe",at.x,at.y,site.z,false,true]]
@@ -234,7 +223,7 @@ func _ready()->void:
 	# A save lists its own stock. Saves from 0.03-fix3 and fix4 lack the scene seed and replay the rolls.
 	var stocked:=resume_data.has("scene_seed")
 	if not stocked:
-		Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore)
+		Loot.populate(containers,card_rooms,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore)
 	for box in containers:
 		for item in box.loot:item.apply_pick_limit(player.build.points.y)
 		_initial_stock[box]=box.loot.duplicate()
@@ -244,36 +233,21 @@ func _ready()->void:
 	elif resume_data.is_empty(): scene_seed=hash([run_seed,"scene"])
 	else: scene_seed=RunState.continued_seed(run_seed)
 	seed(scene_seed)
-	# Preserve the fixture order and seeded spring positions of older saves.
-	var cover: Array = plan.cover if layout_revision < 2 else plan.cover + plan.aisle_cover
-	var legacy_rack: Fixture
-	for i in cover.size():
-		var f:Array=cover[i]
-		# Revision 2 seeded springs and traps against the old crosswise rack.
-		var old_junction: bool = layout_revision == 2 and i == plan.cover.size() + 1
-		if old_junction: f = [357.5,241.4,35,15.2]
+	for i in plan.cover.size():
+		var f:Array=plan.cover[i]
 		var kind:String=["cart","divider","rack"][i%3]
 		var prop:=Fixture.new()
 		var fit:Vector2=Vector2(minf(1,maxf(f[2],f[3])*MapFloor.PLAN_SCALE/(40*FIXTURE_SCALE*Fixture.SOLIDS[kind].x)),minf(1,minf(f[2],f[3])*MapFloor.PLAN_SCALE/(40*FIXTURE_SCALE*Fixture.SOLIDS[kind].y)))
 		prop.prepare(kind,false,fit)
-		if old_junction: legacy_rack = prop
 		prop.scale=Vector2.ONE*FIXTURE_SCALE
 		prop.position=MapFloor.world(f[0]+f[2]/2,f[1]+f[3]/2)
 		if f[2]<f[3]:prop.rotation=PI/2
 		add_child(prop)
 		scenery.append(prop)
-	if layout_revision < MapFloor.RANDOM_REVISION:
-		for path in plan.ducts:
-			_mount_duct(MapFloor.world(path.front()[0], path.front()[1]), MapFloor.world(path.back()[0], path.back()[1]))
-		_tool_duct = _roll_tool_duct()
 	player.motion_requested.connect(func(motion: Vector2): _duct_motion = motion)
 	var spawn:Array=Rooms.info(Rooms.START).spawn
 	player.position=$Floor.local_world(Rooms.START,spawn[0],spawn[1])
 	var access := _scatter_environment(plan)
-	# Keep the compact rack inside the previous footprint so saved actors stay clear.
-	if legacy_rack:
-		legacy_rack.position.x -= legacy_rack.survey_bounds().size.x * 0.3
-		legacy_rack.scale *= 0.4
 	# The derived stage adds its furniture after this method returns.
 	ready.connect(_index_nearby, CONNECT_ONE_SHOT)
 	player.sync_skill_room()
@@ -427,29 +401,6 @@ func _mount_duct(start: Vector2, end: Vector2) -> Array[WallVent]:
 		for vent in pair:
 			vent.exit_label = "通往" + vent.other.room
 	return pair
-
-func _roll_tool_duct() -> Array[WallVent]:
-	# West and south gaps are clear in every layout. North depends on the cabinets.
-	var inside := [MapFloor.world(103, 378), MapFloor.world(103, 389), MapFloor.world(155, 408)]
-	for x in [113, 135, 157]:
-		var point := MapFloor.world(x, 342)
-		var access := Rect2(point - Vector2(WallVent.HALF_WIDTH, 8), Vector2(WallVent.HALF_WIDTH * 2, 30))
-		if not containers.any(func(box: Fixture): return access.intersects(box.survey_bounds())):
-			inside.append(point)
-	# The west wall is uninterrupted north and south of the tool-room junction.
-	var outside := [MapFloor.world(262, 317), MapFloor.world(262, 354), MapFloor.world(262, 437)]
-	if layout_revision < 2:
-		outside = [MapFloor.world(217, 402), MapFloor.world(238, 402), MapFloor.world(232, 382)]
-	# Keep only the previous coordinates across scene reloads, never live vents.
-	var tree := get_tree()
-	var last := prior_duct
-	if not last.is_empty():
-		inside.erase(last[0])
-		outside.erase(last[1])
-	var entry: Vector2 = inside.pick_random()
-	var exit: Vector2 = outside.pick_random()
-	tree.set_meta(&"last_tool_duct", [entry, exit])
-	return _mount_duct(entry, exit)
 
 func needle_height_at(point:Vector2)->int:
 	return Actor.Item.Height.MEDIUM if point.is_equal_approx(needle_home) else player.support_height_at(point)
@@ -613,7 +564,7 @@ func reset_after_custody()->void:
 	if player.capture_arm:player.capture_arm.release()
 	for stool in stools:
 		stool.relocate(stool.home)
-	if layout_revision >= Vaults.REVISION: _renew_vaults()
+	_renew_vaults()
 	$PatrolEncounter.security.redeploy()
 	_duct_arrival = null
 	_blocked_duct = null
@@ -691,18 +642,16 @@ func _scatter_environment(plan:Dictionary)->FloorAccess:
 	for site:Array in $Floor.service_sites():
 		blocked.append(Rect2(MapFloor.world(site[0],site[1])-Vector2(14,8),Vector2(28,16)))
 	var hook_sites := ThinHook.wall_sites($Floor, blocked)
-	if layout_revision >= MapFloor.CREVICE_REVISION:
-		_scatter_crevices(plan,access,hook_sites)
+	_scatter_crevices(plan,access,hook_sites)
 	_scatter_hooks(blocked,hook_sites)
-	if layout_revision >= MapFloor.RANDOM_REVISION:
-		_scatter_ducts(plan,blocked)
+	_scatter_ducts(plan,blocked)
 	# Expand each obstacle once. Keep candidate order stable for seeded placement.
 	for i in blocked.size():
 		blocked[i]=blocked[i].grow(9)
 	var by_room:Dictionary={}
 	for patch:Dictionary in $Floor.patches:
 		var room:String=patch.name
-		if room in Rooms.GATES.values():continue
+		if room==Rooms.EXIT:continue
 		var area:Rect2=patch.area
 		var interior:=area.grow(-9)
 		if not interior.has_area():continue
@@ -763,7 +712,7 @@ func _spring_landing(spring: ManaSpring, access: FloorAccess) -> Vector2:
 			for point in access.free_points(area, FloorTraps.GRID * 0.25):
 				var distance := point.distance_to(origin)
 				if distance >= nearest or not _spring_spacing(point, spring): continue
-				# Stay between plate rows or columns, even for traps stored in old saves.
+				# Stay between plate rows or columns, even for traps stored in saves.
 				var delta := (point - point.snapped(Vector2.ONE * FloorTraps.GRID)).abs()
 				if maxf(delta.x,delta.y) <= FloorTraps.HALF: continue
 				best = point
@@ -823,23 +772,13 @@ func _scatter_crevices(plan: Dictionary, access: FloorAccess, hook_sites: Dictio
 
 func _scatter_ducts(plan: Dictionary, blocked: Array[Rect2]) -> void:
 	var rooms: Array = plan.wall_layouts.keys()
-	var legacy := layout_revision < MapFloor.DUCT_REVISION
 	rooms.erase(Rooms.MONITOR)
-	if not legacy: rooms.erase(Rooms.ARCHIVE)
+	rooms.erase(Rooms.ARCHIVE)
 	var sites := ThinHook.wall_sites($Floor, blocked, rooms, WallVent.HALF_WIDTH+2.0)
 	rooms = rooms.filter(func(room): return room != Rooms.START and not sites[room].is_empty())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed ^ 0x56454e54
-	var routes := []
-	if legacy:
-		# Saved grilles, map pins and later fixtures depend on the original draw order.
-		for i in 8:
-			if i%2 == 0: routes.append([])
-			var room: String = Rooms.START if i==6 else rooms.pop_at(rng.randi_range(0,rooms.size()-1))
-			var options: Array = sites[room]
-			routes.back().append(options[rng.randi_range(0,options.size()-1)][0])
-	else:
-		routes = _roll_duct_routes(rooms, sites, rng, 4 + mini(2, player.build.skill(&"plumber")))
+	var routes := _roll_duct_routes(rooms, sites, rng, 4 + mini(2, player.build.skill(&"plumber")))
 	for i in routes.size():
 		var endpoints: Array = routes[i]
 		var pair := _mount_duct(endpoints[0],endpoints[1])
@@ -871,7 +810,7 @@ func _roll_duct_routes(rooms: Array, sites: Dictionary, rng: RandomNumberGenerat
 				for b in range(a+1, rooms.size()):
 					links.append([rooms[a],rooms[b]])
 		links = links.filter(func(edge): return not sites[edge[0]].is_empty() and not sites[edge[1]].is_empty())
-	# Keep the primary tool-room pair in its usual slot for both layout versions.
+	# Saves and map pins expect the primary tool-room pair in this slot.
 	var escape = routes.pop_front()
 	routes.insert(3,escape)
 	return routes
@@ -882,7 +821,7 @@ func _scatter_hooks(blocked: Array[Rect2], sites: Dictionary) -> void:
 			push_error("No accessible wall for thin hook in " + room)
 			continue
 		var spot: Array = sites[room].pick_random()
-		# Keep height rolls independent of the procedural layout RNG and old saves.
+		# Keep height rolls independent of the procedural layout RNG.
 		var height := ThinHook.Height.MEDIUM if hash([run_seed, room, "hook"]) & 1 else ThinHook.Height.HIGH
 		var hook := _mount_hook(spot[0], spot[1], height)
 		blocked.append(hook.survey_bounds().expand(hook.position + hook.inward * Actor.Footprint.CONTACT_REACH))

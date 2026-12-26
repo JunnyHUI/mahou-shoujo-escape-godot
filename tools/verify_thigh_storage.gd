@@ -46,9 +46,7 @@ func run() -> void:
 	check(Slots._can_restore(legacy), "thigh: legacy inventory")
 	check(Guide.entries(Guide.Page.BINDINGS).any(func(page): return page.variants[0].kind == b.Binding.Kind.GARTER), "garter: guide entry")
 	for roll in [73,74,83,84]:
-		var item := Loot._reward("旧工具间", ring.Rarity.UNCOMMON, roll, Loot.GARTER_REVISION)
-		check(item.is_garter == (roll in [74,83]),"garter: uncommon loot boundaries")
-		check(not Loot._reward("旧工具间", ring.Rarity.UNCOMMON, roll, Loot.RARE_REVISION).is_garter,"garter: legacy drops")
+		check(not Loot._reward("旧工具间", ring.Rarity.UNCOMMON, roll).is_garter,"garter: only from the run quota")
 	check(ring.rarity == ring.Rarity.UNCOMMON and not ring.usable(),"garter: uncommon wearable")
 	check(not bar.buttons[First].visible,"thigh: hidden without support")
 	give(p,ring)

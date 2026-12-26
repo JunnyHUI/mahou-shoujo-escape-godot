@@ -23,9 +23,7 @@ const SLIDE := ["dexterity","lead","held","phase","pose","origin","return_to","r
 const VERSION := 2
 const LAYOUT := preload("res://search_floor.gd").LAYOUT_REVISION
 const SKILL_REVISION := 2
-const CHEST_REVISION := 2
-const DURABILITY_REVISION := 3
-const BINDING_REVISION := DURABILITY_REVISION
+const BINDING_REVISION := 3
 const COUNT := 24
 const MAGIC := "MGSV"
 const PENDING := &"pending_run"
@@ -205,8 +203,7 @@ static func _valid_stock(data: Dictionary) -> bool:
 static func _can_restore(data: Dictionary) -> bool:
 	if not data.get("preset",false) is bool: return false
 	if data.has("vault_seed") and (not data.vault_seed is int or data.vault_seed < 0): return false
-	var revision: Variant = data.get("binding_revision",1)
-	if not revision is int or revision < 1 or revision > BINDING_REVISION: return false
+	if not is_same(data.get("binding_revision"),BINDING_REVISION): return false
 	var primary: Variant = data.get("primary_family", Binding.Family.LEATHER)
 	if not primary is int or primary not in [Binding.Family.LEATHER, Binding.Family.ROPE]:
 		return false
@@ -277,12 +274,12 @@ static func _can_restore(data: Dictionary) -> bool:
 		var sleeve = rows.get(&"armbinder", {}).get("kind")
 		if sleeve == Binding.Kind.PRAYER_ARMBINDER and primary != Binding.Family.LEATHER: return false
 		if sleeve == Binding.Kind.PRAYER_BAG and primary != Binding.Family.ROPE: return false
-	if revision >= CHEST_REVISION and (not _valid_chest(a.wear) or not _valid_chest(data.shift.loadout)):
+	if not _valid_chest(a.wear) or not _valid_chest(data.shift.loadout):
 		return false
 	var w: Dictionary = data.world
 	if not Arm.valid_snapshots(w.get("arms",{})): return false
 	var items: Dictionary = data.items
-	if not data.prior is Array or not data.build.points is Vector3i or not data.build.sensitivity is Dictionary or not data.build.spells is Array:
+	if not data.build.points is Vector3i or not data.build.sensitivity is Dictionary or not data.build.spells is Array:
 		return false
 	# Unversioned runs could spend all 30 points on extra slots. Restore trims their loadout.
 	var skill_revision: Variant = data.build.get("skill_revision",0)
@@ -516,7 +513,7 @@ static func _can_restore(data: Dictionary) -> bool:
 			if a.wear.has(Binding.SUIT_FRONT) or action.get("method") not in Binding.TAPE_METHODS: return false
 			if action.has("tool") != (action.method == Binding.Method.CUT): return false
 			if action.method == Binding.Method.CUT and data.has("trial"): return false
-		if revision >= CHEST_REVISION and action.slot in Binding.CHEST_SLOTS and action.slot == chest_rope_slot(a.wear):
+		if action.slot in Binding.CHEST_SLOTS and action.slot == chest_rope_slot(a.wear):
 			if action.get("method") not in Binding.CHEST_ROPE_METHODS or action.has("tool") != (action.method == Binding.Method.CUT):
 				return false
 		if action.has("tool") and (not action.tool is int or action.tool < 1 or action.tool > items.records.size()):
@@ -545,7 +542,7 @@ static func _can_restore(data: Dictionary) -> bool:
 				return false
 		elif not _has_target(a.wear,trial.slot):
 			return false
-		if revision >= CHEST_REVISION and chest_rope_trial(trial,chest_rope_slot(a.wear)):
+		if chest_rope_trial(trial,chest_rope_slot(a.wear)):
 			return false
 	if data.has("pick"):
 		var pick = data.pick
@@ -557,29 +554,6 @@ static func _can_restore(data: Dictionary) -> bool:
 			return pick.tool_slot is int and pick.tool_slot >= 0 and pick.tool_slot < items.held.size() and items.held[pick.tool_slot] > 0
 		return data.has("action") and data.action.has("tool") and data.action.method == Binding.Method.PICK
 	return true
-
-# The old whitebox prototype used the inner wrap's two slots.
-static func _upgrade_trial_belt(data: Dictionary) -> void:
-	for section in ["actor","shift"]:
-		if not data.get(section) is Dictionary: continue
-		var rows = data[section].get("wear" if section == "actor" else "loadout")
-		if not rows is Dictionary or rows.has(Binding.CHASTITY) or rows.has(&"anus"): continue
-		var old = rows.get(&"vagina_outer")
-		if not old is Dictionary or old.get("kind") != Binding.Kind.CHASTITY_BELT: continue
-		rows.erase(&"vagina_outer")
-		rows[Binding.CHASTITY] = old
-		if section == "shift":
-			if not data.shift.get("timers") is Dictionary: continue
-			var locks = data.shift.timers.get("_last_locks")
-			if locks is Dictionary and locks.has(&"vagina_outer"):
-				locks[Binding.CHASTITY] = locks[&"vagina_outer"]
-				locks.erase(&"vagina_outer")
-		else:
-			for key in ["action","trial","cast"]:
-				var field := "_cast_slot" if key == "cast" else "slot"
-				if data.get(key) is Dictionary and data[key].get(field) in Binding.CrotchGear.covered:
-					data.erase(key)
-					if key == "action": data.erase("pick")
 
 static func _read(file: String) -> Dictionary:
 	if not FileAccess.file_exists(file):
@@ -595,13 +569,12 @@ static func _read(file: String) -> Dictionary:
 	if digest != _hash(bytes):
 		return {"error":"存档损坏"}
 	var data = bytes_to_var(bytes)
-	if not data is Dictionary or not data.has_all(["id","debug","time","room","seed","prior"]):
+	if not data is Dictionary or not data.has_all(["id","debug","time","room","seed"]):
 		return {"error":"存档不完整"}
 	if not is_same(data.get("layout_revision"),LAYOUT):
 		return {"error":"存档版本不兼容","incompatible":true}
 	if not data.id is String or data.id.length() != 32 or not data.time is String or not data.room is String:
 		return {"error":"存档信息异常"}
-	if data.debug is bool and data.debug: _upgrade_trial_belt(data)
 	if not data.debug is bool or not data.seed is int or not _can_restore(data):
 		return {"error":"存档数据异常"}
 	if data.debug and not BuildMode.allows_tools():

@@ -7,8 +7,7 @@
     "crevice": [192.4, 344],
     "service": [148, 395],
     "grow_left": true,
-    "home": true,
-    "floor": "cell"
+    "home": true
   },
   "监控室": {
     "role": "monitor",
@@ -20,7 +19,6 @@
     "role": "archive",
     "stock": {"tape": 1500, "paper": 7000, "tool": 0},
     "vault": [933, 201, 2],
-    "floor": "cell",
     "summary": "进门需刷卡。"
   },
   "零件库": {
@@ -42,8 +40,7 @@
   },
   "试制间": {
     "stock": {"tape": 1200, "paper": 3500, "tool": 2000},
-    "lines": ["beam"],
-    "floor": "cell"
+    "lines": ["beam"]
   },
   "机体测试间": {
     "stock": {"tape": 2000, "paper": 4000, "tool": 500},
@@ -59,8 +56,7 @@
   "退件库": {
     "stock": {"tape": 500, "paper": 4000, "tool": 1500},
     "lines": ["wire", "beam"],
-    "table": [461, 862],
-    "branch": "store"
+    "table": [461, 862]
   },
   "暂存间": {
     "stock": {"tape": 500, "paper": 3000, "tool": 1500},
@@ -77,15 +73,13 @@
     "corner": true,
     "lines": ["wire"],
     "wall_hook": true,
-    "crevice_order": 2,
-    "floor": "cell"
+    "crevice_order": 2
   },
   "包装杂物间": {
     "stock": {"tape": 500, "paper": 3500, "tool": 2000},
     "corner": true,
     "lines": ["wire"],
-    "wall_hook": true,
-    "branch": "closet"
+    "wall_hook": true
   },
   "员工休息室": {
     "stock": {"tape": 3500, "paper": 0, "tool": 1000},
@@ -96,8 +90,7 @@
     "crevice_order": 1,
     "grow_left": true,
     "home": true,
-    "no_card": true,
-    "floor": "cell"
+    "no_card": true
   },
   "旧件间": {
     "stock": {"tape": 500, "paper": 2000, "tool": 4000},

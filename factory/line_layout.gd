@@ -6,7 +6,9 @@ static var WireRooms := _rooms_for("wire")
 static var BeamRooms := _rooms_for("beam")
 
 static func _rooms_for(kind: String) -> Array:
-	return Rooms.with("lines").filter(func(room): return kind in Rooms.info(room).lines)
+	var rooms := Rooms.with("lines").filter(func(room): return kind in Rooms.info(room).lines)
+	rooms.make_read_only()
+	return rooms
 
 # Intersect an axis with solid faces. Keep the endpoints on the open side of each face.
 static func _gap(center: Vector2, axis: int, solids: Array[Rect2]) -> Vector2:

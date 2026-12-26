@@ -187,7 +187,7 @@ func check_loot_pool():
 	var s = current_scene
 	var ordinary = s.containers.filter(func(b):return b.passcode.is_empty())
 	seed(s.run_seed)
-	var layout = s.TableLayout.roll(s.get_node("Floor").active_plan,s.run_seed,s.layout_revision,s.FIXTURE_SCALE)
+	var layout = s.TableLayout.roll(s.get_node("Floor").active_plan,s.run_seed,s.FIXTURE_SCALE)
 	var total := 0
 	for room in layout: total += layout[room].size()
 	check(ordinary.size() == total, "ordinary quota preserved")
@@ -195,19 +195,19 @@ func check_loot_pool():
 	for n in 64:
 		for box in s.containers: box.loot.clear()
 		seed(n)
-		var stock = Loot._fill_boxes(ordinary,s.card_rooms,s.layout_revision,false)
-		if stock.has_rare:continue
+		Loot._fill_boxes(ordinary,s.card_rooms,false)
+		if ordinary.any(func(box):return box.loot.any(func(item):return item.rarity==Loot.Item.Rarity.RARE)):continue
 		dry = true
 		for box in s.containers: box.loot.clear()
 		seed(n)
-		Loot.populate(s.containers,s.card_rooms,Loot.GARTER_QUOTA_REVISION)
+		Loot._base_stock(s.containers,s.card_rooms)
 		var original_sizes := {}
 		for box in ordinary:
 			check(not box.loot.any(func(item):return not item is Loot.Remote and item.rarity==Loot.Item.Rarity.RARE),"no bonus on dry roll")
 			original_sizes[box] = box.loot.size()
 		for box in s.containers: box.loot.clear()
 		seed(n)
-		Loot.populate(s.containers,s.card_rooms,s.layout_revision)
+		Loot.populate(s.containers,s.card_rooms)
 		for box in ordinary:
 			for i in box.loot.size():
 				var item = box.loot[i]

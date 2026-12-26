@@ -1,14 +1,8 @@
 extends "res://factory.gd"
 
-# Right-hand walls, in floor-plan coordinates. Each recess opens onto the walkable west side.
-const CREVICE_SITES := [
-	Vector2(489.4,418), Vector2(925,419), # Parts store and assembly room.
-	Vector2(391.5,187), Vector2(1146.5,252), # West and east side passages.
-]
-
 func _ready()->void:
 	$Equipment/WallCrevice.wall_aligned_bounds = true
-	for point in $Floor.active_plan.get("crevices",CREVICE_SITES):
+	for point in $Floor.active_plan.crevices:
 		var site := WallCrevice.new()
 		site.position = MapFloor.world(point.x,point.y) + WallCrevice.INWARD * (FloorPlan.WALL * 0.5 + 0.1)
 		site.wall_aligned_bounds = true

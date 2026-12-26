@@ -91,17 +91,16 @@ func check_crevices(stage) -> void:
 	for room in ["旧工具间","零件库","机体装配间","员工休息室","清洁杂物间"]:
 		check(counts.get(room)==1,"one guaranteed crevice in "+room)
 
-func check_crevice_save(revision: int, count: int) -> void:
+func check_crevice_save() -> void:
 	var stage = load(Slots.DEBUG_MAP).instantiate()
-	stage.layout_revision = revision
 	# A central wall hook used to leave no space in the compact break room.
 	seed(25)
 	root.add_child(stage)
 	current_scene = stage
 	await physics_frame
-	if revision == FloorPlan.CREVICE_REVISION: check_crevices(stage)
+	check_crevices(stage)
 	var slot = stage.player.inventory.Slot.MOUTH
-	check(stage.crevices.size()==count and stage.crevices.back().install_from_slot(stage.player,slot),"install before save")
+	check(stage.crevices.size()==12 and stage.crevices.back().install_from_slot(stage.player,slot),"install before save")
 	var before: Array = stage.crevices.map(func(site): return [site.position,site.inward,site.height])
 	var snapshot = stage.RunState.capture(stage)
 	if not Slots.load_run(self,bytes_to_var(var_to_bytes(snapshot))):
@@ -270,8 +269,7 @@ func run() -> void:
 	check(escaped.size()==4,"four interactive exit directions")
 	print("ESCAPED ",escaped.keys())
 	print("LIVE 10 maps ",digest.finish().hex_encode()," partners ",partners.keys()," failures ",failures)
-	await check_crevice_save(FloorPlan.CREVICE_REVISION-1,5)
-	await check_crevice_save(FloorPlan.CREVICE_REVISION,12)
+	await check_crevice_save()
 	await check_branch_spawns()
 	await check_corner_spring()
 	print("CORNER failures ",failures)

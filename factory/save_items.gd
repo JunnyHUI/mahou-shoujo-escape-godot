@@ -118,35 +118,6 @@ func _extra(record: Array, vault_seed: int) -> Item:
 	item.display_name = record[6]
 	return item
 
-# Legacy layouts rolled extra cards and enemy keys. Keep the original ID
-# table intact for survey references, removing only duplicate placements.
-func merge_legacy_keys(data: Dictionary) -> void:
-	var seen := {}
-	var keep := func(number: int) -> bool:
-		if not number: return true
-		var code: StringName = data.items.records[number-1][4]
-		if not Item.is_room_code(code): return true
-		if seen.has(code): return false
-		seen[code] = true
-		return true
-	for slots in [data.items.held,data.items.pockets]:
-		for i in slots.size():
-			if not keep.call(slots[i]): slots[i] = 0
-	for unit in data.shift.units:
-		if unit.has("cargo"): unit.cargo = unit.cargo.filter(keep)
-	for site in data.items.sites:
-		if not keep.call(site[0]): site[0] = 0
-	data.items.ground = data.items.ground.filter(func(row): return keep.call(row[0]))
-	for box in data.world.boxes:
-		box.loot = box.loot.filter(keep)
-	# Old patrol inspections could delete the only key for a room.
-	for fixture in box_indices:
-		var box: Dictionary = data.world.boxes[box_indices[fixture]]
-		for item in fixture.loot:
-			if item.is_room_key() and keep.call(ids[item]):
-				box.loot.append(ids[item])
-		box.searched = box.loot.is_empty()
-
 func restore(stage, data: Dictionary) -> void:
 	var knives := knife_ids(data)
 	while pool.size() <= data.records.size():
