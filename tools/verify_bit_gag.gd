@@ -133,6 +133,10 @@ func _muzzle(p, panel, sheet) -> void:
 	for variant in [false,true]:
 		body.equip_binding(Mouth, Kind.HARNESS_GAG, variant)
 		var base = body.binding_at(Mouth)
+		sheet.trial.button_pressed = true
+		sheet._select(Cover)
+		check(not body.is_worn(Cover) and sheet.selected == Cover and "体力恢复 −40%" in sheet.notes.text, "muzzle preview recovery note")
+		sheet.trial.button_pressed = false
 		body.equip_binding(Cover)
 		var cover = body.binding_at(Cover)
 		check(cover != null and cover.level == base.level, "muzzle matches harness")
