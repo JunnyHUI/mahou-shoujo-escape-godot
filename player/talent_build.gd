@@ -2,6 +2,7 @@ extends RefCounted
 
 const Progress := preload("res://player/escape_progress.gd")
 const Skills := Progress.Skills
+const Spell := preload("res://player/spell.gd")
 var progress: Progress
 var extra_slots := 0
 var extra_spell_slots := 0
@@ -57,6 +58,12 @@ const SENSITIVE_SITES := {&"nipples": "乳头", &"vagina": "小穴", &"anus": "�
 const SENSITIVITY_CAP := 10
 const EXCHANGE_CAP := 5
 var exchanged := 0
+# The only list of spells. Its order sets every spell list on screen.
+# GDScript freezes BLINK.reach and the like when it compiles. Read a spell's numbers through a
+# variable or a parameter, so that text and effect both follow a change made at run time.
+const PERCEPTION := preload("res://player/perception_spell.tres")
+const UNLOCK := preload("res://player/unlock_spell.tres")
+const BOLT := preload("res://player/magic_bolt_spell.tres")
 const MUSCLE := preload("res://player/muscle_spell.tres")
 const DECOY := preload("res://player/decoy_spell.tres")
 const INVISIBLE := preload("res://player/invisible_spell.tres")
@@ -67,20 +74,9 @@ const BLADE := preload("res://player/blade_spell.tres")
 const TELEPORT := preload("res://player/teleport_spell.tres")
 const DAZZLE := preload("res://player/dazzle_spell.tres")
 const BLINK := preload("res://player/blink_spell.tres")
+const BASICS := [PERCEPTION, UNLOCK, BOLT]
 const OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK]
-const KNIFE_HINT := "召唤一把可切割 %d 次的小刀。最多同时拥有两把，收押时消失。"
-const HINTS := [
-	"下 3 次挣扎时，力量和灵巧各 +2。",
-	"替身留在原地 90 秒，吸引巡逻敌人。",
-	"隐身 15 秒，期间可穿过敌人。",
-	"10 秒内，快感降至施法时的 20%，期间不会增加。",
-	"替换开锁术。可打开视野内的房门锁和身上的拘束具锁。",
-	"引爆目标位置，伤害附近的敌人。",
-	KNIFE_HINT % 2,
-	"随机传送到基地内的房间或走廊。",
-	"瞬发。1 米内无遮挡的敌人依次眩晕 3 秒、1.5 秒、0.5 秒，随后免疫。15 秒未命中后重置。",
-	"瞬移至 1.5 米内的空地，可穿墙。"
-]
+const SPELLS := BASICS + OPTIONS
 static var storage_path := Progress.profile_prefix + "talents.cfg"
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
@@ -103,18 +99,21 @@ var sensitivity: Dictionary[StringName, int] = {}
 var loadout: Array[Resource] = []
 
 func spell_cost(spell: Resource) -> int:
-	return spell.mana_cost * (2 if spell == BLADE and skill(&"blade") >= 3 else 1)
+	return spell.mana_cost * (Skills.DIRECT_BLADE_COST if spell == BLADE and skill(&"blade") >= 3 else 1)
+
+func decoy_seconds() -> float:
+	var decoy: Spell = DECOY
+	return decoy.duration + (Skills.PROJECTION_SECONDS if skill(&"projection") else 0.0)
 
 func spell_hint(spell: Resource) -> String:
 	if spell == DECOY and skill(&"projection"):
-		var hint := "替身持续 120 秒，吸引巡逻敌人。"
+		var hint := "替身持续 %d 秒，吸引巡逻敌人。" % decoy_seconds()
 		if skill(&"projection") >= 2: hint += Skills.rank_effect(&"projection",2)
 		if skill(&"projection") >= 3: hint += Skills.rank_effect(&"projection",3)
 		return hint
 	var rank := skill(&"blade") if spell == BLADE else 0
 	if rank == 3: return Skills.rank_effect(&"blade", rank) + "次数用完后可再次施放。"
-	if rank: return KNIFE_HINT % (2 + rank)
-	return HINTS[OPTIONS.find(spell)]
+	return spell.text(spell.hint, {"uses": Skills.blade_uses(rank)} if rank else {})
 
 func missing_gun_slots() -> int:
 	return maxi(0, Skills.Firearm.RESERVED_SLOTS - points.z - extra_spell_slots)
@@ -147,22 +146,26 @@ func adjust_spell_slots(delta: int) -> bool:
 	trim_spells()
 	return true
 
-func restore_spells(paths: Array) -> void:
-	loadout = spells_from_paths(paths)
+func restore_spells(ids: Array) -> void:
+	loadout = spells_from_ids(ids)
 	trim_spells()
 
 static func trait_detail(index:int)->String:
 	var text:=String(TranslationServer.translate(DETAILS[index]))
 	return text % MANA_PER_TRAIT if index>=4 else text
 
-static func spells_from_paths(paths: Array) -> Array[Resource]:
+# Returns null for an unknown id.
+static func find(saved: String) -> Resource:
+	var id := Spell.id_of(saved)
+	for spell in SPELLS:
+		if spell.id == id: return spell
+	return null
+
+static func spells_from_ids(ids: Array) -> Array[Resource]:
 	var spells: Array[Resource] = []
-	for path in paths:
-		if not path is String: continue
-		for spell in OPTIONS:
-			if spell.resource_path == path and spell not in spells:
-				spells.append(spell)
-				break
+	for id in ids:
+		var spell := find(id) if id is String else null
+		if spell in OPTIONS and spell not in spells: spells.append(spell)
 	return spells
 
 static func slot_cost(spells: Array, limit := -1) -> int:
@@ -217,7 +220,7 @@ func _init(preset := Progress.active_preset) -> void:
 			if selected is Array:
 				for id in selected:
 					if Skills.NAMES.has(id): set_skill(id,true)
-			var ids = cfg.get_value("build", "spells", [MUSCLE.resource_path] if cfg.get_value("build", "muscle", false) else [])
+			var ids = cfg.get_value("build", "spells", [MUSCLE.id] if cfg.get_value("build", "muscle", false) else [])
 			restore_spells(ids)
 
 static func stamina_capacity(force: int) -> int:
@@ -309,7 +312,7 @@ func save() -> bool:
 	cfg.set_value("build","skills",skills.keys())
 	cfg.set_value("build","rank_choices",rank_choices)
 	cfg.set_value("build", "exchanged", exchanged)
-	cfg.set_value("build", "spells", loadout.map(func(spell): return spell.resource_path))
+	cfg.set_value("build", "spells", loadout.map(func(spell): return spell.id))
 	for site: StringName in SENSITIVE_SITES:
 		cfg.set_value("sensitivity", site, sensitivity.get(site, 0))
 	if cfg.save(Progress.profile_path(storage_path,progress.preset)) != OK:

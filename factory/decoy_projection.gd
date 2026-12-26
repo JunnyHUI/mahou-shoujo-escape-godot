@@ -1,12 +1,11 @@
 extends Node2D
 
 const ART := preload("res://pixel_top/decoy.svg")
-const DURATION := 90.0
 const ICE := Color("#9eeaff")
 const LILAC := Color("#cdc0ff")
-var duration := DURATION
+var duration := 0.0
 var selected := false
-var remaining := DURATION
+var remaining := 0.0
 var overlap := false
 
 func _ready() -> void:

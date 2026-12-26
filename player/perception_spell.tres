@@ -1,11 +1,19 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/perception.wav" id="2"]
 
 [resource]
 resource_name = "感知术"
 script = ExtResource("1")
+id = "perception_spell"
 conditions = 3
 mana_cost = 10
 cooldown = 3.0
 effect = 0
+hint = "感知术显示视野内的隐藏物品和敌人携带的道具。保险柜内的物品需开柜查看。"
+brief = "发现视野内的隐藏物品和敌人携带的道具。"
+symbol = &"perception"
+sound = ExtResource("2")
+voice = &"sense"
+tint = Color(0.650980392, 0.921568627, 1, 1)

@@ -1,12 +1,22 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/burst.wav" id="2"]
 
 [resource]
 resource_name = "魔力爆发"
 script = ExtResource("1")
+id = "burst_spell"
 conditions = 1
 slot_cost = 1
 mana_cost = 10
 cooldown = 6.0
 effect = 7
+hint = "引爆目标位置，伤害附近的敌人。"
+aim_prompt = "点选爆发位置"
+symbol = &"burst"
+sound = ExtResource("2")
+voice = &"burst"
+tint = Color(0.737254902, 0.584313725, 1, 1)
+reach = 1.2
+damage = 12

@@ -28,20 +28,6 @@ const Equipment := {
 }
 const Shots := [null,preload("res://factory/audio/field/firearm_1.wav"),preload("res://factory/audio/field/firearm_2.wav"),preload("res://factory/audio/field/firearm_3.wav")]
 const Magazines := [null,preload("res://factory/audio/field/magazine_1.wav"),preload("res://factory/audio/field/magazine_2.wav"),preload("res://factory/audio/field/magazine_3.wav")]
-const Spells := {
-	Spell.Effect.PERCEPTION: preload("res://factory/audio/field/perception.wav"),
-	Spell.Effect.UNLOCK: preload("res://factory/audio/field/unlock_spell.wav"),
-	Spell.Effect.BOLT: preload("res://factory/audio/field/bolt.wav"),
-	Spell.Effect.MUSCLE: preload("res://factory/audio/field/muscle.wav"),
-	Spell.Effect.DECOY: preload("res://factory/audio/field/decoy.wav"),
-	Spell.Effect.INVISIBLE: preload("res://factory/audio/field/invisible.wav"),
-	Spell.Effect.CALM: preload("res://factory/audio/field/calm.wav"),
-	Spell.Effect.BURST: preload("res://factory/audio/field/burst.wav"),
-	Spell.Effect.BLADE: preload("res://factory/audio/field/blade.wav"),
-	Spell.Effect.DAZZLE: preload("res://factory/audio/field/dazzle.wav"),
-	Spell.Effect.BLINK: preload("res://factory/audio/field/blink.wav"),
-	Spell.Effect.TELEPORT: preload("res://factory/audio/field/teleport.wav"),
-}
 
 signal requested
 var pending: AudioStream
@@ -66,7 +52,7 @@ func bind(actor: Actor) -> void:
 	actor.techniques.strike.connect(func(move,_direction,_reach,_heights,_damage):
 		if move == Actor.Techniques.Move.PUNCH and actor.techniques.gun_rank:
 			_offer(Shots[actor.techniques.gun_rank])
-		elif actor.techniques.swing_ranged: _offer(Spells[Spell.Effect.BOLT]))
+		elif actor.techniques.swing_ranged: _offer(Actor.BOLT.sound))
 	actor.techniques.contact.connect(func(move):
 		_offer(preload("res://factory/audio/field/kick_hit.wav") if move == Actor.Techniques.Move.KICK else preload("res://factory/audio/field/punch_hit.wav")))
 
@@ -82,7 +68,7 @@ func _pickup(item: Actor.Item, _slot: int) -> void:
 
 func _spell(spell: Spell, result: int, _method: int) -> void:
 	if result == Spell.Result.SUCCESS:
-		_offer(Spells.get(spell.effect))
+		_offer(spell.sound)
 	elif result == Spell.Result.FAILED:
 		_offer(preload("res://factory/audio/field/fizzle.wav"))
 

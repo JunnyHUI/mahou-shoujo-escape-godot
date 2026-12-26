@@ -107,12 +107,12 @@ func loadout() -> Dictionary:
 	return {"skills":draft.skills.duplicate(), "skill_capacity":draft.capacity(),
 		"spells":draft.loadout.map(func(spell): return spell.resource_path), "spell_capacity":draft.spell_capacity()}
 
+# Mods address spells by file path, as catalog() and loadout() return them. An id works too.
 func set_spell(draft: Build, path: String, on: bool) -> bool:
-	for spell in Build.OPTIONS:
-		if spell.resource_path == path:
-			draft.equip(spell, on)
-			return draft.loadout.has(spell) == on
-	return false
+	var spell := Build.find(path)
+	if spell not in Build.OPTIONS: return false
+	draft.equip(spell, on)
+	return draft.loadout.has(spell) == on
 
 func save_info(slot: int) -> Dictionary:
 	if slot < 1 or slot > Slots.COUNT: return {}

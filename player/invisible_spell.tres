@@ -1,13 +1,23 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/invisible.wav" id="2"]
 
 [resource]
 resource_name = "隐身术"
 script = ExtResource("1")
+id = "invisible_spell"
 conditions = 3
 require_both = true
 slot_cost = 2
 mana_cost = 30
 cooldown = 30.0
 effect = 5
+cooldown_after = "现身后"
+hint = "隐身 {duration} 秒，期间可穿过敌人。"
+status_text = "可穿过敌人 · 剩余 {left} 秒"
+symbol = &"invisible"
+sound = ExtResource("2")
+voice = &"invisible"
+tint = Color(0.623529412, 0.862745098, 1, 1)
+duration = 15.0

@@ -964,7 +964,7 @@ const PLACE_RANGE := 1.5 * Patrol.UNITS_PER_METRE
 const CONTROL_RANGE := 3.0 * Patrol.UNITS_PER_METRE
 
 func decoy_duration() -> float:
-	return DecoyProjection.DURATION + (30.0 if actor.build.skill(&"projection") else 0.0)
+	return actor.build.decoy_seconds()
 
 func decoy_allowed(at: Vector2) -> bool:
 	if not at.is_finite() or actor.build.skill(&"projection") < 2: return false

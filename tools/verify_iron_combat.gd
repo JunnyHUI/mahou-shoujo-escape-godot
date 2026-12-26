@@ -70,7 +70,7 @@ func _combat(s,p,b) -> void:
 	check(b.rest==1.2 and b.misses==2,"whiff recovery")
 	b.rest = 0
 	p.mana = 80
-	p.spell_cooldowns[p.BOLT.resource_path] = .5
+	p.spell_cooldowns[p.BOLT.id] = .5
 	p.spell_cooldowns[p.STAMINA_LOCK] = 1.0
 	b._start_attack(b.Act.PULSE,Vector2.LEFT*20)
 	b._update_behavior(1)

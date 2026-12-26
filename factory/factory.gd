@@ -23,9 +23,6 @@ const LineTraps := preload("res://factory/line_traps.gd")
 var lines: LineTraps
 var line_memory := {}
 const ShockCapsule := preload("res://items/shock_capsule.gd")
-const DAZZLE_RADIUS := 1.0 * Patrol.UNITS_PER_METRE
-const BLINK_RADIUS := 1.5 * Patrol.UNITS_PER_METRE
-const BURST_RADIUS := 48.0
 @onready var area_aim := preload("res://factory/area_aim.gd").new()
 @onready var throw_button: Button = $Overlay/Location/InventoryBar.throw_button
 var _aim_screen := Vector2.INF
@@ -311,31 +308,36 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 func lock_visible(target: Node2D) -> bool:
 	return target in openables and target.allows_magic and target.has_lock and $Sight.can_see(target.handle_toward(player.global_position), false, true)
 
+func spell_reach(spell: Actor.Spell) -> float:
+	return spell.reach * Patrol.UNITS_PER_METRE
+
 func _dazzle() -> void:
 	var origin := player.global_position
+	var reach := spell_reach(Actor.Talents.DAZZLE)
 	var hits := 0
 	var immune := 0
 	for unit: Patrol in $PatrolEncounter.enemies:
 		if unit.health <= 0 or unit.is_queued_for_deletion(): continue
-		if unit.global_position.distance_to(origin) > DAZZLE_RADIUS: continue
+		if unit.global_position.distance_to(origin) > reach: continue
 		if not $RoomSight.clear_between(origin, unit.global_position): continue
 		if unit.dazzle(): hits += 1
 		else: immune += 1
-	spell_fx.flash(Actor.Spell.Effect.DAZZLE, origin, DAZZLE_RADIUS)
+	spell_fx.flash(Actor.Spell.Effect.DAZZLE, origin, reach)
 	var result := "击晕 %d 个目标" % hits if hits else ""
 	if immune: result += (" · " if hits else "") + "%d 个目标免疫" % immune
 	player.report_action("耀光 · " + (result if result else "未命中"), &"info", Actor.Talents.DAZZLE)
 
 func _burst_reaches(point: Vector2, target: Vector2) -> bool:
-	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point,target)
+	return point.distance_to(target) <= spell_reach(Actor.Talents.BURST) and $RoomSight.clear_between(point,target)
 
 func _burst(point: Vector2) -> void:
+	var spell: Actor.Spell = Actor.Talents.BURST
 	for arm in capture_arms:
-		if _burst_reaches(point,arm.global_position): arm.take_hit(12)
+		if _burst_reaches(point,arm.global_position): arm.take_hit(spell.damage)
 	for unit: Patrol in $PatrolEncounter.enemies:
 		if _burst_reaches(point,unit.global_position):
-			unit.take_hit(12, false, 0.0, Patrol.HitSource.AREA)
-	spell_fx.flash(Actor.Spell.Effect.BURST, point, BURST_RADIUS)
+			unit.take_hit(spell.damage, false, 0.0, Patrol.HitSource.AREA)
+	spell_fx.flash(Actor.Spell.Effect.BURST, point, spell_reach(spell))
 
 func _held_capsule() -> ShockCapsule:
 	var bag := player.inventory
@@ -374,7 +376,7 @@ func _area_point(screen: Vector2) -> Vector2:
 
 func _update_area_preview() -> void:
 	if player.casting == Actor.Talents.BURST:
-		area_aim.present(player.global_position, player.casting_location(), 0.0, BURST_RADIUS, true, player.cast_progress)
+		area_aim.present(player.global_position, player.casting_location(), 0.0, spell_reach(player.casting), true, player.cast_progress)
 		return
 	var burst := aimed_spell == Actor.Talents.BURST
 	var blink := aimed_spell == Actor.Talents.BLINK
@@ -388,9 +390,9 @@ func _update_area_preview() -> void:
 	if projection:
 		area_aim.present(player.global_position,at,$PatrolEncounter.PLACE_RANGE,9.0,$PatrolEncounter.decoy_allowed(at))
 	elif blink:
-		area_aim.present(player.global_position, at, BLINK_RADIUS, 9.0, player.blink_allowed.is_valid() and player.blink_allowed.call(at))
+		area_aim.present(player.global_position, at, spell_reach(aimed_spell), 9.0, player.blink_allowed.is_valid() and player.blink_allowed.call(at))
 	elif burst:
-		area_aim.present(player.global_position, at, 0.0, BURST_RADIUS, at.is_finite() and $Sight.view().has_point(at))
+		area_aim.present(player.global_position, at, 0.0, spell_reach(aimed_spell), at.is_finite() and $Sight.view().has_point(at))
 	else:
 		var reach: float = ShockCapsule.THROW_REACH[player.body.arm_grade]
 		area_aim.present(player.global_position, at, reach, ShockCapsule.RADIUS, at.is_finite() and _throw_allowed(at))
