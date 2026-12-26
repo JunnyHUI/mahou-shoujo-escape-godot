@@ -1,14 +1,19 @@
 extends RefCounted
 
 const FloorPlan := preload("res://search_floor.gd")
+const Rooms := preload("res://factory/rooms.gd")
 const Fixture := preload("res://search_fixture.gd")
 # Authored in floor-plan units. Front edges face open floor to the south.
 const SIZE := Vector2(32, 20)
-const SITES := {
-	"退件库": Vector2(461, 862), "零件库": Vector2(430, 415),
-	"机体装配间": Vector2(884, 362), "束具加工间": Vector2(459, 635),
-	"整机测试间": Vector2(916, 620), "发货间": Vector2(1084, 612)
-}
+static var SITES := _sites()
+
+static func _sites() -> Dictionary:
+	var sites := {}
+	for room: String in Rooms.with("table"):
+		var at: Array = Rooms.info(room).table
+		sites[room] = Vector2(at[0], at[1])
+	sites.make_read_only()
+	return sites
 
 static func roll(plan: Dictionary, run_seed: int, revision: int, scale: float) -> Dictionary:
 	var rooms := {}

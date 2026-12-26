@@ -66,7 +66,7 @@ func _apply_pixel_finishes()->void:
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	_build_wall_connections()
 	finishes=JSON.parse_string(FileAccess.get_file_as_string(FINISH_FILE))
-	finishes["出口"] = finishes["东侧出口"]
+	finishes[Rooms.EXIT] = finishes[Rooms.OLD_EXIT]
 	var folder := "res://pixel_top/foundry/floor-" if Options.foundry else "res://pixel_top/finishes/"
 	for spec:Dictionary in finishes.values():
 		spec.sheet=load(folder+str(spec.id)+".png")
@@ -232,12 +232,12 @@ func _draw_details(canvas:Node2D)->void:
 	for site in service_sites():
 		var size:=SERVICE_SIZE
 		canvas.draw_texture_rect(service_art,Rect2(world(site[0],site[1])-size*.5,size),false)
-	var at:=local_world("旧工具间",132,361)
+	var at:=local_world(Rooms.START,132,361)
 	if Options.foundry:
 		canvas.draw_texture_rect(Stencil,Rect2(at,Vector2(48,12)),false,Color(1,1,1,.62))
 	else:
 		# The yellow loading stripe follows the workbench wall, leaving the aisle open.
-		var rail:=local_world("旧工具间",100,341)
+		var rail:=local_world(Rooms.START,100,341)
 		canvas.draw_line(rail,rail+Vector2(114,0),Color("#95a58a"),.55)
 		for i in 15:
 			var tick:=rail+Vector2(i*8,1.5)
@@ -247,7 +247,7 @@ func _draw_details(canvas:Node2D)->void:
 		_draw_room_plate(canvas,door)
 
 func plate_title(door:Array)->String:
-	return "出口" if door[3] in ["基地大门","东侧大门"] else door[3]
+	return Rooms.EXIT if Rooms.GATES.has(door[3]) else door[3]
 
 # The wall can turn immediately outside one jamb. Choose the longer straight run.
 func plate_bounds(door:Array)->Rect2:

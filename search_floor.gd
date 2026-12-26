@@ -1,6 +1,8 @@
 extends "res://factory/floor.gd"
 
-const SERVICE_SITES := [[148,395],[1030,402],[880,650],[1273,178]]
+const Rooms := preload("res://factory/rooms.gd")
+static var SERVICE_ROOMS := Rooms.with("service")
+static var SERVICE_SITES := SERVICE_ROOMS.map(func(room): return Rooms.info(room).service)
 const JOINT := Vector2(720,336)
 const RANDOM_REVISION := 7
 const DUCT_REVISION := 20
@@ -40,11 +42,10 @@ static func world(x:float,y:float)->Vector2:
 
 func generate(run_seed:int)->void:
 	active_plan = RandomLayout.new().generate(plan,run_seed)
-	var rooms := ["旧工具间","机体测试间","整机测试间","旧件间"]
 	active_plan.services = []
 	for i in SERVICE_SITES.size():
 		var site: Array = SERVICE_SITES[i]
-		var shift: Vector2 = active_plan.shifts[rooms[i]]
+		var shift: Vector2 = active_plan.shifts[SERVICE_ROOMS[i]]
 		active_plan.services.append([site[0]+shift.x,site[1]+shift.y])
 
 func service_sites()->Array:
@@ -59,10 +60,10 @@ func _ready()->void:
 		var area:=Rect2(world(r[0],r[1]), Vector2(r[2],r[3])*PLAN_SCALE)
 		var sheet:Texture2D=preload("res://prop-art/deck-store.png")
 		var period:=Vector2(240,144)
-		if r[4] in ["环廊","东侧出口","出口"]:
+		if r[4] == Rooms.HALL or r[4] in Rooms.GATES.values():
 			sheet=preload("res://prop-art/deck-hall.png")
 			period=Vector2(576,96)
-		elif r[4] in ["旧工具间","员工休息室","档案室","清洁杂物间","试制间"]:
+		elif Rooms.info(r[4]).get("floor") == "cell":
 			sheet=preload("res://prop-art/deck-cell.png")
 			period=Vector2(192,144)
 		_register_patch({"area":area,"name":r[4],"sheet":sheet,"period":period*PLAN_SCALE/2.5})

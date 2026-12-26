@@ -14,6 +14,7 @@ var traps: FloorTraps
 const AlarmGate := preload("res://factory/alarm_gate.gd")
 var alarm_gates: Dictionary[AccessDoor,AlarmGate] = {}
 const ThinHook := preload("res://pixel_top/thin_hook.gd")
+const Rooms := preload("res://factory/rooms.gd")
 const MapFloor:=preload("res://search_floor.gd")
 const Fixture:=preload("res://search_fixture.gd")
 const CabinetTrack:=preload("res://cabinet_track.gd")
@@ -100,7 +101,7 @@ func _enter_tree()->void:
 	elif layout_revision >= MapFloor.RANDOM_REVISION:
 		floor_plan.generate(run_seed)
 	for furnishing in floor_plan.active_plan.furnishings:
-		if furnishing[0]=="sewing-bench" and furnishing[3]=="束具加工间":
+		if furnishing[0]=="sewing-bench":
 			# Keep the pickup ray outside the bench collider and away from the stool below.
 			var half_width:float=floor_plan.active_plan.furniture_sizes["sewing-bench"][0]*MapFloor.PLAN_SCALE*0.5
 			needle_home=MapFloor.world(furnishing[1],furnishing[2])+Vector2.RIGHT*(half_width+1.0)
@@ -114,7 +115,8 @@ func _enter_tree()->void:
 	for path in ["Equipment/CellOneLocker","Equipment/StorageRack","Equipment/StorageCrate","GroundItems/StorageKey"]:
 		get_node(path).free()
 	for spring in $ManaSprings.get_children():spring.free()
-	$Equipment/WallCrevice.position=floor_plan.local_world("旧工具间",192.4,344)-Vector2(6.6,0)
+	var crevice:Array=Rooms.info(Rooms.START).crevice
+	$Equipment/WallCrevice.position=floor_plan.local_world(Rooms.START,crevice[0],crevice[1])-Vector2(6.6,0)
 	# The packing closet is reached through both doors of the returns store.
 	var route := {}
 	for spec in floor_plan.active_plan.doors:
@@ -261,7 +263,8 @@ func _ready()->void:
 			_mount_duct(MapFloor.world(path.front()[0], path.front()[1]), MapFloor.world(path.back()[0], path.back()[1]))
 		_tool_duct = _roll_tool_duct()
 	player.motion_requested.connect(func(motion: Vector2): _duct_motion = motion)
-	player.position=$Floor.local_world("旧工具间",122,372)
+	var spawn:Array=Rooms.info(Rooms.START).spawn
+	player.position=$Floor.local_world(Rooms.START,spawn[0],spawn[1])
 	var access := _scatter_environment(plan)
 	# Keep the compact rack inside the previous footprint so saved actors stay clear.
 	if legacy_rack:
@@ -695,7 +698,7 @@ func _scatter_environment(plan:Dictionary)->FloorAccess:
 	var by_room:Dictionary={}
 	for patch:Dictionary in $Floor.patches:
 		var room:String=patch.name
-		if room in ["东侧出口","出口"]:continue
+		if room in Rooms.GATES.values():continue
 		var area:Rect2=patch.area
 		var interior:=area.grow(-9)
 		if not interior.has_area():continue
@@ -766,9 +769,10 @@ func _spring_landing(spring: ManaSpring, access: FloorAccess) -> Vector2:
 
 func _scatter_crevices(plan: Dictionary, access: FloorAccess, hook_sites: Dictionary) -> void:
 	# Append after the original five so installed tools keep their saved indices.
-	var fixed := ["员工休息室", "清洁杂物间"]
+	var fixed := Rooms.with("crevice_order").duplicate()
+	fixed.sort_custom(func(a,b): return Rooms.info(a).crevice_order < Rooms.info(b).crevice_order)
 	var hall := MapFloor.RandomLayout.HALL
-	var rooms: Array = plan.wall_layouts.keys().filter(func(room): return room not in ["旧工具间", "零件库", "机体装配间"])
+	var rooms: Array = plan.wall_layouts.keys().filter(func(room): return not Rooms.info(room).has("crevice") and not Rooms.info(room).has("crevice_y"))
 	var blocked := access.blocked.duplicate()
 	for group in plan.turret_candidates:
 		for p: Vector2 in group:
@@ -814,10 +818,10 @@ func _scatter_crevices(plan: Dictionary, access: FloorAccess, hook_sites: Dictio
 func _scatter_ducts(plan: Dictionary, blocked: Array[Rect2]) -> void:
 	var rooms: Array = plan.wall_layouts.keys()
 	var legacy := layout_revision < MapFloor.DUCT_REVISION
-	rooms.erase("监控室")
-	if not legacy: rooms.erase("档案室")
+	rooms.erase(Rooms.MONITOR)
+	if not legacy: rooms.erase(Rooms.ARCHIVE)
 	var sites := ThinHook.wall_sites($Floor, blocked, rooms, WallVent.HALF_WIDTH+2.0)
-	rooms = rooms.filter(func(room): return room != "旧工具间" and not sites[room].is_empty())
+	rooms = rooms.filter(func(room): return room != Rooms.START and not sites[room].is_empty())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed ^ 0x56454e54
 	var routes := []
@@ -825,7 +829,7 @@ func _scatter_ducts(plan: Dictionary, blocked: Array[Rect2]) -> void:
 		# Saved grilles, map pins and later fixtures depend on the original draw order.
 		for i in 8:
 			if i%2 == 0: routes.append([])
-			var room: String = "旧工具间" if i==6 else rooms.pop_at(rng.randi_range(0,rooms.size()-1))
+			var room: String = Rooms.START if i==6 else rooms.pop_at(rng.randi_range(0,rooms.size()-1))
 			var options: Array = sites[room]
 			routes.back().append(options[rng.randi_range(0,options.size()-1)][0])
 	else:
@@ -846,7 +850,7 @@ func _roll_duct_routes(rooms: Array, sites: Dictionary, rng: RandomNumberGenerat
 	# Reserve the escape route first. Other links may reuse rooms, never the same opening.
 	var links := []
 	var routes := []
-	for room in rooms: links.append(["旧工具间", room])
+	for room in rooms: links.append([Rooms.START, room])
 	for i in count:
 		var link: Array = links.pop_at(rng.randi_range(0, links.size()-1))
 		var endpoints := []
