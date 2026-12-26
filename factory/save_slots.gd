@@ -227,6 +227,8 @@ static func _can_restore(data: Dictionary) -> bool:
 	for section in REQUIRED:
 		if not data.get(section) is Dictionary or not data[section].has_all(REQUIRED[section]):
 			return false
+	# REQUIRED guarantees the turret list; only its type can still be wrong.
+	if not data.shift.turrets is Array: return false
 	if not data.shift.timers is Dictionary: return false
 	var origin: Variant = data.shift.timers.get("_dispatch_origin")
 	if origin != null and (not origin is Vector2 or not origin.is_finite()): return false
@@ -239,12 +241,12 @@ static func _can_restore(data: Dictionary) -> bool:
 	var iron_sites = data.shift.get("iron_sites", [])
 	if not iron_sites is Array or iron_sites.size() > Turret.IRON_LIMIT: return false
 	if not iron_sites.is_empty():
-		if not data.shift.get("turrets") is Array or data.shift.turrets.size() < iron_sites.size(): return false
+		if data.shift.turrets.size() < iron_sites.size(): return false
 		for at in iron_sites:
 			if not at is Vector2 or not at.is_finite(): return false
 	if data.shift.has("mount_indices"):
 		var indices = data.shift.mount_indices
-		if not indices is Array or not data.shift.get("turrets") is Array or indices.size() + iron_sites.size() != data.shift.turrets.size(): return false
+		if not indices is Array or indices.size() + iron_sites.size() != data.shift.turrets.size(): return false
 		# Accept existing seven-mount saves without shifting active projectile targets.
 		if indices.size() < Turret.BASE_COUNT or indices.size() > Turret.BASE_COUNT + 3: return false
 		var used := {}
@@ -254,7 +256,6 @@ static func _can_restore(data: Dictionary) -> bool:
 	var alert := Alert.new()
 	if not data.shift.alert is int or data.shift.alert < 0 or data.shift.alert > 100: return false
 	alert.value = data.shift.alert
-	if not data.shift.turrets is Array: return false
 	for row in data.shift.turrets:
 		if not Turret.valid_snapshot(row, alert.security_stage): return false
 	if data.shift.has("security"):
