@@ -10,7 +10,7 @@
 
 ## 法术数据
 
-每个法术的数据与说明只写在它自己的 `player/*_spell.tres`，说明里的数字写成 `{字段名}`；名册在 `player/talent_build.gd`。存档记的是法术 `id`，发布后不得改名。改完用 Godot 无头运行 `--script res://tools/verify_spells.gd`，退出码 0 且日志无 ERROR 为通过。
+每个法术自己的数据与说明只写在它自己的 `player/*_spell.tres`，说明里的数字写成 `{字段名}`；同时讲到几个法术或技能等级的说明仍在 `factory/guide_catalog.gd` 与 `factory/guide_help.gd`；名册在 `player/talent_build.gd`。存档记的是法术 `id`，发布后不得改名。改完用 Godot 无头运行 `--script res://tools/verify_spells.gd`，退出码 0 且日志无 ERROR 为通过。
 
 ## 翻译维护
 

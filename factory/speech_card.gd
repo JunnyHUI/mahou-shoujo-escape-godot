@@ -7,7 +7,7 @@ const Print := preload("res://factory/art/fonts/display.otf")
 const Accents := [Color("#94e5da"), Color("#ccbcff"), Color("#ffbbd1"), Color("#ff93ae")]
 const SpellAccent := Color("#c6bcff")
 const Talents := preload("res://player/talent_build.gd")
-static var SpellCues: Array = [&"chant"] + Talents.SPELLS.filter(func(spell): return spell.voice).map(func(spell): return spell.voice)
+static var SpellCues := _spell_cues()
 
 var words: String
 var speech: String
@@ -30,6 +30,11 @@ var magic := false
 var immediate := false
 var face_size: float
 var margin: float
+
+static func _spell_cues() -> Array:
+	var cues: Array = [&"chant"] + Talents.SPELLS.filter(func(spell): return spell.voice).map(func(spell): return spell.voice)
+	cues.make_read_only()
+	return cues
 
 func compose(layers: Array[Texture2D], small: bool, max_width: float) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -13,6 +13,7 @@ static var TINT := _tints()
 static func _tints() -> Dictionary:
 	var tints := {}
 	for spell in Actor.Talents.SPELLS: tints[spell.effect] = spell.tint
+	tints.make_read_only()
 	return tints
 
 class Flash:
