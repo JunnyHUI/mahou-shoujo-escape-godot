@@ -58,13 +58,13 @@ const Item := preload("res://items/item.gd")
 const Spell := preload("res://player/spell.gd")
 const CONTROL_COOLDOWN := 1.0
 const CONTROL_KEY := "telekinesis"
-# Multiplayer compares knives against this name.
+# Uses of a knife made without the blade skill. The multiplayer branch also reads this name, to check knives it receives.
 static var BLADE_USES: int:
 	get: return Talents.Skills.blade_uses(0)
 const MAX_MAGIC_KNIVES := 2
-const PERCEPTION: Spell = Talents.PERCEPTION
-const UNLOCK: Spell = Talents.UNLOCK
-const BOLT: Spell = Talents.BOLT
+static var PERCEPTION: Spell = Talents.PERCEPTION
+static var UNLOCK: Spell = Talents.UNLOCK
+static var BOLT: Spell = Talents.BOLT
 signal bolt_fired(direction: Vector2, target: Node2D, charge: float, damage: int)
 var bolt_charge := 0.0
 var bolt_front := Vector2.ZERO
@@ -86,7 +86,7 @@ var _cast_target: Object
 var scene_lock_in_reach: Callable
 
 const Talents := preload("res://player/talent_build.gd")
-const MUSCLE := Talents.MUSCLE
+static var MUSCLE: Spell = Talents.MUSCLE
 @export var debug_all_spells := false:
 	set(value): debug_all_spells = value and preload("res://factory/build_mode.gd").allows_tools()
 var build := Talents.new()
@@ -171,7 +171,7 @@ func unlock_spell() -> Spell:
 func casting_equipment_spell() -> bool:
 	return casting != null and _cast_slot != &"" and casting.effect == Spell.Effect.UNLOCK
 
-static func make_magic_knife(limit := Talents.Skills.blade_uses(0)) -> Item:
+static func make_magic_knife(limit := BLADE_USES) -> Item:
 	var knife: Item = preload("res://items/sharp_knife.tres").duplicate()
 	knife.display_name = "魔力小刀"
 	knife.icon = preload("res://items/magic_knife.svg")
@@ -764,9 +764,8 @@ func bolt_press_window() -> bool:
 	return left > 0.0 and left <= Techniques.PRESS_WINDOW
 
 func bolt_damage(charge: float) -> int:
-	var bolt: Spell = BOLT
-	var base: int = bolt.damage + Talents.Skills.BOLT_BONUS[build.skill(&"bolt_mastery")]
-	return roundi(lerpf(base, base * bolt.charge_multiplier, charge))
+	var base: int = BOLT.damage + Talents.Skills.BOLT_BONUS[build.skill(&"bolt_mastery")]
+	return roundi(lerpf(base, base * BOLT.charge_multiplier, charge))
 
 func press_bolt(source: StringName, target: Node2D = null) -> void:
 	if (bolt_press_window() and not busy_for_spell() and not restraint_controls
@@ -983,7 +982,7 @@ func _advance_cast(delta: float) -> void:
 	if not is_equal_approx(cast_progress, 1.0):
 		return
 	if casting == BOLT and _bolt_source != &"":
-		bolt_charge = minf(1.0, bolt_charge + maxf(0.0, delta - quick_left) / (cast_seconds(BOLT) * casting.charge_casts))
+		bolt_charge = minf(1.0, bolt_charge + maxf(0.0, delta - quick_left) / (cast_seconds(BOLT) * BOLT.charge_casts))
 		return
 	var chance := cast_chance(casting, method) if _arm_method==Spell.Method.NONE else _arm_chance
 	var success := chance >= 1.0 or (chance > 0.0 and spell_rng.randf() < chance)
@@ -1545,8 +1544,7 @@ func environment_strength(corner: bool, screw: bool) -> int:
 
 func _adjust_attribute(base: int, assisted: bool, pending := false) -> int:
 	var muscle := muscle_active or (pending and muscle_uses > 0)
-	var spell: Spell = MUSCLE
-	return maxi(0, base * (2 if assisted else 1) + (spell.bonus if muscle else 0) - pleasure.penalty())
+	return maxi(0, base * (2 if assisted else 1) + (MUSCLE.bonus if muscle else 0) - pleasure.penalty())
 
 func dexterity_at(part: StringName) -> int:
 	return _adjust_attribute(dexterity, escape.hand_assists(part))

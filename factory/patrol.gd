@@ -112,7 +112,6 @@ var provoked_chase := false:
 	set(value):
 		provoked_chase = value
 		if not value: direct_chase = false
-static var _dazzle: Actor.Spell = Actor.Talents.DAZZLE
 const DAZZLE_FIELDS := ["dazzle_rank", "dazzle_left", "dazzle_stun"]
 var dazzle_rank := 0
 var dazzle_left := 0.0
@@ -213,13 +212,13 @@ static func portrait(unit_kind: Kind) -> Texture2D:
 static func valid_dazzle(row: Dictionary) -> bool:
 	var rank = row.get("dazzle_rank", 0)
 	var left = row.get("dazzle_left", 0.0)
-	return rank is int and rank >= 0 and rank < _dazzle.stun_seconds.size() and left is float and left >= 0.0 and left <= _dazzle.resist_seconds and (rank == 0) == (left == 0.0) and row.get("dazzle_stun", false) is bool
+	return rank is int and rank >= 0 and rank < Actor.Talents.DAZZLE.stun_seconds.size() and left is float and left >= 0.0 and left <= Actor.Talents.DAZZLE.resist_seconds and (rank == 0) == (left == 0.0) and row.get("dazzle_stun", false) is bool
 
 func dazzle() -> bool:
 	if health <= 0: return false
-	var seconds: float = _dazzle.stun_seconds[dazzle_rank]
-	dazzle_left = _dazzle.resist_seconds
-	dazzle_rank = mini(dazzle_rank + 1, _dazzle.stun_seconds.size() - 1)
+	var seconds: float = Actor.Talents.DAZZLE.stun_seconds[dazzle_rank]
+	dazzle_left = Actor.Talents.DAZZLE.resist_seconds
+	dazzle_rank = mini(dazzle_rank + 1, Actor.Talents.DAZZLE.stun_seconds.size() - 1)
 	if seconds == 0.0:
 		status_changed.emit()
 		return false
@@ -228,7 +227,7 @@ func dazzle() -> bool:
 
 func resistance_text() -> String:
 	if health <= 0 or dazzle_left <= 0.0: return ""
-	var effect := "眩晕 %.1f 秒" % _dazzle.stun_seconds[dazzle_rank] if _dazzle.stun_seconds[dazzle_rank] else "免疫"
+	var effect := "眩晕 %.1f 秒" % Actor.Talents.DAZZLE.stun_seconds[dazzle_rank] if Actor.Talents.DAZZLE.stun_seconds[dazzle_rank] else "免疫"
 	return " · 耀光%s" % effect
 
 func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, source := HitSource.DIRECT) -> void:

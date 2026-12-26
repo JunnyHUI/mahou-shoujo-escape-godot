@@ -59,24 +59,24 @@ const SENSITIVITY_CAP := 10
 const EXCHANGE_CAP := 5
 var exchanged := 0
 # The only list of spells. Its order sets every spell list on screen.
-# GDScript freezes BLINK.reach and the like when it compiles. Read a spell's numbers through a
-# variable or a parameter, so that text and effect both follow a change made at run time.
-const PERCEPTION := preload("res://player/perception_spell.tres")
-const UNLOCK := preload("res://player/unlock_spell.tres")
-const BOLT := preload("res://player/magic_bolt_spell.tres")
-const MUSCLE := preload("res://player/muscle_spell.tres")
-const DECOY := preload("res://player/decoy_spell.tres")
-const INVISIBLE := preload("res://player/invisible_spell.tres")
-const CALM := preload("res://player/calm_spell.tres")
-const REMOTE := preload("res://player/remote_spell.tres")
-const BURST := preload("res://player/burst_spell.tres")
-const BLADE := preload("res://player/blade_spell.tres")
-const TELEPORT := preload("res://player/teleport_spell.tres")
-const DAZZLE := preload("res://player/dazzle_spell.tres")
-const BLINK := preload("res://player/blink_spell.tres")
-const BASICS := [PERCEPTION, UNLOCK, BOLT]
-const OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK]
-const SPELLS := BASICS + OPTIONS
+# Keep these static var. On a const, GDScript freezes BLINK.reach and the like when it compiles,
+# so a change made at run time would reach the text but not the effect.
+static var PERCEPTION: Spell = preload("res://player/perception_spell.tres")
+static var UNLOCK: Spell = preload("res://player/unlock_spell.tres")
+static var BOLT: Spell = preload("res://player/magic_bolt_spell.tres")
+static var MUSCLE: Spell = preload("res://player/muscle_spell.tres")
+static var DECOY: Spell = preload("res://player/decoy_spell.tres")
+static var INVISIBLE: Spell = preload("res://player/invisible_spell.tres")
+static var CALM: Spell = preload("res://player/calm_spell.tres")
+static var REMOTE: Spell = preload("res://player/remote_spell.tres")
+static var BURST: Spell = preload("res://player/burst_spell.tres")
+static var BLADE: Spell = preload("res://player/blade_spell.tres")
+static var TELEPORT: Spell = preload("res://player/teleport_spell.tres")
+static var DAZZLE: Spell = preload("res://player/dazzle_spell.tres")
+static var BLINK: Spell = preload("res://player/blink_spell.tres")
+static var BASICS := [PERCEPTION, UNLOCK, BOLT]
+static var OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK]
+static var SPELLS := BASICS + OPTIONS
 static var storage_path := Progress.profile_prefix + "talents.cfg"
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
@@ -102,8 +102,7 @@ func spell_cost(spell: Resource) -> int:
 	return spell.mana_cost * (Skills.DIRECT_BLADE_COST if spell == BLADE and skill(&"blade") >= 3 else 1)
 
 func decoy_seconds() -> float:
-	var decoy: Spell = DECOY
-	return decoy.duration + (Skills.PROJECTION_SECONDS if skill(&"projection") else 0.0)
+	return DECOY.duration + (Skills.PROJECTION_SECONDS if skill(&"projection") else 0.0)
 
 func spell_hint(spell: Resource) -> String:
 	if spell == DECOY and skill(&"projection"):

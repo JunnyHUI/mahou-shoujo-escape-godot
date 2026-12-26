@@ -2,7 +2,7 @@ extends SceneTree
 
 # Checks that each spell's own .tres is the only source of its data, text and saved id.
 const FOLDER := "res://player/"
-const TALENTS := FOLDER + "talent_build.gd"
+const Talents := preload("res://player/talent_build.gd")
 # Saved runs and presets store these ids, so neither a name nor its order may change.
 const IDS := ["perception_spell", "unlock_spell", "magic_bolt_spell", "muscle_spell", "decoy_spell", "invisible_spell", "calm_spell",
 	"remote_spell", "burst_spell", "blade_spell", "teleport_spell", "dazzle_spell", "blink_spell"]
@@ -10,7 +10,6 @@ const Face := preload("res://factory/command_face.gd")
 const Guide := preload("res://factory/guide_catalog.gd")
 var checks := 0
 var failures := 0
-var Talents
 var stage
 var p
 
@@ -23,17 +22,12 @@ func check(ok: bool, message: String) -> void:
 	failures += 1
 	push_error("Spells: " + message)
 
-# Later checks need these entry points. Without them, name what is missing and stop.
-func ready_to_check() -> bool:
-	var constants: Dictionary = Talents.get_script_constant_map()
-	check(constants.has("SPELLS"), "talent_build.gd 没有 13 个法术的名册 SPELLS")
-	for id in IDS:
-		check("id" in load(FOLDER + id + ".tres"), id + " 没有写 id")
-	return failures == 0
+func names(spells: Array) -> Array:
+	return spells.map(func(spell): return spell.id)
 
 func roster() -> void:
 	var files := Array(ResourceLoader.list_directory(FOLDER)).filter(func(file): return file.ends_with("_spell.tres"))
-	check(Talents.SPELLS.map(func(spell): return spell.id) == IDS, "名册的 id 或次序与约定不符：%s" % [Talents.SPELLS.map(func(spell): return spell.id)])
+	check(names(Talents.SPELLS) == IDS, "名册的 id 或次序与约定不符：%s" % [names(Talents.SPELLS)])
 	check(files.size() == Talents.SPELLS.size(), "player/ 下有 %d 份法术文件，名册有 %d 个" % [files.size(), Talents.SPELLS.size()])
 	for file in files:
 		check(load(FOLDER + file) in Talents.SPELLS, file + " 不在名册里")
@@ -72,9 +66,6 @@ func placeholders() -> void:
 	for line in shown:
 		check(not line.contains("{") and not line.contains("}") and not line.contains("%d"), "界面出现未填的占位符：" + line)
 
-func names(spells: Array) -> Array:
-	return spells.map(func(spell): return spell.id)
-
 func saved_ids() -> void:
 	var order := ["blink_spell", "calm_spell", "blade_spell"]
 	var paths := order.map(func(id): return FOLDER + id + ".tres")
@@ -96,10 +87,12 @@ func saved_ids() -> void:
 # Changes one field, then reads the effect and every text that quotes it.
 func edited(spell, field: String, value, effect: Callable, texts: Callable) -> void:
 	var kept = spell.get(field)
+	var shown := str(value).trim_suffix(".0")
+	for text: String in texts.call(): check(not text.contains(shown), "%s.%s 的试验值 %s 改之前就在说明里" % [spell.id, field, shown])
 	spell.set(field, value)
 	check(effect.call(), "%s.%s 改了，实际效果没有跟着变" % [spell.id, field])
 	for text: String in texts.call():
-		check(text.contains(str(value)), "%s.%s 改了，说明没有跟着变：%s" % [spell.id, field, text])
+		check(text.contains(shown), "%s.%s 改了，说明没有跟着变：%s" % [spell.id, field, text])
 	spell.set(field, kept)
 
 func cast(spell) -> void:
@@ -111,47 +104,49 @@ func cast(spell) -> void:
 func single_source() -> void:
 	var magic = stage.perception.magic_hud
 	var encounter = stage.get_node("PatrolEncounter")
-	var page := func(spell): return Guide.entries(Guide.Page.SPELLS).filter(func(row): return row.title == spell.resource_name)[0].sections["效果"]
-	var both := func(spell): return [p.build.spell_hint(spell), page.call(spell)]
-	edited(Talents.INVISIBLE, "duration", 21.0, func(): cast(Talents.INVISIBLE); return p.invisible_left == 21.0, func(): return both.call(Talents.INVISIBLE).map(func(text): return text.replace("21", "21.0")))
+	var page := func(spell): return Guide.entries(Guide.Page.SPELLS).filter(func(row): return row.title == spell.resource_name)[0]
+	var both := func(spell): return [p.build.spell_hint(spell), page.call(spell).sections["效果"]]
+	edited(Talents.INVISIBLE, "duration", 21.0, func(): cast(Talents.INVISIBLE); return p.invisible_left == 21.0, both.bind(Talents.INVISIBLE))
 	p.invisible_left = 0.0
 	edited(Talents.MUSCLE, "uses", 7, func(): cast(Talents.MUSCLE); return p.muscle_uses == 7, both.bind(Talents.MUSCLE))
 	p.muscle_active = true
 	var plain: int = p.dexterity_at(&"wrist") - Talents.MUSCLE.bonus
 	edited(Talents.MUSCLE, "bonus", 6, func(): return p.dexterity_at(&"wrist") == plain + 6, both.bind(Talents.MUSCLE))
 	p.muscle_active = false
-	edited(Talents.CALM, "duration", 13.0, func(): cast(Talents.CALM); return p.pleasure.calm_left == 13.0, func(): return (both.call(Talents.CALM) + [magic._effect(Talents.CALM)]).map(func(text): return text.replace("13", "13.0")))
-	p.pleasure.calm_left = 0.0
-	edited(Talents.DECOY, "duration", 77.0, func(): return encounter.decoy_duration() == 77.0, func(): return both.call(Talents.DECOY).map(func(text): return text.replace("77", "77.0")))
+	edited(Talents.CALM, "duration", 13.0, func(): cast(Talents.CALM); return p.pleasure.calm_left == 13.0, func(): return both.call(Talents.CALM) + [magic._effect(Talents.CALM)])
+	# This cooldown starts when the effect ends.
+	edited(Talents.CALM, "cooldown", 33.0, func():
+		cast(Talents.CALM)
+		p.advance_condition(p.pleasure.calm_left)
+		return is_equal_approx(p.cooldown_left(Talents.CALM), p.spell_duration(Talents.CALM)), func(): return [page.call(Talents.CALM).facts["冷却"]])
+	edited(Talents.DECOY, "duration", 77.0, func(): return encounter.decoy_duration() == 77.0, both.bind(Talents.DECOY))
 	edited(Talents.BLINK, "reach", 2.5, func(): return stage.spell_reach(Talents.BLINK) == 100.0, both.bind(Talents.BLINK))
-	edited(Talents.BLADE, "uses", 6, func(): return p.blade_limit() == 6 and p.make_magic_knife().maximum_uses == 6, func(): return both.call(Talents.BLADE) + [magic._effect(Talents.BLADE), str(Guide.entries(Guide.Page.HELP))])
+	edited(Talents.BLADE, "uses", 17, func(): return p.blade_limit() == 17 and p.make_magic_knife().maximum_uses == 17, func(): return both.call(Talents.BLADE) + [magic._effect(Talents.BLADE), str(Guide.entries(Guide.Page.HELP))])
 	edited(Talents.BOLT, "damage", 9, func(): return p.bolt_damage(0.0) == 9, func(): return [magic._effect(Talents.BOLT)])
 	var unit = encounter.enemies[0]
 	unit.global_position = p.global_position + Vector2(6, 0)
 	unit.health = 60
 	edited(Talents.BURST, "damage", 23, func(): stage._burst(p.global_position); return unit.health == 37, func(): return [])
-	edited(Talents.DAZZLE, "resist_seconds", 19.0, func(): unit.dazzle(); return unit.dazzle_left == 19.0, func(): return both.call(Talents.DAZZLE).map(func(text): return text.replace("19", "19.0")))
+	edited(Talents.DAZZLE, "resist_seconds", 19.0, func(): unit.dazzle(); return unit.dazzle_left == 19.0, both.bind(Talents.DAZZLE))
 
 func run() -> void:
-	Talents = load(TALENTS)
-	if ready_to_check():
-		roster()
-		stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
-		p = stage.get_node("Player")
-		p.debug_all_spells = false
-		p.build.points = Vector3i(0, 0, 10)
-		p.build.skills = {}
-		p.build.loadout.assign(Talents.OPTIONS)
-		root.add_child(stage)
-		current_scene = stage
-		await physics_frame
-		stage.process_mode = Node.PROCESS_MODE_DISABLED
-		for slot in p.body._worn.keys(): p.body._remove_binding(slot)
-		p.pleasure.value = 0.0
-		placeholders()
-		saved_ids()
-		single_source()
-		stage.queue_free()
-		await process_frame
+	roster()
+	stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
+	p = stage.get_node("Player")
+	p.debug_all_spells = false
+	p.build.points = Vector3i(0, 0, 10)
+	p.build.skills = {}
+	p.build.loadout.assign(Talents.OPTIONS)
+	root.add_child(stage)
+	current_scene = stage
+	await physics_frame
+	stage.process_mode = Node.PROCESS_MODE_DISABLED
+	for slot in p.body._worn.keys(): p.body._remove_binding(slot)
+	p.pleasure.value = 0.0
+	placeholders()
+	saved_ids()
+	single_source()
+	stage.queue_free()
+	await process_frame
 	print("SPELLS ", checks, " checks ", failures, " failures")
 	quit(int(failures > 0))

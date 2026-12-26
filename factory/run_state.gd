@@ -428,10 +428,8 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	var spells: Array = p.build.loadout
 	if data.build.get("skill_revision",0) < Slots.SKILL_REVISION and p.build.skills.has(&"firearms"):
 		spells = p.Talents.spells_from_ids(data.build.spells)
-	for spell in p.Talents.BASICS + spells:
-		if spell.id == p.Spell.id_of(cast.spell):
-			p.casting = spell
-			break
+	var spell = p.Talents.find(cast.spell)
+	if spell in p.Talents.BASICS + spells: p.casting = spell
 	p._paid_mana = 0
 	_put(p,CAST,cast)
 	if p.casting == p.Talents.BLADE:
@@ -651,8 +649,7 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	# Older saves started this timer while the effect was still active.
 	if p.pleasure.calm_left > 0.0:
 		p.spell_cooldowns.erase(p.Talents.CALM.id)
-	var invisible: Resource = p.Talents.INVISIBLE
-	p.invisible_left = minf(p.invisible_left, invisible.duration)
+	p.invisible_left = minf(p.invisible_left, p.Talents.INVISIBLE.duration)
 	p.set_block_signals(false)
 	p.balance.set_block_signals(true)
 	_put(p.balance,BALANCE,data.balance)
