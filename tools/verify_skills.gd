@@ -8,6 +8,7 @@ const Loot := preload("res://factory_loot.gd")
 const Report := preload("res://factory/escape_report.gd")
 const Menu := preload("res://factory/talent_menu.gd")
 const Spell := preload("res://player/spell.gd")
+const NoiseCheck := preload("res://tools/verify_noise.gd")
 
 func click(button: Control) -> void:
 	var ev := InputEventMouseButton.new()
@@ -546,13 +547,13 @@ func run() -> void:
 	check(actor.home_rank==3 and actor.stamina==120,"rest room, no free refill")
 	actor.position=start
 	actor.sync_skill_room()
-	for level in [1,2,3]:
-		actor.build.skills[&"breath"]=level
-		check(actor.breathing_bonus()==0.25,"breathing cap")
-		for advanced in [false,true]:
-			body.equip_binding(&"mouth",State.Binding.Kind.BALL_GAG,advanced)
-			check(actor.breathing_bonus()==([0.0,0.125,0.0 if advanced else 0.25][level-1]),"mouth penalty")
-			body.take_off(&"mouth")
+	for label in NoiseCheck.MOUTHS:
+		NoiseCheck.wear_mouth(body,label)
+		for level in [1,2,3]:
+			actor.build.skills[&"breath"]=level
+			var expected: float = [0.25,[0.0,0.125,0.25][level-1],0.0][NoiseCheck.MOUTHS[label][0]]
+			check(actor.breathing_bonus()==expected,"breathing rank %d with %s" % [level,label])
+	NoiseCheck.wear_mouth(body,"no gag")
 	var sheet=stage.get_node("Overlay/Location/BodyInspector")
 	sheet.effects._refresh()
 	for id in Skills.COMMON:

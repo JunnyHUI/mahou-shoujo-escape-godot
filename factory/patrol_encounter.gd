@@ -193,8 +193,7 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	var loud := cue in [Actor.NoiseCue.FALL, Actor.NoiseCue.VENT, Actor.NoiseCue.ALARM, Actor.NoiseCue.BELL_LARGE]
 	var quiet := cue == Actor.NoiseCue.CLIMAX and actor.pleasure.voice == Actor.Pleasure.Voice.QUIET
 	if cue == Actor.NoiseCue.CLIMAX and not quiet:
-		var gag := actor.body.effective_gag()
-		loud = gag == null or not gag.deep_gag
+		loud = actor.body.effective_gag() == null or not actor.body.breathless
 	var radius := (7.0 if loud else 4.0) * Patrol.UNITS_PER_METRE
 	if quiet or cue in [Actor.NoiseCue.BELL_SMALL, Actor.NoiseCue.CONTAINER_SMALL]: radius = Actor.Bells.SMALL_RADIUS
 	if cue == Actor.NoiseCue.MONITOR: radius = Actor.Bells.MONITOR_RADIUS

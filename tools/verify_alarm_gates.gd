@@ -82,6 +82,23 @@ func test_rules() -> void:
 	check(r.status(Rule.CARD,p,e,gate.door.access_code,true) == Status.PASS and r.status(Rule.CARD,p,e,&"other",true) == Status.FAIL, "room card identity")
 	p.inventory.thighs[1] = null
 
+func test_full_suits() -> void:
+	const Binding := Gate.Actor.Body.Binding
+	const Parts := [Rule.WRISTS,Rule.LEGS,Rule.ANKLES,Rule.UPPER_LOWER,Rule.MOUTH,Rule.HEELS]
+	var outfits := {
+		"bare": [func(): pass, 0],
+		"blindfold": [func(): p.body.equip_binding(&"eyes"), 0],
+		"type I": [func(): p.body.equip_binding(Binding.SUIT_FRONT,Binding.Kind.LATEX_SUIT), 4],
+		"type II": [func(): p.body.fit_iron_suit(), 6],
+	}
+	for outfit in outfits:
+		for slot in p.body._worn.keys():
+			if p.body.is_worn(slot): p.body._remove_binding(slot)
+		outfits[outfit][0].call()
+		check(p.body._worn.is_empty() == (outfit == "bare"), "wear " + outfit)
+		for i in Parts.size():
+			check((gate.rules.status(Parts[i],p,e,gate.door.access_code,true) == Status.PASS) == (i < outfits[outfit][1]), "%s: %s" % [outfit,gate.label(Parts[i])])
+
 func test_crossing() -> void:
 	var r := gate.rules
 	r.conditions.assign([Rule.JUMP,Rule.HANDS,Rule.NO_CUFFS])
@@ -210,6 +227,7 @@ func run() -> void:
 	check(gate.global_position == at and gate.cooldown == 0 and gate.rules.conditions[0] not in before, "new requirements, same door")
 	e.change_alert(-100)
 	test_rules()
+	test_full_suits()
 	saved.world.erase("gates")
 	if Slots.load_run(self,saved):
 		await scene_changed

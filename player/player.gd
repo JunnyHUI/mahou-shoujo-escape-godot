@@ -110,10 +110,9 @@ func sync_skill_room() -> void:
 func breathing_bonus() -> float:
 	var level := build.skill(&"breath")
 	if not level: return 0.0
-	var gag := body.effective_gag()
-	if not gag: return 0.25
-	if level == 2: return 0.125
-	return 0.25 if level == 3 and not gag.deep_gag else 0.0
+	if not body.effective_gag(): return 0.25
+	if level == 1 or body.breathless: return 0.0
+	return 0.125 if level == 2 else 0.25
 
 func blade_limit() -> int:
 	return BLADE_USES + mini(2, build.skill(&"blade"))
