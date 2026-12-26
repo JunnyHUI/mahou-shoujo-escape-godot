@@ -11,6 +11,13 @@ const LEGACY := "eNrtPQtwHMWVs5JsyZL/+ANIMSZwOUhCzr/YhE+QrRWfnO+K45ODJNxktDsrTTS
 const LEGACY_BYTES := 74148
 var checks := 0
 var errors := 0
+var faults := Faults.new()
+
+# A script error ends its function early and reads as a refusal, so count them.
+class Faults extends Logger:
+	var count := 0
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String, _editor_notify: bool, error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_SCRIPT: count += 1
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -37,7 +44,7 @@ func world(stage) -> Dictionary:
 		"boxes": stage.containers.map(func(box): return [box.position, box.kind, box.searched, box.loot.map(describe)]),
 		"stock": stage.containers.map(func(box): return stage._initial_stock[box].map(describe)),
 		"hands": bag._contents.map(describe), "pockets": bag.pockets.map(describe),
-		"ground": stage.get_node("GroundItems").get_children().map(func(drop): return [drop.global_position, describe(drop.item)]),
+		"ground": stage.get_node("GroundItems").get_children().filter(func(drop): return not drop.is_queued_for_deletion()).map(func(drop): return [drop.global_position, describe(drop.item)]),
 		"cargo": stage.get_node("PatrolEncounter").units.map(func(unit): return unit.cargo.map(describe)),
 		"crevices": stage.crevices.map(func(site): return [site.position, site.inward, site.height, describe(site.item)]),
 		"hooks": stage.player.hook_sources.map(func(hook): return [hook.position, hook.inward, hook.mount_height, hook.quality]),
@@ -162,6 +169,8 @@ func arrest(stage) -> Dictionary:
 # Saving before an arrest must not change what is restocked, where, or what drops next.
 func check_custody() -> void:
 	var stage = await start(6)
+	# Advance the drop stream first. A reload seeds it afresh before restoring it.
+	arrest(stage)
 	spread(stage)
 	stage.player.conjure_knife(2)
 	stage.crevices[-2].item = stage.player.magic_knives[0]
@@ -240,6 +249,7 @@ func check_damage() -> void:
 		check(Slots.read(2).get("error") == "存档数据异常", "damage: " + label)
 
 func run() -> void:
+	OS.add_logger(faults)
 	await check_weights()
 	for dexterity in [0, 10]: await check_kinds(dexterity)
 	await check_custody()
@@ -248,5 +258,7 @@ func run() -> void:
 	await check_damage()
 	unload_current_scene()
 	await create_timer(0.5).timeout
+	OS.remove_logger(faults)
+	check(faults.count == 0, "%d script errors" % faults.count)
 	print("SAVE STOCK %d checks %d errors" % [checks, errors])
 	quit(int(errors > 0))
