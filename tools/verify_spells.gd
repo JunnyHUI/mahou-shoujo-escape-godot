@@ -122,7 +122,7 @@ func saved_ids() -> void:
 	var data: Dictionary = stage.RunState.capture(stage)
 	check(data.build.spells == names(p.build.loadout) and data.cast.spell == "calm_spell", "局内存档没有改记 id")
 	var timed: Dictionary = data.actor.values.spell_cooldowns
-	check(not timed.is_empty() and not str([data.build, data.cast, timed]).contains("res://"), "局内存档仍写着文件路径，或冷却没有记下：%s" % timed)
+	check(timed.has(Talents.MUSCLE.id) and not str([data.build, data.cast, timed]).contains("res://"), "局内存档仍写着文件路径，或冷却没有记下：%s" % timed)
 	# The cost already paid must come back even when the spell itself cannot.
 	for saved in ["calm_spell", FOLDER + "calm_spell.tres", "none_spell", "", 7, null]:
 		p.casting = null
