@@ -74,9 +74,9 @@ static var BLADE: Spell = preload("res://player/blade_spell.tres")
 static var TELEPORT: Spell = preload("res://player/teleport_spell.tres")
 static var DAZZLE: Spell = preload("res://player/dazzle_spell.tres")
 static var BLINK: Spell = preload("res://player/blink_spell.tres")
-static var BASICS := _sealed([PERCEPTION, UNLOCK, BOLT])
-static var OPTIONS := _sealed([MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK])
-static var SPELLS := _sealed(BASICS + OPTIONS)
+static var BASICS := [PERCEPTION, UNLOCK, BOLT]
+static var OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK]
+static var SPELLS := BASICS + OPTIONS
 static var storage_path := Progress.profile_prefix + "talents.cfg"
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
@@ -153,9 +153,8 @@ static func trait_detail(index:int)->String:
 	var text:=String(TranslationServer.translate(DETAILS[index]))
 	return text % MANA_PER_TRAIT if index>=4 else text
 
-static func _sealed(spells: Array) -> Array:
-	spells.make_read_only()
-	return spells
+static func _static_init() -> void:
+	for table in [BASICS, OPTIONS, SPELLS]: table.make_read_only()
 
 # Returns null for an unknown id.
 static func find(saved: String) -> Resource:

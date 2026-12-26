@@ -54,7 +54,7 @@ func roster() -> void:
 	for file in files:
 		check(load(FOLDER + file) in Talents.SPELLS, file + " 不在名册里")
 	var tables := [Talents.BASICS, Talents.OPTIONS, Talents.SPELLS, Card.SpellCues, Strip.SpellBuffs, Fx.TINT]
-	check(tables.all(func(table): return table.is_read_only()), "法术名单与底色表应只读：%s" % [tables.map(func(table): return table.is_read_only())])
+	check(tables.all(func(table): return table.is_read_only()), "法术名单、台词标识与底色表应只读：%s" % [tables.map(func(table): return table.is_read_only())])
 	var tints := {}
 	var blank := Talents.Spell.new()
 	for spell in Talents.SPELLS:

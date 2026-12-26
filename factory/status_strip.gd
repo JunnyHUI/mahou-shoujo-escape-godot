@@ -6,7 +6,7 @@ const Atlas := preload("res://factory/art/commands/status_atlas.png")
 const Buffs := preload("res://factory/art/commands/buff_symbols.svg")
 const CommandFace := preload("res://factory/command_face.gd")
 const Build := preload("res://player/talent_build.gd")
-static var SpellBuffs := _spell_buffs()
+static var SpellBuffs: Array = Build.SPELLS.filter(func(spell): return not spell.status_text.is_empty())
 static var first_trait := Catalog.NAMES.size()
 static var first_spell := first_trait + Build.TRAITS.size()
 static var first_skill := first_spell + SpellBuffs.size()
@@ -40,12 +40,8 @@ var sidebar := false
 var sheet
 var actor
 
-static func _spell_buffs() -> Array:
-	var spells := Build.SPELLS.filter(func(spell): return not spell.status_text.is_empty())
-	spells.make_read_only()
-	return spells
-
 static func _static_init() -> void:
+	SpellBuffs.make_read_only()
 	for i in skill_ids.size():
 		skill_bits[skill_ids[i]] = 1 << i
 
