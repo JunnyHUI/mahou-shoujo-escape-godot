@@ -28,6 +28,7 @@ const Progress:=preload("res://player/escape_progress.gd")
 const RunState := preload("res://factory/run_state.gd")
 var run_seed: int
 var vault_seed: int
+var scene_seed: int
 var initial_alert := 0
 var custody_count := 0
 var hardcore := false
@@ -230,11 +231,19 @@ func _ready()->void:
 			if prop.kind=="safe" and not debug_factory:
 				prop.door.open_changed.connect($PatrolEncounter.safe_opened.bind(prop))
 			prop.door.lock_changed.connect(perception.survey_changed.emit)
-	var exit_safe:=Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore)
+	# A save lists its own stock. Saves from 0.03-fix3 and fix4 lack the scene seed and replay the rolls.
+	var stocked:=resume_data.has("scene_seed")
+	if not stocked:
+		Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore)
 	for box in containers:
 		for item in box.loot:item.apply_pick_limit(player.build.points.y)
 		_initial_stock[box]=box.loot.duplicate()
 		Fixture.order_by_grade(box.loot)
+	# Scenery has its own seed, so stock odds never move it.
+	if stocked: scene_seed=resume_data.scene_seed
+	elif resume_data.is_empty(): scene_seed=hash([run_seed,"scene"])
+	else: scene_seed=RunState.continued_seed(run_seed)
+	seed(scene_seed)
 	# Preserve the fixture order and seeded spring positions of older saves.
 	var cover: Array = plan.cover if layout_revision < 2 else plan.cover + plan.aisle_cover
 	var legacy_rack: Fixture
@@ -311,7 +320,7 @@ func _ready()->void:
 	minimap.configure($Floor,$RoomSight.memory,debug_factory,true,$InputDevice,landmarks)
 	hud.add_child(mission)
 	hud.move_child(mission,0)
-	mission.bind(player.inventory,exit_gate,minimap,exit_safe)
+	mission.bind(player.inventory,exit_gate,minimap,Loot.exit_safe(containers))
 	miracle = Miracle.new()
 	miracle.install(self)
 	exit_gate.card_accepted.connect(hud.gate_accepted)

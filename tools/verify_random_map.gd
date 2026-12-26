@@ -131,9 +131,8 @@ func check_plates(floor_node):
 
 func check_corner_spring() -> void:
 	# A low cabinet and a parts tray seal the north-east corner of the assembly room.
-	current = 63
+	current = 71
 	var stage = load(Slots.DEBUG_MAP).instantiate()
-	stage.layout_revision = 14
 	var build = stage.get_node("Player").build
 	build.skills.clear()
 	build.skills[&"affinity"] = 2
@@ -141,11 +140,11 @@ func check_corner_spring() -> void:
 	root.add_child(stage)
 	current_scene = stage
 	await physics_frame
-	check(stage.run_seed == 1493757781 and stage.mana_springs.size() == 15, "spring roll count")
-	var spring = stage.mana_springs[0]
+	check(stage.run_seed == 837329523 and stage.mana_springs.size() == 15, "spring roll count")
+	var spring = stage.mana_springs[1]
 	var floor_node = stage.get_node("Floor")
-	var corner := Vector2(3172.3, 580.5)
-	check(spring.rolled_position.is_equal_approx(corner) and spring.grade == spring.Size.SMALL, "preserve legacy spring identity")
+	var corner := Vector2(3487.3, 600)
+	check(spring.rolled_position.is_equal_approx(corner) and spring.grade == spring.Size.MEDIUM, "seeded spring identity")
 	check(spring.position.distance_to(corner) > spring.REACH and floor_node.location_at(spring.position) == "机体装配间", "move sealed spring within room")
 	for point in stage.traps.sites:
 		check(point.distance_to(corner) > 16, "no teleport or plate in sealed corner")

@@ -21,6 +21,7 @@ const SLIDE := ["dexterity","lead","held","phase","pose","origin","return_to","r
 	"feedback","last_grade","displayed_durability","exhausted","_zone_stage","green","safe","dwell","hold_factor","_base_hold"]
 
 const VERSION := 2
+const LAYOUT := preload("res://search_floor.gd").LAYOUT_REVISION
 const SKILL_REVISION := 2
 const CHEST_REVISION := 2
 const DURABILITY_REVISION := 3
@@ -182,6 +183,25 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 		found = true
 	return found == section.has("upper_rope")
 
+static func _valid_ids(ids: Variant, count: int) -> bool:
+	return ids is Array and ids.all(func(id): return id is int and id >= 1 and id <= count)
+
+# The scene seed marks a save that lists its own stock. Every item starts in one box.
+static func _valid_stock(data: Dictionary) -> bool:
+	var count: int = data.items.records.size()
+	for box in data.world.boxes:
+		if not box is Dictionary or not _valid_ids(box.get("loot"), count): return false
+	if not data.has("scene_seed"): return not data.items.has("initial")
+	var stock: Variant = data.items.get("initial")
+	if not data.scene_seed is int or not stock is Array or stock.size() != data.world.boxes.size(): return false
+	var used := {}
+	for ids in stock:
+		if not _valid_ids(ids, count): return false
+		for id in ids:
+			if used.has(id): return false
+			used[id] = true
+	return true
+
 static func _can_restore(data: Dictionary) -> bool:
 	if not data.get("preset",false) is bool: return false
 	if data.has("vault_seed") and (not data.vault_seed is int or data.vault_seed < 0): return false
@@ -339,6 +359,7 @@ static func _can_restore(data: Dictionary) -> bool:
 			return false
 	if not data.survey.rows is Array or not data.shift.units is Array or not items.records is Array:
 		return false
+	if not _valid_stock(data): return false
 	if not items.held is Array or items.held.size() != 4 or not items.pockets is Array:
 		return false
 	var pocket_count := Inventory.pocket_capacity(data.build.points.z)
@@ -576,6 +597,8 @@ static func _read(file: String) -> Dictionary:
 	var data = bytes_to_var(bytes)
 	if not data is Dictionary or not data.has_all(["id","debug","time","room","seed","prior"]):
 		return {"error":"存档不完整"}
+	if not is_same(data.get("layout_revision"),LAYOUT):
+		return {"error":"存档版本不兼容","incompatible":true}
 	if not data.id is String or data.id.length() != 32 or not data.time is String or not data.room is String:
 		return {"error":"存档信息异常"}
 	if data.debug is bool and data.debug: _upgrade_trial_belt(data)

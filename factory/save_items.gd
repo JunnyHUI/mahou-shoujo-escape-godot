@@ -43,7 +43,8 @@ static func knife_ids(data: Dictionary) -> Array:
 func capture(stage) -> Dictionary:
 	var inv = stage.player.inventory
 	var data := {"held":list(inv._contents), "pockets":list(inv.pockets), "thighs":list(inv.thighs), "garter":id(inv.garter), "selected":inv.selected,
-		"ground":[], "delays":{}, "sites":[], "records":[]}
+		"ground":[], "delays":{}, "sites":[], "records":[],
+		"initial":stage.containers.map(func(box): return list(stage._initial_stock[box]))}
 	for node in stage.get_node("GroundItems").get_children():
 		if node.item and not node.is_queued_for_deletion():
 			var drop := [id(node.item),node.global_position]
@@ -168,6 +169,8 @@ func restore(stage, data: Dictionary) -> void:
 		item.quantity = row[1]
 		item.height = row[2]
 		item.stack_members.assign(resolve(row[3]))
+	if data.has("initial"):
+		for i in data.initial.size(): stage._initial_stock[stage.containers[i]] = resolve(data.initial[i])
 	for row: Array in data.ground:
 		var node := Ground.new()
 		stage.get_node("GroundItems").add_child(node)

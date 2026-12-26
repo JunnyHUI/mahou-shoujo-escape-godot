@@ -71,7 +71,7 @@ static func capture(stage) -> Dictionary:
 	var data := {"time":Time.get_datetime_string_from_system(false,true),"debug":stage.debug_factory,"id":p.build.progress.run_id,
 		"custody_count":stage.custody_count,
 		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
-		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
+		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"scene_seed":stage.scene_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
 		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	if p.build.progress.preset: data.preset = true
 	# Keep the active rank with the run so a saved finale can resume independently.
@@ -199,6 +199,32 @@ static func prepare(stage) -> void:
 	p.build.extra_spell_slots = data.build.get("extra_spell_slots",0)
 	p.build.restore_slots(data.build.get("extra_slots",0))
 	p.build.restore_spells(data.build.spells)
+
+# Old saves drew their scenery from the stream that had just stocked the boxes.
+# Return the seed that leaves the shared generator at the same point, so the run can be saved with a scene seed.
+static func continued_seed(run_seed: int) -> int:
+	var next := [randi(), randi(), randi(), randi()]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed
+	for i in 1000000:
+		var state := rng.state
+		if rng.randi() != next[0]: continue
+		var resume := rng.state
+		if next.slice(1).all(func(value): return rng.randi() == value): return _seed_for(state)
+		rng.state = resume
+	push_error("Lost the random stream of an old save")
+	return run_seed
+
+# Seeding maps a seed to state = seed * step + origin, modulo 2^64. Invert it.
+static func _seed_for(state: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0
+	var origin := rng.state
+	rng.seed = 1
+	var step := rng.state - origin
+	var inverse := step
+	for i in 5: inverse *= 2 - step * inverse
+	return (state - origin) * inverse
 
 # Keep the middle site's equipment when both legacy slots were occupied.
 const OLD_ARM := &"upper_arm_top"

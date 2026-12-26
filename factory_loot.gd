@@ -380,6 +380,12 @@ static func _box_reward(room:String, rarity:Item.Rarity, roll:int, revision:int,
 	found[kind]=true
 	return relic(kind)
 
+# The gate card always starts in the ordinary safe of the monitoring room.
+static func exit_safe(bins:Array)->Fixture:
+	for box:Fixture in bins:
+		if box.room==Rooms.MONITOR and box.kind=="safe" and box.passcode.is_empty(): return box
+	return null
+
 static func populate(bins:Array, gates:Dictionary, revision:=SPRING_REVISION, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->Fixture:
 	if revision<RARITY_REVISION:
 		return _legacy_stock(bins,gates,revision<4,debug_card)

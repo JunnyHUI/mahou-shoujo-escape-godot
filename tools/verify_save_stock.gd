@@ -148,6 +148,7 @@ func check_layout() -> void:
 
 func check_damage() -> void:
 	var data := State.capture(await start(11))
+	# Slot 1 keeps a backup, which would stand in for a damaged save.
 	var edits := {
 		"no list": func(saved): saved.items.erase("initial"),
 		"no scene seed": func(saved): saved.erase("scene_seed"),
@@ -158,14 +159,15 @@ func check_damage() -> void:
 		"item type": func(saved): saved.items.initial[0].append("1"),
 		"item zero": func(saved): saved.items.initial[0].append(0),
 		"item past the end": func(saved): saved.items.initial[0].append(saved.items.records.size() + 1),
+		"box holds an unknown item": func(saved): saved.world.boxes[0].loot.append(saved.items.records.size() + 1),
 		"item listed twice": func(saved): saved.items.initial[0].append(saved.items.initial[1][0])}
 	check(Slots._can_restore(data), "damage: intact save")
 	if not data.has("scene_seed") or not data.items.has("initial"): return check(false, "damage: save lacks the stock list")
 	for label in edits:
 		var saved := data.duplicate(true)
 		edits[label].call(saved)
-		Slots._write_temp(Slots.path(1), saved)
-		check(Slots.read(1).get("error") == "存档数据异常", "damage: " + label)
+		Slots._write_temp(Slots.path(2), saved)
+		check(Slots.read(2).get("error") == "存档数据异常", "damage: " + label)
 
 func run() -> void:
 	await check_weights()

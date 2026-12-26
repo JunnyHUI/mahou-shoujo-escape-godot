@@ -4,6 +4,8 @@ const Rooms := preload("res://factory/rooms.gd")
 static var SERVICE_ROOMS := Rooms.with("service")
 static var SERVICE_SITES := SERVICE_ROOMS.map(func(room): return Rooms.info(room).service)
 const JOINT := Vector2(720,336)
+# Saves with another number describe a different map and are refused. Raise it when geometry or placement changes.
+const LAYOUT_REVISION := 22
 const RANDOM_REVISION := 7
 const DUCT_REVISION := 20
 const CREVICE_REVISION := 22
