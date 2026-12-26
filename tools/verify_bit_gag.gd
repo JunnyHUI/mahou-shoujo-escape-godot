@@ -109,7 +109,7 @@ func _new_mouth_gear(p, panel) -> void:
 		check(Effect not in p.body.active_effects and is_equal_approx(p.stamina - 20.0, normal), "breathless cleared")
 	p.stamina = 100.0
 
-func _muzzle(p, panel) -> void:
+func _muzzle(p, panel, sheet) -> void:
 	const Cover := State.Binding.MUZZLE
 	const Method := State.Binding.Method
 	const Run := preload("res://factory/run_state.gd")
@@ -148,6 +148,8 @@ func _muzzle(p, panel) -> void:
 			check(p.escape.can_start(Cover,Method.STRUGGLE) == (i > 0), "muzzle gate %d" % i)
 			check(is_equal_approx(body._struggle_factor(cover), i*0.25), "muzzle struggle factor %d" % i)
 			check(body.breathless == (variant or i < 2) and (Effect in body.active_effects) == body.breathless, "muzzle breathing %d" % i)
+			sheet._select(Cover)
+			check(("体力恢复 −40%" in sheet.notes.text) == (i < 2), "muzzle recovery note %d" % i)
 			check(p.escape.can_start(Mouth,Method.STRUGGLE) == (i > 0), "gag interaction %d" % i)
 			check(body.allows_active(base,Method.STRUGGLE) == (i > 0), "gag gate %d" % i)
 			check(is_equal_approx(body._struggle_factor(base), i*0.25), "gag struggle factor %d" % i)
@@ -420,7 +422,7 @@ func run() -> void:
 		check(not p.body.is_worn(Mouth), "console remove")
 	menu._resume()
 	_new_mouth_gear(p, panel)
-	_muzzle(p, panel)
+	_muzzle(p, panel, hud.get_node("BodyInspector"))
 	_plug(p, panel, hud.get_node("BodyInspector"))
 	_other_gags(p, panel, bit)
 	p.body.take_off(Mouth)
