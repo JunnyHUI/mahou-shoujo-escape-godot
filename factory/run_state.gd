@@ -1,4 +1,5 @@
 extends RefCounted
+const K9Save = preload("res://mods/k9/save_codec.gd")
 
 const Terms := preload("res://factory/terms.gd")
 
@@ -74,6 +75,8 @@ static func capture(stage) -> Dictionary:
 		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
 		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	if p.build.progress.preset: data.preset = true
+	if Terms.rank(K9Save.K.KEY):
+		data.k9 = {"version": K9Save.VERSION, "prone": p.get_meta(&"k9_prone", false), "ack": p.get_meta(&"k9_ack", false)}
 	# Keep the active rank with the run so a saved finale can resume independently.
 	var miracle_rank: int = p.build.skill(&"miracle")
 	if miracle_rank: data.build.skills[&"miracle"] = miracle_rank
@@ -302,6 +305,11 @@ static func restore(stage) -> void:
 	if data.get("pickup_lines") is Dictionary:
 		stage.get_node("Overlay/Location").hero_voice.pickup_lines = data.pickup_lines.duplicate()
 	_restore_actor(stage.player,data.actor)
+	if data.has("k9"):
+		stage.player.set_meta(&"k9_ack", data.k9.ack)
+		if data.k9.prone and stage.player.body.K9.active(stage.player.body):
+			stage.player.k9_prone = true
+			stage.player.apply_fitted_posture(stage.player.Posture.SUPINE, stage.player.global_position)
 	if stage.layout_revision < 4:
 		book.merge_legacy_keys(data)
 	book.restore(stage,data.items)
@@ -524,7 +532,8 @@ static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 	if item.zipper_open: row.zipper_open = true
 	if item.liner: row.liner = _binding_state(item.liner, section)
 	if item.kind == Binding.Kind.LATEX_SUIT: row.suit_locks = item.suit_locks
-	if item.kind == Binding.Kind.VIBRATION_EGG: row.egg_site = item.egg_site
+	K9Save.tag(row, item)
+	if item.kind in [Binding.Kind.VIBRATION_EGG, Binding.Kind.K9_TAIL]: row.egg_site = item.egg_site
 	if item.motor: row.motor = item.motor.snapshot()
 	row.kind = item.kind
 	row.level = item._practice_level
@@ -550,7 +559,7 @@ static func _upper_rope(section: Dictionary) -> Upper:
 	return Upper.new(methods.x,methods.y,methods.z)
 
 static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
-	var item := Binding.new(row.kind,row.level,row.advanced)
+	var item:= Binding.new(row.kind, row.level, row.advanced, row.get("k9_spec", ""))
 	if item.kind == Binding.Kind.UPPER_ROPE: item.upper_rope = rope
 	if item.kind == Binding.Kind.LATEX_SUIT_II:
 		if row.get("leaking",false):
@@ -618,7 +627,7 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	for slot in sites:
 		var row: Dictionary = data.wear[slot]
 		var item := _binding(row,rope)
-		body._install_binding(slot,item)
+		body._install_binding(slot, item, true)
 		if row.has("timing") and body.active_gear.has(item):
 			var gear: Binding.SensitiveEquipment = body.active_gear[item]
 			_put(gear,["spent","elapsed"],row.timing)

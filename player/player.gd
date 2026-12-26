@@ -412,6 +412,20 @@ var jump_landing_frame := -1
 var _prefer_scoot := false
 var reverse_mode := false
 var _pending_posture := -1
+var k9_prone: bool:
+	get: return get_meta(&"k9_prone", false)
+	set(value): set_meta(&"k9_prone", value)
+
+func k9_lie_down() -> void:
+	if not Body.K9.can_lie_down(self): return
+	var at := _posture_center(Posture.SUPINE, marker.global_rotation)
+	if at == Vector2.INF:
+		action_reported.emit("空间不足，无法趴下", &"blocked")
+		return
+	_interrupt_movement()
+	k9_prone = true
+	apply_fitted_posture(Posture.SUPINE, at)
+
 var posture: Posture = Posture.STANDING
 var crouch_pickup := {}
 var posture_target := -1:
@@ -508,6 +522,7 @@ func _ready() -> void:
 	add_child(bead_interval)
 	body.bead_pulses.connect(_bead_feedback)
 	body.equipment_changed.connect(_equipment_changed)
+	if Terms.rank("k9_mode"): add_child(preload("res://mods/k9/ending.gd").new())
 	body.binding_notice.connect(_collar_notice)
 	_equipment_changed()
 
@@ -572,6 +587,7 @@ func _initial_slip() -> float:
 	return current_dexterity * Talents.Skills.SLIP_PER_DEX[build.skill(&"contortion")]
 
 func _equipment_changed() -> void:
+	Body.K9.sync_posture(self)
 	# Equipment changes are announced after replacement, so a displaced garter
 	# can release its contents even if the new binding provides the same slots.
 	if body.wears_garter():
@@ -1259,6 +1275,9 @@ func _heels_block_rising(target: Posture) -> bool:
 	return target == Posture.STANDING and posture == Posture.SITTING and body.wearing_heels and body.fully_bound and body.arm_grade >= 2
 
 func _posture_path(value: Posture) -> bool:
+	if k9_prone: return value == Posture.SUPINE
+	if value == Posture.STANDING and Body.K9.no_feet(body): return false
+	if posture == Posture.SITTING and value == Posture.CROUCHING and Body.K9.active(body): return true
 	match posture:
 		Posture.STANDING: return value in [Posture.CROUCHING, Posture.SITTING]
 		Posture.CROUCHING: return value in [Posture.STANDING, Posture.SITTING]
@@ -1315,6 +1334,14 @@ func _posture_center(value: Posture, heading: float) -> Vector2:
 	return at if at != Vector2.INF and support_allows_pose(at, heading, value) else Vector2.INF
 
 func set_posture(value: Posture, automatic := false) -> void:
+	if k9_prone:
+		if value == Posture.SUPINE and can_request_posture(value):
+			k9_prone = false
+			posture_changed.emit(posture)
+		return
+	if value == Posture.STANDING and Body.K9.no_feet(body):
+		action_reported.emit("后爪套限制站立", &"blocked")
+		return
 	if not automatic and value == posture:
 		# The original pose stays fitted until completion. Keep the cost already spent.
 		_pending_posture = -1
@@ -1444,6 +1471,8 @@ func _fit_landing(pose: Posture) -> void:
 		apply_fitted_posture(pose, landing.origin)
 
 func apply_fitted_posture(value: Posture, at: Vector2) -> void:
+	if value == Posture.STANDING and Body.K9.no_feet(body): value = Posture.SITTING
+	if value != Posture.SUPINE and k9_prone: k9_prone = false
 	_travel_reported = false
 	if value != posture:
 		if value in [Posture.SITTING, Posture.SUPINE]:
@@ -1499,6 +1528,7 @@ func _part_contacts(part: StringName, point: Vector2, target_height: int, on_sup
 	return _profile_contacts(body.contact_profile(part), point, target_height, on_support)
 
 func _profile_contacts(profile: StringName, point: Vector2, target_height: int, on_support: bool) -> bool:
+	if Body.K9.contact_blocked(body, profile): return false
 	if profile == &"":
 		return false
 	# Match height and direction on the same limb, especially for seated low targets.
@@ -1641,6 +1671,8 @@ func part_heights(part: StringName) -> int:
 	return _contact_heights(profile) if profile != &"" else 0
 
 func _contact_heights(profile: StringName, pose: Posture = posture) -> int:
+	if Body.K9.contact_blocked(body, profile): return 0
+	if pose == Posture.SUPINE and profile == &"mouth" and Body.K9.active(body): return supported_heights(Item.Height.LOW)
 	if on_stool and pose == Posture.SITTING:
 		var standing := Contact.heights(profile, Posture.STANDING, body.arm_grade, body.upper_back_method)
 		return Contact.MID if standing == Contact.HIGH else standing & ~Contact.HIGH
@@ -1676,6 +1708,7 @@ func _can_hold_knob(slot: int) -> bool:
 	return slot == Inventory.Slot.FEET and body.can_hold_with_toes
 
 func grip_slot(handle := Vector2.INF, round_knob := false, height := Item.Height.MEDIUM) -> int:
+	if k9_prone: return -1
 	if zipper_hook: return -1
 	if inventory.handle_slot >= 0:
 		return inventory.handle_slot
@@ -2050,12 +2083,18 @@ static func stride_fraction(distance: float, delta: float) -> float:
 	return distance / clampf(0.56 * distance / maxf(delta,0.00001), 6.0, 24.0)
 
 func movement_speed(walking: bool, posture_speed: float) -> float:
+	if k9_prone: return 0.0
 	var penalty := body.movement_penalty(walking)
 	if walking and inventory.feet_occupied():
 		penalty = maxi(penalty, FOOT_CARRY_WALK_PENALTY)
+	var divisor := Body.K9.pace_divisor(self)
+	if divisor > 0.0:
+		posture_speed *= POSTURE_MOVEMENT[Posture.SUPINE].move / POSTURE_MOVEMENT[posture].move / divisor
+		penalty = 0
 	return (1.0-Terms.factor("weight")*mini(4,body.leg_pieces)) * (1.0-Terms.factor("legs") if spell_cooldowns.has("terms_fatigue") else 1.0) * travel_factor * posture_speed * SPEED_FACTORS[penalty] * (0.5 if pleasure.after_left > 0.0 else 1.0)
 
 func tethered_motion(delta: float) -> Vector2:
+	if k9_prone: return Vector2.ZERO
 	if restraint_controls or pleasure.lock_left > 0.0 or vibration_pause_left > 0.0:
 		return Vector2.ZERO
 	var keys := movement_keys()
@@ -2497,8 +2536,13 @@ func _land_fall(landing: Posture, trigger_equipment: bool, hook_broke := false) 
 		var dropped := inventory.remove_at(slot)
 		if dropped:
 			fall_item_dropped.emit(dropped)
+	var prone := Body.K9.active(body)
+	if prone: landing = Posture.SUPINE
 	if posture != landing:
 		_fit_landing(landing)
+	if prone and posture == Posture.SUPINE:
+		k9_prone = true
+		posture_changed.emit(posture)
 	bounce_left = BOUNCE_SECONDS
 	marker.queue_redraw()
 
@@ -2671,6 +2715,9 @@ func _update_motion(delta: float) -> void:
 		if not capture_arm.controls.game: _rest(delta)
 		return
 	velocity = Vector2.ZERO
+	if k9_prone:
+		_rest(delta)
+		return
 	if posture_target >= 0:
 		_advance_posture(delta)
 		return

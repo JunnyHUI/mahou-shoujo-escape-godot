@@ -428,7 +428,9 @@ func _custody_rules() -> Alert:
 	return rules
 
 func apply_custody() -> void:
-	_custody_rules().apply_uniform(actor.body,rng,true)
+	var rules := _custody_rules()
+	if Terms.rank("k9_mode"): Alert.K9.prepare_custody(actor.body,rules,rng,false)
+	rules.apply_uniform(actor.body, rng, true)
 	_record_custody()
 
 func _record_custody(reapply := true) -> void:
@@ -748,6 +750,8 @@ func _check_result(passed: bool) -> String:
 	return change_alert(points)
 
 func _inspection_result(check_decoy := false) -> void:
+	if not check_decoy and Terms.rank("k9_mode"):
+		preload("res://mods/k9/equipment.gd").retire_snapshot(self)
 	var count := _decoy_count if check_decoy else actor.body.restraint_total()
 	var locks := _decoy_locks if check_decoy else actor.body.inspection_locks()
 	var reasons := PackedStringArray()
@@ -1591,8 +1595,11 @@ func _advance_escort(delta: float) -> void:
 			actor.action_reported.emit("已被捕获 · " + notice, &"enemy")
 			actor.body.refill_beads()
 			_recharge_for_custody()
-			if _carrier.iron: actor.body.fit_iron_suit()
-			_fitting_slots = _custody_rules().uniform_slots(actor.body,rng,true)
+			if Terms.rank("k9_mode"):
+				_fitting_slots = Alert.K9.custody_slots(actor.body,_custody_rules(),rng,_carrier.iron)
+			else:
+				if _carrier.iron: actor.body.fit_iron_suit()
+				_fitting_slots = _custody_rules().uniform_slots(actor.body, rng, true)
 			_handover_left = FIT_INTERVAL
 
 		Transfer.LEAVE_CELL:

@@ -204,7 +204,7 @@ func _ready() -> void:
 	event_log.bind(player, action_feed, factory.hold_progress, $BodyInspector.names_by_point, console.run_clock)
 	add_child(hero_voice)
 	hero_voice.bind(player, pause_menu)
-	if Feedback.Splash.Options.imbalance_fx:
+	if preload("res://factory/display_options.gd").imbalance_fx:
 		feedback = Feedback.new()
 		feedback.install(self, hero_voice, player, action_feed, cutin)
 	factory.mana_absorption_started.connect(hero_voice.effort)

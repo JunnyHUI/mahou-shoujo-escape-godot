@@ -193,6 +193,9 @@ func _refresh_portrait() -> void:
 	for slot: StringName in Hook.SLOTS:
 		if (feet != null) != (slot in Hook.Binding.FOOT_HOOKS): continue
 		var item = actor.body.binding_at(slot)
+		if Hook.Plus.is_plus(reference_item):
+			if slot != reference_slot: continue
+		elif Hook.Plus.is_plus(item): continue
 		if slot in Hook.Binding.FACE_HOOKS and not actor.body.face_hook_exposed(slot):
 			points.erase(slot)
 			continue
@@ -226,7 +229,11 @@ func _sync_conditions() -> bool:
 		hop = 0.0
 		_cooldown = 0.0
 		_stride_weight = 0.0
-	_speed = actor.movement_speed(not _hopping and not actor.uses_scoot(), actor.base_move_speed())
+	if Hook.Plus.is_plus(reference_item):
+		# Move the trial target independently of the map's 1/12 crawl penalty.
+		_speed = actor.base_move_speed() * actor.travel_factor
+	else:
+		_speed = actor.movement_speed(not _hopping and not actor.uses_scoot(), actor.base_move_speed())
 	var active := false
 	for slot: StringName in points:
 		var contact := points[slot]
@@ -376,7 +383,8 @@ func _draw_marks() -> void:
 	marks.draw_rect(Rect2(origin+Vector2(16,22),Vector2(3,24)), GOLD)
 	_label(marks, origin+Vector2(31,43), ("后颈拉链" if back else "前颈拉链") if reference_slot in Hook.Binding.SUIT_ZIPS else "使用挂钩", 218, 24, GOLD)
 	var gauge := Vector2(_reveal.position.x - 194 if back and BuildMode.allows_tools() else _exit.position.x - 278, origin.y+29)
-	_label(marks, gauge, hook.condition(), 185, 16, hook.wear_color())
+	var caption_hook: String = "低位断钩底座" if hook.remaining <= 0 and Hook.Plus.is_plus(reference_item) else hook.condition()
+	_label(marks, gauge, caption_hook, 185, 16, hook.wear_color())
 	var ratio: float = hook.remaining / Hook.CAPACITY[hook.quality]
 	for i in 10:
 		var at := gauge + Vector2(i*17,10)
@@ -627,7 +635,7 @@ func _pose(dt: float) -> void:
 	if reference_item.is_sleeve and hook.mount_height == Hook.Height.MEDIUM and reference.enabled and points.has(Hook.Binding.JACKET_UPPER):
 		rest_y += 8.0
 	var center := Feet.center * feet.scale if feet else Vector2(leather.size.x * 0.5 if leather else 265.0, reference.anchor.y)
-	var fit_targets: bool = reference_item.kind in Hook.Binding.JACKET_PARTS or (back and actor.body.prayer_pose())
+	var fit_targets: bool = Hook.Plus.is_plus(reference_item) or reference_item.kind in Hook.Binding.JACKET_PARTS or (back and actor.body.prayer_pose())
 	for point: Contact in points.values():
 		if not point.enabled: continue
 		if point.slot in Hook.Binding.FACE_HOOKS or point.slot in Hook.Binding.ARM_HOOKS or point.slot in Hook.Binding.LEG_HOOKS or point.slot == &"armbinder_wrist_band" or (

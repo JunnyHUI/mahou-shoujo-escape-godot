@@ -1,5 +1,7 @@
 extends Node
 
+const K9 = preload("res://mods/k9/actions.gd")
+
 const Terms := preload("res://factory/terms.gd")
 
 const BuildMode := preload("res://factory/build_mode.gd")
@@ -433,7 +435,7 @@ func pierce_suit(point: StringName) -> bool:
 	return true
 
 var can_hold_with_toes: bool:
-	get: return forefoot_binding_count == 0 and not wearing_heels
+	get: return not K9.no_feet(self) and forefoot_binding_count == 0 and not wearing_heels
 
 var active_effects: Array[int] = []
 var breathless: bool:
@@ -484,6 +486,7 @@ func covered_by_suit(slot: StringName) -> bool:
 
 # Type II gives the movement effects of heels. Only real shoes displace toe gear.
 func fitting_blocked(slot: StringName, check_layers := true) -> bool:
+	if K9.blocks(self, slot): return true
 	if slot == &"toes": return is_worn(&"footwear")
 	return covered_for_tools(slot) if check_layers else covered_by_suit(slot)
 
@@ -512,9 +515,11 @@ var wearing_stocks: bool:
 		return ankle != null and ankle.kind == Binding.Kind.ANKLE_STOCKS
 
 func can_wear_suit() -> bool:
+	if K9.present(self): return false
 	return not wearing_stocks and (not upper_rope or upper_back_method in [-1, Upper.Back.STRAIGHT] or wearing_prayer_bag())
 
 func fit_iron_suit() -> void:
+	if K9.present(self): return
 	if sealed_suit: return
 	if is_worn(Binding.SUIT_FRONT): _remove_binding(Binding.SUIT_FRONT)
 	if wearing_stocks: _remove_binding(&"ankle")
@@ -540,6 +545,7 @@ func shows_collar() -> bool:
 	return is_worn(&"neck") and not is_worn(&"suit") and not wearing_jacket()
 
 func arm_cover_name() -> String:
+	if K9.front(self): return binding_at(&"armbinder").display_name
 	if wearing_prayer_bag(): return "背祷拘束袋"
 	return "拘束衣" if wearing_jacket() else "单手套"
 
@@ -567,6 +573,7 @@ func _prepare_sleeve(item: Binding) -> void:
 	_move_shoulder_ropes(true)
 
 func can_wear_armbinder(kind := Binding.Kind.ARMBINDER) -> bool:
+	if K9.front(self): return false
 	return not upper_rope or upper_rope.back == Binding.sleeve_back(kind)
 
 # Keep the same rope pieces and wear when the straps take over the shoulder controls.
@@ -580,14 +587,17 @@ func _move_shoulder_ropes(inside: bool) -> void:
 			_worn.erase(source)
 
 func covered_by_armbinder(slot: StringName) -> bool:
+	if K9.front(self): return K9.covers_arm(slot)
 	if wearing_jacket(): return slot in ARM_COVERAGE or slot in SHOULDERS
 	return is_worn(&"armbinder") and (slot in ARM_COVERAGE or slot in Upper.INNER_SHOULDERS.values())
 
 func in_armbinder_contest(slot: StringName) -> bool:
+	if K9.front(self): return false
 	return not wearing_jacket() and is_worn(&"armbinder") and (slot == &"armbinder" or slot in ARM_COVERAGE or slot in BAND_SITES)
 
 # A lock at the current strength floor makes a site ineligible until strength changes.
 func arm_struggle_choices(strength_at: Callable) -> Dictionary[StringName, float]:
+	if K9.front(self): return {}
 	var rivals: Dictionary[StringName, float] = {}
 	if wearing_jacket() or not is_worn(&"armbinder"):
 		return rivals
@@ -721,7 +731,7 @@ func other_restraint_levels(point: StringName) -> int:
 	return total
 
 func allows_active(item: Binding, method: Binding.Method, dexterity := 0) -> bool:
-	if item.kind in [Binding.Kind.ANAL_HOOK, Binding.Kind.BEADS, Binding.Kind.INSERT_WAND, Binding.Kind.VIBRATION_EGG] and inner_cover(): return false
+	if item.kind in [Binding.Kind.ANAL_HOOK, Binding.Kind.BEADS, Binding.Kind.INSERT_WAND, Binding.Kind.VIBRATION_EGG, Binding.Kind.K9_TAIL] and inner_cover(): return false
 	if is_worn(Binding.SUIT_FRONT) or is_worn(Binding.TAPE_OUTER):
 		var point = _worn.find_key(item)
 		if point != null and (covered_by_suit(point) or covered_by_tape(point)): return false
@@ -743,6 +753,7 @@ func default_kind(slot: StringName) -> Binding.Kind:
 	return Binding.kind_for(slot, primary_family)
 
 func allows_kind(kind: Binding.Kind) -> bool:
+	if Binding.K9_IDS.has(kind): return Terms.rank("k9_mode") > 0
 	if kind == Binding.Kind.PRAYER_BAG: return primary_family == Binding.Family.ROPE
 	# Both uniforms share the eye mask and standard sleeve assembly.
 	if kind in [Binding.Kind.BLINDFOLD, Binding.Kind.ARMBINDER, Binding.Kind.REINFORCED_ARMBINDER,
@@ -863,7 +874,7 @@ func inspection_snapshot() -> Dictionary[StringName, Binding]:
 		var item := _worn[point]
 		if point == &"footwear" or (item.gear and point != item.gear.covered[0]):
 			continue
-		var saved := Binding.new(item.kind, item._practice_level, item.advanced)
+		var saved:= Binding.new(item.kind, item._practice_level, item.advanced, item.k9_spec)
 		saved.is_chest_rope = item.is_chest_rope
 		if item.upper_rope: saved.upper_rope = saved_rope
 		saved.egg_site = item.egg_site
@@ -923,7 +934,8 @@ func restore_missing(snapshot: Dictionary[StringName, Binding]) -> void:
 	for point in points:
 		var saved := snapshot[point]
 		# Inspections count the player's garter but cannot mint another copy of it.
-		if saved.kind == Binding.Kind.GARTER: continue
+		if saved.kind == Binding.Kind.GARTER or Binding.K9_IDS.has(saved.kind): continue
+		if K9.blocks(self, point) or (saved.upper_rope and K9.front(self)): continue
 		if saved.kind == Binding.Kind.ANAL_HOOK and not has_hook_anchor(): continue
 		if point == Binding.WAND and not is_worn(&"thigh_root"): continue
 		if Binding.is_chest_rope_at(point, saved.kind) and (not can_equip_chest_rope() or is_worn(chest_belt_slot())): continue
@@ -1053,6 +1065,7 @@ func remove_sample_tape_pair() -> void:
 	_refresh_equipment()
 
 func can_equip_upper_rope(back: int, sample := false, replace_wrist := false) -> bool:
+	if K9.front(self): return false
 	if is_worn(Binding.SUIT_FRONT) or back not in Upper.Back.values(): return false
 	if wearing_jacket() or wearing_prayer_sleeve(): return false
 	if is_worn(&"armbinder") and (sample or back != Binding.sleeve_back(binding_at(&"armbinder").kind)): return false
@@ -1282,7 +1295,8 @@ func _commit_binding(slot: StringName, item: Binding) -> bool:
 	binding_notice.emit(slot, item, &"equipped")
 	return true
 
-func _install_binding(slot: StringName, item: Binding) -> bool:
+func _install_binding(slot: StringName, item: Binding, restoring := false) -> bool:
+	if not K9.accepts(self, slot, item, restoring): return false
 	if miracle_rank >= 2: return false
 	if item.kind == Binding.Kind.ANKLE_STOCKS and (slot != &"ankle" or is_worn(Binding.SUIT_FRONT)): return false
 	if slot == Binding.SUIT_FRONT and wearing_stocks: return false
@@ -1305,7 +1319,7 @@ func _install_binding(slot: StringName, item: Binding) -> bool:
 	if slot == Binding.BEADS and is_worn(slot): return false
 	if (item.kind == Binding.Kind.WAND) != (slot == Binding.WAND): return false
 	if slot == Binding.WAND and (item.level not in [3,4] or is_worn(slot) or not is_worn(&"thigh_root")): return false
-	if (item.kind == Binding.Kind.VIBRATION_EGG) != (slot in Binding.EGG_SLOTS): return false
+	if (item.kind in [Binding.Kind.VIBRATION_EGG, Binding.Kind.K9_TAIL]) != (slot in Binding.EGG_SLOTS): return false
 	if slot in Binding.EGG_SLOTS and (is_worn(slot) or not Binding.EGG_SITES.has(item.egg_site)): return false
 	if item.kind in Binding.RINGS and (slot != &"nipples" or nipple_rings): return false
 	if item.kind in Binding.RINGS and is_worn(&"nipples"):
@@ -1382,6 +1396,8 @@ func open_zipper(slot: StringName) -> bool:
 	return true
 
 func take_off(slot: StringName) -> bool:
+	var worn := binding_at(slot)
+	if worn and (worn.k9_spec == Binding.K9Catalog.PLUS or (worn.kind == Binding.Kind.K9_TAIL and hand_capacity == 0)): return false
 	if slot == Binding.INSERT and covered_for_tools(slot): return false
 	if slot == Binding.BEADS: return pull_beads(100.0)
 	if slot in [Binding.WAND, Binding.PLUG_CORE]: return false
@@ -1470,7 +1486,7 @@ func occupied_neighbors(slot: StringName, method := Binding.Method.STRUGGLE) -> 
 	var result: Array[StringName] = []
 	if wearing_jacket() and slot in [Binding.JACKET_WRIST, Binding.JACKET_UPPER]: return result
 	if covered_by_tape(slot): return result
-	if method == Binding.Method.STRUGGLE and is_worn(&"armbinder"):
+	if method == Binding.Method.STRUGGLE and is_worn(&"armbinder") and not K9.front(self):
 		if slot == &"armbinder":
 			for point in ARM_COVERAGE + BAND_SITES.keys():
 				if is_worn(point) and not covered_by_tape(point):
@@ -1586,6 +1602,7 @@ func advance_loose_escape(slot: StringName, method: Binding.Method, strength_at:
 		cap = minf(cap, target.slip_max_durability * Binding.STRUGGLE_SCALE)
 	# Integrate rate * (0.5 + progress) * (1 + bonus * progress) up to the
 	# removal or lock limit, so both damage and stamina are frame independent.
+	if target.k9_spec == Binding.K9Catalog.PLUS: cap = minf(cap, maxf(0.0, remaining - Binding.K9Plus.FLOOR))
 	var initial := target.initial_for(method)
 	var headroom := 1.5 * initial - remaining
 	var bonus := 0.0 if struggle else Binding.SLIP_PROGRESS_BONUS

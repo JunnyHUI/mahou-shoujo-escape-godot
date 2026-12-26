@@ -84,6 +84,7 @@ func can_untie(point: StringName) -> bool:
 
 func reachable_fastening(point: StringName) -> Binding:
 	var item := body.binding_at(point)
+	if item and item.kind == Binding.Kind.K9_TAIL and body.hand_capacity == 0: return null
 	if body.miracle_rank or body.arm_grade > 1 or not item or not item.has_hand_fastening or not hand_reaches(point):
 		return null
 	return item
@@ -97,6 +98,7 @@ func foot_in_reach(point: StringName) -> bool:
 	return actor.posture == actor.Posture.SUPINE and actor.build.points.y >= (10 if point == &"ankle" else 5)
 
 func hand_reaches(point: StringName) -> bool:
+	if Body.K9.no_hands(body): return false
 	if point == body.Binding.WAND or not body.is_worn(point) or body.egg_blocked(point) or body.covered_for_tools(point):
 		return false
 	if body.arm_grade <= 1:

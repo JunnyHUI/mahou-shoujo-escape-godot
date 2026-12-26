@@ -84,6 +84,11 @@ static func equipment_model(kind: Binding.Kind, item: Binding, strapped := false
 		return preload("res://items/models/gear/wand_strapped.glb")
 	if item and item.is_chest_rope:
 		return preload("res://items/models/gear/chest_rope.glb")
+	# Reuse stock previews until dedicated models are supplied.
+	match kind:
+		Binding.Kind.K9_FRONT: kind = Binding.Kind.ARMBINDER
+		Binding.Kind.K9_HIND: kind = Binding.Kind.BELT
+		Binding.Kind.K9_TAIL: kind = Binding.Kind.VIBRATION_EGG
 	return load(ModelPaths[kind])
 
 var studio := preload("res://factory/exhibit_view.gd").new()
@@ -1130,6 +1135,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 			notes.text += "\n每 %s 体力牵扯一次 · 基础快感 +%s" % [gear.stamina_interval, gear.base_pleasure]
 	if selected in [&"mouth", Binding.MUZZLE] and body.is_worn(Binding.MUZZLE):
 		notes.text += "\n" + body.muzzle_hint()
+	if Binding.K9Plus.is_plus(item): notes.text = Binding.K9Plus.hint(actor,selected,item)
 	notes.text = notes.text.strip_edges()
 	notes.visible = not notes.text.is_empty()
 	tracks.visible = item != null
@@ -1203,6 +1209,9 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		slip.tooltip_text = "需先松开加固带"
 	if item and item.kind == Binding.Kind.HIGH_HEELS and item.locked_at(selected):
 		slip.tooltip_text = "开锁后可滑脱"
+	if Binding.K9Plus.ready(item):
+		struggle.tooltip_text = notes.text
+		slip.tooltip_text = notes.text
 	_action_faces()
 	_refresh_energy()
 

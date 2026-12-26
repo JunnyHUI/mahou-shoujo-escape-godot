@@ -108,7 +108,7 @@ func status(rule: int, p: Actor, encounter, code: StringName, crossing := false,
 	match rule:
 		Rule.WRISTS: ok = body.covered_by_suit(&"wrist") or body.is_worn(&"wrist") or body.is_worn(body.Upper.WRIST_SLOT) or body.jacket_wrist() or body.is_worn(&"armbinder")
 		Rule.FREE_HANDS: ok = not body.hands_bound and body.hand_capacity == 2
-		Rule.FREE_FEET: ok = not body.feet_bound and not body.ankles_together
+		Rule.FREE_FEET: ok = not body.feet_bound and not body.ankles_together and not Actor.Body.K9.no_feet(body)
 		Rule.NO_CUFFS: ok = not _metal_cuffs(body)
 		Rule.LEGS: ok = _legs(body)
 		Rule.ANKLES: ok = body.covered_by_suit(&"ankle") or body.is_worn(&"ankle")

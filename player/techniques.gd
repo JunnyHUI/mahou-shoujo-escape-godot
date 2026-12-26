@@ -80,6 +80,7 @@ func _init(player: CharacterBody2D) -> void:
 	rounds = actor.build.magazine_capacity()
 
 func allowed(move: Move) -> bool:
+	if move == Move.KICK and actor.body.K9.no_feet(actor.body): return false
 	if actor.posture == actor.Posture.SUPINE:
 		return false
 	if move == Move.PUNCH:

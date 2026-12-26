@@ -9,7 +9,8 @@ static var settings_path := "user://display.cfg":
 		suit_black = _saved_suit_black()
 		marker_style = _saved_marker()
 		scene_quality = _saved_quality()
-		imbalance_fx = _saved_imbalance_fx()
+		imbalance_fx = _community("imbalance_fx",2)
+		k9_enabled = _community("k9",1) == 1
 
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
@@ -54,13 +55,14 @@ static func _portrait_default() -> bool:
 
 enum Quality { CLASSIC, BALANCED, HIGH }
 static var scene_quality := _saved_quality()
-static var imbalance_fx := _saved_imbalance_fx()
+static var imbalance_fx := _community("imbalance_fx",2)
+static var k9_enabled := _community("k9",1) == 1
 
-static func _saved_imbalance_fx() -> int:
+static func _community(key: String, maximum: int) -> int:
 	var config := ConfigFile.new()
 	if config.load(settings_path) != OK: return 0
-	var value = config.get_value("community", "imbalance_fx", 0)
-	return value if value is int and value in [0, 1, 2] else 0
+	var value = config.get_value("community", key, 0)
+	return value if value is int and value >= 0 and value <= maximum else 0
 
 static func _saved_quality() -> int:
 	var preset := Quality.BALANCED if OS.has_feature("mobile") else Quality.HIGH
@@ -96,6 +98,8 @@ static func store_option(section: String, key: String, value: Variant) -> bool:
 		scene_quality = value
 	elif section == "community" and key == "imbalance_fx":
 		imbalance_fx = value
+	elif section == "community" and key == "k9":
+		k9_enabled = value == 1
 	elif section == "portrait" and key == "suit_black":
 		suit_black = value
 	_pending.set_value(section, key, value)

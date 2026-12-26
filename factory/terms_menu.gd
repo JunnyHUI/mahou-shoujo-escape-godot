@@ -1,5 +1,6 @@
 extends ColorRect
 
+const Options := preload("res://factory/display_options.gd")
 const Terms := preload("res://factory/terms.gd")
 const Presets := preload("res://factory/terms_presets.gd")
 const PRESET_PAGE := -3
@@ -160,7 +161,9 @@ func _ready() -> void:
 	start.add_theme_font_size_override("font_size",23)
 	Night.action(start,true)
 	rules.value=alert
-	if not viewing: rules.prune(selected)
+	if not viewing:
+		if not Options.k9_enabled: selected.erase(Terms.K9Terms.KEY)
+		rules.prune(selected)
 	page(-1 if viewing and not selected.is_empty() else 0)
 	start.grab_focus()
 	Style.reveal(panel)
@@ -229,6 +232,7 @@ func page(index: int) -> void:
 		update()
 		return
 	var keys := Terms.RULES.keys().filter(func(key): return selected.has(key) if group==-1 else Terms.RULES[key][0]==group)
+	if not Options.k9_enabled and not (viewing and selected.has(Terms.K9Terms.KEY)): keys.erase(Terms.K9Terms.KEY)
 	var stride := clampi(ListHeight/maxi(1,keys.size()),65,104)
 	rows.custom_minimum_size.y = keys.size()*stride
 	list.scroll_vertical = 0
@@ -287,8 +291,9 @@ func _refresh_presets(slot := -1, action := Edit.NONE) -> void:
 		row.title.visible = not row.field.visible
 		row.rename.visible = not editing and not data.is_empty()
 		row.remove.visible = row.rename.visible
-		row.apply.disabled = data.is_empty()
-		row.apply.text = "取消" if editing else "载入"
+		var needs_k9: bool = not data.is_empty() and data.selected.has(Terms.K9Terms.KEY) and not Options.k9_enabled
+		row.apply.disabled = data.is_empty() or (needs_k9 and not editing)
+		row.apply.text = "取消" if editing else ("需启用 K9" if needs_k9 else "载入")
 		row.save.disabled = same and not editing
 		row.save.text = ["保存","确认覆盖","确定","确认删除"][action] if editing else ("已保存" if same else "保存")
 		var tint := Color("#ffab9c") if action==Edit.DELETE else Night.Gold

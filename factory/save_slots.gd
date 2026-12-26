@@ -1,4 +1,5 @@
 extends RefCounted
+const K9Save = preload("res://mods/k9/save_codec.gd")
 
 const Terms := preload("res://factory/terms.gd")
 
@@ -578,6 +579,9 @@ static func _read(file: String) -> Dictionary:
 		return {"error":"存档不完整"}
 	if not data.id is String or data.id.length() != 32 or not data.time is String or not data.room is String:
 		return {"error":"存档信息异常"}
+	if data.get("k9") is Dictionary and data.k9.get("version") is int and data.k9.version != K9Save.VERSION:
+		return {"error":"K9 存档版本不兼容","incompatible":true}
+	if not K9Save.decode(data): return {"error":"存档数据异常"}
 	if data.debug is bool and data.debug: _upgrade_trial_belt(data)
 	if not data.debug is bool or not data.seed is int or not _can_restore(data):
 		return {"error":"存档数据异常"}
@@ -628,7 +632,7 @@ static func write(slot: int, data: Dictionary, expected = null) -> bool:
 	var ok := _write_temp(temp,data)
 	if ok:
 		var current := read(slot)
-		ok = (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
+		ok = not current.get("incompatible",false) and (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
 	if not ok and FileAccess.file_exists(temp):
 		DirAccess.remove_absolute(temp)
 	return ok
