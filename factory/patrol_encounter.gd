@@ -1,5 +1,6 @@
 extends Node2D
 
+const Rooms := preload("res://factory/rooms.gd")
 const Terms := preload("res://factory/terms.gd")
 
 const GroundPickup := preload("res://factory/ground_pickup.gd")
@@ -334,7 +335,7 @@ func _ambush_sites() -> PackedVector2Array:
 			for p: Vector2 in group:
 				var at: Vector2 = floor_map.world(p.x,p.y)
 				if at.distance_to(start) <= Turret.RANGE.back() or at.distance_to(_return_point) <= Turret.RANGE.back(): continue
-				if _floor_plan.location_at(at) != "环廊": continue
+				if _floor_plan.location_at(at) != Rooms.HALL: continue
 				if blocked.any(func(area): return area.has_point(p)): continue
 				if plan.doors.any(func(d): return Vector2(d[0],d[1]).distance_to(p) < 32): continue
 				var crowded := false

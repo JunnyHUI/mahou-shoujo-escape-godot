@@ -1,5 +1,6 @@
 extends Node2D
 
+const Rooms := preload("res://factory/rooms.gd")
 const Actor := preload("res://player/player.gd")
 const Patrol := preload("res://factory/patrol.gd")
 const Art := preload("res://factory/capture_arm_art.gd")
@@ -67,7 +68,7 @@ static func install(stage, access) -> void:
 	# Search both sides of narrow passages, avoiding doors and vent landings.
 	var passages := 0
 	for patch in floor_map.patches:
-		if patch.name!="环廊":continue
+		if patch.name!=Rooms.HALL:continue
 		var area: Rect2 = patch.area
 		var width := minf(area.size.x,area.size.y)
 		if width>73 or maxf(area.size.x,area.size.y)<135: continue
@@ -81,7 +82,7 @@ static func install(stage, access) -> void:
 					safe=false
 					break
 			if safe:
-				_mount(stage,"环廊",at,side*sign_value*14)
+				_mount(stage,Rooms.HALL,at,side*sign_value*14)
 				passages+=1
 				break
 		if passages==2:break
