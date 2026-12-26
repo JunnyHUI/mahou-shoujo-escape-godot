@@ -767,7 +767,9 @@ func _scatter_crevices(plan: Dictionary, access: FloorAccess, hook_sites: Dictio
 	var fixed := Rooms.with("crevice_order").duplicate()
 	fixed.sort_custom(func(a,b): return Rooms.info(a).crevice_order < Rooms.info(b).crevice_order)
 	var hall := MapFloor.RandomLayout.HALL
-	var rooms: Array = plan.wall_layouts.keys().filter(func(room): return not Rooms.info(room).has("crevice") and not Rooms.info(room).has("crevice_y"))
+	# Three rooms already hold one of the original five.
+	var taken := Rooms.with("crevice") + Rooms.with("crevice_y")
+	var rooms: Array = plan.wall_layouts.keys().filter(func(room): return room not in taken)
 	var blocked := access.blocked.duplicate()
 	for group in plan.turret_candidates:
 		for p: Vector2 in group:

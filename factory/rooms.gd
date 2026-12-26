@@ -1,6 +1,6 @@
 extends RefCounted
 
-# The only reader of rooms.json. Room names double as save keys, so never rename them.
+# The game reads rooms.json only here. Room names double as save keys, so never rename them.
 # Lists keep file order, which feeds seeded draws. Returned values are read-only.
 const TableData := preload("res://factory/table_data.gd")
 # Passages and gates are not rooms. OLD_* belong to the fixed layout of early saves.
@@ -13,21 +13,19 @@ const OLD_EXIT := "东侧出口"
 const GATES := {OLD_GATE: OLD_EXIT, GATE: EXIT}
 
 static var _table := TableData.read("res://factory/rooms.json")
-static var _latest := _resolve(TableData.LATEST)
+static var _latest := _newest()
 static var START := _with_role("start")
 static var MONITOR := _with_role("monitor")
 static var ARCHIVE := _with_role("archive")
-
-static func names() -> Array:
-	return _latest.keys()
 
 # Fields of a room, empty for anything else. Pass a layout revision to rebuild an older world.
 static func info(room: String, revision := TableData.LATEST) -> Dictionary:
 	if revision == TableData.LATEST: return _latest.get(room, {})
 	return _fields(_table.get(room, {}), revision)
 
+# Rooms that have the field.
 static func with(field: String) -> Array:
-	var rooms := names().filter(func(room): return _latest[room].has(field))
+	var rooms := _latest.keys().filter(func(room): return _latest[room].has(field))
 	rooms.make_read_only()
 	return rooms
 
@@ -45,9 +43,9 @@ static func _with_role(role: String) -> String:
 	push_error("No room with role " + role)
 	return ""
 
-static func _resolve(revision: int) -> Dictionary:
+static func _newest() -> Dictionary:
 	var rooms := {}
-	for room: String in _table: rooms[room] = _fields(_table[room], revision)
+	for room: String in _table: rooms[room] = _fields(_table[room], TableData.LATEST)
 	rooms.make_read_only()
 	return rooms
 

@@ -16,8 +16,8 @@ const STOCK := ["tape", "paper", "tool"]
 const UNIQUE := {"role": ROLES, "branch": ["store", "closet"], "scene_door": ["CellOne", "Storage"]}
 const FLAGS := ["corner", "wall_hook", "grow_left", "home", "no_card", "door_flip"]
 const POINTS := {"table": 2, "vault": 3, "spawn": 2, "crevice": 2, "service": 2}
-# Number of rooms the generator expects for a field.
-const COUNTS := {"corner": 4, "vault": 2, "service": 4, "spawn": 1, "crevice": 1, "crevice_y": 2, "crevice_order": 2}
+# Number of rooms the generator expects for a field. spawn and vault follow from role.
+const COUNTS := {"corner": 4, "service": 4, "crevice": 1, "crevice_y": 2, "crevice_order": 2}
 var failures := 0
 var areas := {}
 var finishes := {}
