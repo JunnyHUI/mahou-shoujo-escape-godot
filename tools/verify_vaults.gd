@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Alert := preload("res://factory/alert_rules.gd")
 const Loot := preload("res://factory_loot.gd")
 const Vaults := Loot.Vaults
@@ -212,7 +213,7 @@ func check_loot_pool():
 			for i in box.loot.size():
 				var item = box.loot[i]
 				if item is Loot.Remote or item.rarity!=Loot.Item.Rarity.RARE: continue
-				check(i>=original_sizes[box] and item.supply_id in Loot.Supplies.TOOLS,"only extra tools may roll rare on dry stock")
+				check(i>=original_sizes[box] and item.supply_id in Catalog.ids("tool"),"only extra tools may roll rare on dry stock")
 		check_stock(1)
 		break
 	check(dry,"dry roll exercised")

@@ -174,7 +174,7 @@ func _ready()->void:
 		if resume_data.is_empty():
 			# Only the mouth reaches the high reader from the floor while standing.
 			var slot := Actor.Inventory.Slot.MOUTH
-			var card := Loot.access_card(Rooms.GATE,exit_gate.access_code)
+			var card := Catalog.access_card(Rooms.GATE,exit_gate.access_code)
 			player.inventory.receive(card,slot,player.held_height(slot),Actor.Item.Height.HIGH)
 		# Wait for the patrols to attach their child visuals before freeing them.
 		for unit in $Patrols.get_children():unit.free()
@@ -410,14 +410,14 @@ func _place_needle()->void:
 	var ground:=GroundPickup.new()
 	$GroundItems.add_child(ground)
 	ground.global_position=needle_home
-	ground.stock(Loot.Needle,needle_height_at)
+	ground.stock(Catalog.make(&"needle"),needle_height_at)
 	_register_ground(ground)
 
 func _drop_iron(unit:Patrol)->void:
 	if unit.bonus_claimed:return
 	unit.bonus_claimed=true
-	unit.cargo.append(Loot.master_key())
-	unit.cargo.append(Loot.recording(Progress.Skills.RARE[drop_rng.randi_range(0,Progress.Skills.RARE.size()-1)],3))
+	unit.cargo.append(Catalog.make(&"master_key"))
+	unit.cargo.append(Catalog.recording(Progress.Skills.RARE[drop_rng.randi_range(0,Progress.Skills.RARE.size()-1)],3))
 	var vault=mission.vault
 	if vault:
 		for item in vault.loot:
@@ -457,7 +457,7 @@ func _drop_enemy_loot(unit:Patrol)->void:
 		unit.cargo.append(Loot.enemy_key(drop_rng))
 		unit.bonus_claimed=true
 	if unit.kind in [Patrol.Kind.DRONE,Patrol.Kind.BOX]:
-		unit.cargo.append(Loot.shard(Actor.Item.Rarity.RARE if unit.kind==Patrol.Kind.BOX else Actor.Item.Rarity.UNCOMMON))
+		unit.cargo.append(Catalog.make(Catalog.SHARDS.find_key(Actor.Item.Rarity.RARE if unit.kind==Patrol.Kind.BOX else Actor.Item.Rarity.UNCOMMON)))
 	_drop_cargo(unit)
 
 func _scatter_items(items:Array,origin:Vector2)->void:

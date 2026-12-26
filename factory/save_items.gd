@@ -2,9 +2,9 @@ extends RefCounted
 
 const Loot := preload("res://factory_loot.gd")
 const Ground := preload("res://factory/ground_pickup.gd")
+const Catalog := preload("res://items/catalog.gd")
 const Item := preload("res://items/item.gd")
 const ShockCapsule := preload("res://items/shock_capsule.gd")
-const Capsule := preload("res://items/shock_capsule.tres")
 
 const AIRBORNE := ["_elapsed","_start","_landing","_direction","_at_side","_lift","_scatter","_throw_scale","_fall_height"]
 
@@ -70,7 +70,7 @@ func capture(stage) -> Dictionary:
 			data.records.back().append({"shard":item.rarity})
 		elif item.is_needle:
 			data.records.back().append({"needle":true} if item.reusable else {"prepared_needle":true})
-		elif item.supply_id in Loot.Supplies.TOOLS:
+		elif item.supply_id in Catalog.ids("tool"):
 			data.records.back().append({"tool":item.supply_id})
 			if item.last_pick_use: data.records.back()[10].last_pick = true
 		elif item.relic:
@@ -83,37 +83,35 @@ func capture(stage) -> Dictionary:
 	return data
 
 func _extra(record: Array, vault_seed: int) -> Item:
-	if record.size() > 10 and record[10].has("relic"): return Loot.relic(record[10].relic)
-	if record.size() > 10 and record[10].has("shard"): return Loot.shard(record[10].shard)
-	if record.size() > 10 and record[10].get("needle",false): return Loot.Needle.duplicate()
-	if record.size() > 10 and record[10].get("prepared_needle",false): return Loot.prepared_needle()
+	if record.size() > 10 and record[10].has("relic"): return Catalog.make(Catalog.RELICS.find_key(record[10].relic))
+	if record.size() > 10 and record[10].has("shard"): return Catalog.make(Catalog.SHARDS.find_key(record[10].shard))
+	if record.size() > 10 and record[10].get("needle",false): return Catalog.make(&"needle")
+	if record.size() > 10 and record[10].get("prepared_needle",false): return Catalog.prepared_needle()
 	if record.size() > 10 and record[10].has("tool"):
-		return Loot.supply(record[10].tool)
+		return Catalog.supply(record[10].tool)
 	if record.size() > 10 and record[10].get("garter",false):
-		var ring := Loot.garter()
+		var ring := Catalog.make(&"garter")
 		ring.tier = clampi(record[5],2,4)
 		return ring
 	if record.size() > 10 and record[10].has("remote"):
 		return Loot.Remote.new(record[10].rarity == Item.Rarity.RARE)
 	if record.size() >= 10:
-		if record[9]: return Loot.recording(record[9],record[5])
-		if record[8]:
-			for i in Loot.FILES.size():
-				if Loot.FILES[i][0]==record[8]: return Loot.document(i)
+		if record[9]: return Catalog.recording(record[9],record[5])
+		if record[8] and StringName(record[8]) in Catalog.ids("paper"): return Catalog.make(record[8])
 	if record[7]:
-		return Capsule.duplicate()
+		return Catalog.make(&"capsule")
 	var code: StringName = record[4]
 	if String(code).begins_with("pin_"):
 		return Loot.Vaults.card(String(code).trim_prefix("pin_"),vault_seed)
 	var item: Item
 	if code == &"":
-		item = Loot.master_key()
-	elif code == Loot.BindingKey.key_for:
-		item = Loot.restraint_key()
+		item = Catalog.make(&"master_key")
+	elif code == Catalog.BindingKey.key_for:
+		item = Catalog.make(&"binding_key")
 	elif String(code).begins_with("access_"):
-		item = Loot.access_card("",code)
+		item = Catalog.access_card("",code)
 	else:
-		item = Loot.key_for("",code)
+		item = Catalog.key_for("",code)
 	item.tier = record[5]
 	item.display_name = record[6]
 	return item

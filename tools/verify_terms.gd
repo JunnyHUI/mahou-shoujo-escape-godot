@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Terms := preload("res://factory/terms.gd")
 const Loot := preload("res://factory_loot.gd")
 var failures:=0
@@ -210,8 +211,8 @@ func _initialize()->void:
 				var counts:=[0,0,0]
 				for i in 10000: counts[Loot.roll_rarity(tier,i/100.0,true,100,hard,d)-1]+=1
 				var extra:=Terms.bonus(d+40 if hard else d)
-				var r:=mini(5000,(Loot.ODDS[tier-1][2]+7)*100+extra.y)
-				var u:=mini(8000-r,(Loot.ODDS[tier-1][1]+4)*100+extra.x)
+				var r:=mini(5000,(Catalog.ODDS[tier-1][2]+7)*100+extra.y)
+				var u:=mini(8000-r,(Catalog.ODDS[tier-1][1]+4)*100+extra.x)
 				check(counts==[10000-r-u,u,r] and counts[0]>=2000 and counts[1]>=3000,"rates")
 	Terms.install({"buildup":1})
 	for i in 5: Terms.use("buildup")

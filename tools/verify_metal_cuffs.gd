@@ -1,5 +1,6 @@
 extends "res://tools/verify_touch.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Alert := preload("res://factory/alert_rules.gd")
 const Loot := preload("res://factory_loot.gd")
 const Slots := preload("res://factory/save_slots.gd")
@@ -345,7 +346,7 @@ func _picks(p, kind: Binding.Kind, point: StringName) -> void:
 	for id in [&"wire", &"spring", &"picks"]:
 		var remote: bool = id == &"picks"
 		body.equip_binding(point, kind)
-		var tool := Loot.supply(id)
+		var tool := Catalog.supply(id)
 		_hold(p, tool)
 		var mana: float = p.mana
 		p._advance_cooldowns(maxf(p.control_left(),p.cooldown_left(p.UNLOCK)))

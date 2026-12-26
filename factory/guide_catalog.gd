@@ -8,6 +8,7 @@ const Kind := Binding.Kind
 const Method := Binding.Method
 const Build := preload("res://player/talent_build.gd")
 const Loot := preload("res://factory_loot.gd")
+const Catalog := preload("res://items/catalog.gd")
 const Actor := preload("res://player/player.gd")
 const Status := preload("res://player/status_effect.gd")
 const Strip := preload("res://factory/status_strip.gd")
@@ -188,33 +189,33 @@ static func _item(item: Loot.Item, group: String, facts: Dictionary, sections: D
 
 static func _items() -> Array:
 	var result := []
-	for i in Loot.FILES.size():
-		var file := Loot.document(i)
+	for id: StringName in Catalog.ids("paper"):
+		var file := Catalog.make(id)
 		result.append(_item(file,"资料",{"撤离经验":TranslationServer.translate("%d 点") % file.tier,"收纳":"资料可混放"},
 			{"常见位置":"、".join(file.stock_rooms),"结算":"混放的资料按各自的经验值结算。"}))
-	for skill: StringName in Loot.RECORDINGS:
-		var video := Loot.recording(skill,1)
+	for skill: StringName in Catalog.RECORDINGS:
+		var video := Catalog.recording(skill,1)
 		var goals := Loot.Skills.thresholds(skill)
-		result.append(_item(video,"音像",{"技能":Loot.RECORDINGS[skill],"技能栏":"%d 栏" % Loot.Skills.COST[skill]},
+		result.append(_item(video,"音像",{"技能":Catalog.RECORDINGS[skill],"技能栏":"%d 栏" % Loot.Skills.COST[skill]},
 			{"用途":"带出录像带后，学习或升级对应技能。","收纳":"同品质录像带每格最多放 3 盘。","累计带出":"1 级　%d 盘　　2 级　%d 盘　　3 级　%d 盘" % goals}))
 	var keys := []
 	for spec in [
-		[Loot.key_for("房门",&"room_"),"房门","房间名对应门上的标记。不同房间的钥匙不能通用。","每个房间只有一把钥匙，开局放在其他房间的箱柜里。"],
-		[Loot.key_for("保险柜",&"safe_"),"保险柜","钥匙名称和保险柜一一对应。","开局放在其他房间的箱柜里。"],
-		[Loot.BindingKey,"普通拘束具锁","开锁后钥匙消耗。金属铐具会直接脱落，其他拘束具仍需解除。","箱柜内可找到。每轮无人机、拘束盒首次停机时有 80% 几率掉落。"],
-		[Loot.master_key(),"房门、保险柜、拘束具","开锁后消耗。刷卡门需要对应的钥匙卡。","每轮无人机、拘束盒首次停机时有 20% 几率掉落。铁男必定掉落。"],
+		[Catalog.key_for("房门",&"room_"),"房门","房间名对应门上的标记。不同房间的钥匙不能通用。","每个房间只有一把钥匙，开局放在其他房间的箱柜里。"],
+		[Catalog.key_for("保险柜",&"safe_"),"保险柜","钥匙名称和保险柜一一对应。","开局放在其他房间的箱柜里。"],
+		[Catalog.BindingKey,"普通拘束具锁","开锁后钥匙消耗。金属铐具会直接脱落，其他拘束具仍需解除。","箱柜内可找到。每轮无人机、拘束盒首次停机时有 80% 几率掉落。"],
+		[Catalog.make(&"master_key"),"房门、保险柜、拘束具","开锁后消耗。刷卡门需要对应的钥匙卡。","每轮无人机、拘束盒首次停机时有 20% 几率掉落。铁男必定掉落。"],
 		[Loot.Vaults.card(Rooms.MONITOR),"监控室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英无人机。"],
 		[Loot.Vaults.card(Rooms.ARCHIVE),"档案室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英拘束盒。"],
-		[Loot.Card,"门禁","钥匙卡只对应卡面所写的门。离开基地需要找到基地大门钥匙卡。","基地大门钥匙卡在监控室的普通保险柜里。击败铁男时，若卡还在柜内，会随铁男掉落。其他门卡在别处的箱柜里。"]
+		[Catalog.Card,"门禁","钥匙卡只对应卡面所写的门。离开基地需要找到基地大门钥匙卡。","基地大门钥匙卡在监控室的普通保险柜里。击败铁男时，若卡还在柜内，会随铁男掉落。其他门卡在别处的箱柜里。"]
 	]:
 		var key: Loot.Item = spec[0]
 		var entry := _item(key,"钥匙",{"对应目标":spec[1],"使用次数":"不限" if key.reusable else str(key.maximum_uses)},
 			{"用途":spec[2],"查找范围":spec[3]})
 		if key.stackable(): entry.facts["每叠上限"] = str(key.key_limit())
-		if key == Loot.Card: entry.title = "门禁钥匙卡"
+		if key == Catalog.Card: entry.title = "门禁钥匙卡"
 		keys.append(entry)
-	for i in Loot.TOOLS.size():
-		var item := Loot.tool(i)
+	for id: StringName in Catalog.ids("tool"):
+		var item := Catalog.make(id)
 		var role := "切割"
 		var text := "降低可切割拘束具的耐久上限。上限降到 0 时，拘束具脱落。"
 		if item.use_method == Method.OIL:
@@ -227,11 +228,11 @@ static func _items() -> Array:
 		if item.effect_fraction > 0: facts["基础效果"] = "%d%%" % roundi(item.effect_fraction * 100)
 		result.append(_item(item,"道具 · " + role,facts,{"用途":text,"常见位置":"、".join(item.stock_rooms)}))
 	for rarity in [Loot.Item.Rarity.UNCOMMON,Loot.Item.Rarity.RARE]:
-		var shard := Loot.shard(rarity)
+		var shard := Catalog.make(Catalog.SHARDS.find_key(rarity))
 		var enemy := "无人机" if rarity == Loot.Item.Rarity.UNCOMMON else "拘束盒"
 		result.append(_item(shard,"道具 · 切割",{"使用次数":"1 次","堆叠":"最多 3 片"},
 			{"用途":shard.inspection_note,"获取":"每次击毁%s掉落 1 片。" % enemy}))
-	result.append(_item(Loot.Needle,"道具 · 刺破",{"使用次数":"缝纫台的针不限次数，「早有准备」赠送的针只能用一次。"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
+	result.append(_item(Catalog.make(&"needle"),"道具 · 刺破",{"使用次数":"缝纫台的针不限次数，「早有准备」赠送的针只能用一次。"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
 	var knife := Actor.make_magic_knife()
 	result.append(_item(knife,"道具 · 切割",{"使用次数":"%d 次" % knife.maximum_uses},
 		{"用途":"切割效果与锋利的小刀相同。强化魔力刃 1、2 级时，每把分别可用 %d、%d 次。" % [Skills.blade_uses(1), Skills.blade_uses(2)],"获取":"施放魔力刃后在身边拾取，最多同时存在两把，被收走后消失。强化 3 级改为直接切割。"}))
@@ -239,11 +240,12 @@ static func _items() -> Array:
 		var remote:=Loot.Remote.new(rare)
 		result.append(_item(remote,"道具",{"使用次数":"不限","冷却":TranslationServer.translate("%d 秒") % remote.COOLDOWN},{"用途":remote.inspection_note}))
 	for kind in [Loot.Item.Relic.ORB,Loot.Item.Relic.DAGGER]:
-		var passive := Loot.relic(kind)
+		var passive := Catalog.make(Catalog.RELICS.find_key(kind))
 		result.append(_item(passive,"道具 · 随身",{"结算":"%d 魔法币" % Build.Progress.Pool.RATES[2]},{"用途":passive.inspection_note}))
-	var garter := Loot.garter()
+	var garter := Catalog.make(&"garter")
 	result.append(_item(garter,"道具 · 穿戴",{"部位":"大腿根","收纳":"2 格"},{"用途":"大腿根空着时可用手戴上腿环。取下或替换时，收纳的物品会掉在脚边。"}))
-	result.append(_item(Loot.Capsule,"道具 · 投掷",{"使用次数":"1 次"},{"用途":Loot.Capsule.inspection_note}))
+	var capsule := Catalog.make(&"capsule")
+	result.append(_item(capsule,"道具 · 投掷",{"使用次数":"1 次"},{"用途":capsule.inspection_note}))
 	result.append_array(keys)
 	return result
 

@@ -201,7 +201,7 @@ func _select(index: int) -> void:
 	for i in 3:
 		var label := Style.label("%s  ×%d" % [names[i],tiers[i]],18,Style.QualityInk[i+1])
 		var icon := TextureRect.new()
-		icon.texture = preload("res://factory_loot.gd").Papers[i]
+		icon.texture = preload("res://items/catalog.gd").Papers[i]
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.custom_minimum_size = Vector2(26,26)

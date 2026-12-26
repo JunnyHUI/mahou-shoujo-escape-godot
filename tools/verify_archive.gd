@@ -1,5 +1,6 @@
 extends "res://tools/touch_input.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Menu := preload("res://factory/archive_menu.gd")
 const Build := preload("res://player/talent_build.gd")
 const State := preload("res://factory/run_state.gd")
@@ -359,7 +360,7 @@ func common_choice() -> void:
 	menu._reveal([prize])
 	menu.stage.end()
 	await process_frame
-	check(menu.view==Menu.View.RESULT and menu._name(prize)=="普通录像带自选" and menu.stage.awards[0].icon==Loot.Tapes[0],"common choice result")
+	check(menu.view==Menu.View.RESULT and menu._name(prize)=="普通录像带自选" and menu.stage.awards[0].icon==Catalog.Tapes[0],"common choice result")
 	for button in menu.sheet.get_children():
 		if button is Button and button.text.begins_with("普通自选"):
 			press(button)

@@ -7,6 +7,7 @@ const Progress := preload("res://player/escape_progress.gd")
 const Inventory := Progress.Inventory
 const Slots := preload("res://factory/save_slots.gd")
 const Catalog := preload("res://factory/guide_catalog.gd")
+const ItemCatalog := preload("res://items/catalog.gd")
 const State := preload("res://factory/run_state.gd")
 var failures := 0
 var costs := 0
@@ -111,7 +112,7 @@ func inventory() -> void:
 	for tier in range(1,4):
 		var counts := [0,0,0]
 		for roll in 100: counts[Loot.roll_rarity(tier,roll)-1]+=1
-		check(counts==Loot.ODDS[tier-1],"odds boundaries")
+		check(counts==ItemCatalog.ODDS[tier-1],"odds boundaries")
 		var lucky := [0,0,0]
 		for roll in 100: lucky[Loot.roll_rarity(tier,roll,true)-1]+=1
 		check(lucky==[counts[0]-5,counts[1],counts[2]+5],"lucky odds boundaries")
@@ -165,7 +166,7 @@ func presentation() -> void:
 	check(Style.stack_face(stack)==stack,"restore ordinary cover after split")
 
 func themes() -> void:
-	var spring := Loot.supply(&"spring")
+	var spring := ItemCatalog.supply(&"spring")
 	check(spring.rarity==Item.Rarity.UNCOMMON and spring.use_method==Item.Binding.Method.PICK and spring.maximum_uses==4 and spring.use_time_factor==3.0,"uncommon lockpick spring")
 	check(spring.icon!=Loot.Wire.icon and spring.inspect_model!=Loot.Wire.inspect_model,"spring has unique art")
 	var found := false
@@ -196,8 +197,8 @@ func themes() -> void:
 	var safe := Loot.Fixture.new()
 	safe.room=box.room
 	safe.kind="safe"
-	var wire := Loot.supply(&"wire")
-	var picks := Loot.supply(&"picks")
+	var wire := ItemCatalog.supply(&"wire")
+	var picks := ItemCatalog.supply(&"picks")
 	var rng := RandomNumberGenerator.new()
 	rng.seed=37
 	for i in 12:
@@ -284,7 +285,7 @@ func sweep(stage) -> void:
 		var count:int=totals[i][0]+totals[i][1]+totals[i][2]
 		if count==0: continue
 		for j in 3:
-			var p:float=Loot.ODDS[i][j]/100.0
+			var p:float=ItemCatalog.ODDS[i][j]/100.0
 			check(absf(totals[i][j]-count*p)<6*sqrt(count*p*(1-p)),"sample distribution")
 	print("500 rolls on ",ordinary.size()," containers: ",totals," empty archives: ",empty_archives)
 
@@ -327,7 +328,7 @@ func run() -> void:
 	stage = current_scene
 	check(not has_meta(&"load_error"),"load without initial alert")
 	var copy: Item = stage.player.inventory.pockets[0]
-	check(copy.icon==Loot.Tapes[1],"tape cover after load")
+	check(copy.icon==ItemCatalog.Tapes[1],"tape cover after load")
 	check(copy.recording_id==&"kick" and copy.tier==2 and copy.quantity==3 and copy.stack_members[0].recording_id==copy.recording_id and copy.stack_members[1].recording_id==&"punch","tape load")
 	stage.reset_after_custody()
 	var keys: Item = stage.player.inventory.pockets[1]

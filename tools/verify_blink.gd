@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Loot := preload("res://factory_loot.gd")
 const Slots := preload("res://factory/save_slots.gd")
 const Progress := preload("res://player/escape_progress.gd")
@@ -69,8 +70,8 @@ func run():
 	check(p.global_position==at and p.mana==80 and p.cooldown_left(blink)==240 and not p.casting,"instant blink")
 	var inv = p.inventory
 	for i in 4: inv.remove_at(i)
-	var orb = Loot.relic(Relic.ORB)
-	var dagger = Loot.relic(Relic.DAGGER)
+	var orb = Catalog.make(&"orb")
+	var dagger = Catalog.make(&"dagger")
 	p._advance_cooldowns(5)
 	check(inv.receive(dagger,1,1) and p.cooldown_left(blink)==10,"equip after five seconds")
 	p.impacted.emit()
@@ -107,7 +108,7 @@ func run():
 	p._advance_cooldowns(12)
 	check(not p.dodge_attack() and not p.carries_orb,"no pocket passive")
 	inv.receive(Loot.Remote.new(true),2,1)
-	inv.receive(Loot.Needle.duplicate(),0,1)
+	inv.receive(Catalog.make(&"needle"),0,1)
 	check(inv.item_at(0).is_needle,"rare needle carried but not redeemed")
 	var profile = Progress.new()
 	profile.run_id="blink-test"

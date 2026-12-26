@@ -23,6 +23,7 @@ const LineTraps := preload("res://factory/line_traps.gd")
 var lines: LineTraps
 var line_memory := {}
 const ShockCapsule := preload("res://items/shock_capsule.gd")
+const Catalog := preload("res://items/catalog.gd")
 @onready var area_aim := preload("res://factory/area_aim.gd").new()
 @onready var throw_button: Button = $Overlay/Location/InventoryBar.throw_button
 var _aim_screen := Vector2.INF
@@ -434,7 +435,7 @@ func _throw_capsule(at: Vector2) -> bool:
 func _launch_capsule(start: Vector2, at: Vector2, progress := 0.0) -> void:
 	var flight := preload("res://factory/capsule_flight.gd").new()
 	add_child(flight)
-	flight.launch(preload("res://items/shock_capsule.tres").icon, start, at, _resolve_capsule.bind(at), progress)
+	flight.launch(Catalog.make(&"capsule").icon, start, at, _resolve_capsule.bind(at), progress)
 
 func _resolve_capsule(at: Vector2) -> void:
 	var count := 0
@@ -443,7 +444,7 @@ func _resolve_capsule(at: Vector2) -> void:
 			if unit.health > 0: count += 1
 			unit.take_hit(0,true,ShockCapsule.SECONDS,Patrol.HitSource.AREA)
 	var result := "击晕 %d 个目标" % count if count else "未命中"
-	player.report_action("震荡弹 · " + result, &"info", preload("res://items/shock_capsule.tres"), result)
+	player.report_action("震荡弹 · " + result, &"info", Catalog.make(&"capsule"), result)
 
 func spell_lock_in_reach(target: Node2D) -> bool:
 	return lock_in_reach(target) and target.allows_magic

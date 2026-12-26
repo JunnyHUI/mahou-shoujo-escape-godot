@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Book := preload("res://factory/field_guide.gd")
 const Inspector := preload("res://factory/body_inspector.gd")
 const Binding := preload("res://player/restraint.gd")
@@ -82,7 +83,7 @@ func run() -> void:
 	var codec = preload("res://factory/save_items.gd").new({"containers":[]})
 	var stock = [Loot.master_key(),Loot.key_for("",&"safe_test"),Loot.key_for("",&"room_test"),Loot.Capsule,Loot.Remote.new(true)]
 	for kind in [Loot.Item.Relic.ORB, Loot.Item.Relic.DAGGER]:
-		stock.append(Loot.relic(kind))
+		stock.append(Catalog.make(Catalog.RELICS.find_key(kind)))
 	for room in Loot.Vaults.ROOMS:
 		stock.append(Loot.Vaults.card(room,17))
 		stock.append(Loot.access_card(room,StringName("access_"+room)))
@@ -93,7 +94,7 @@ func run() -> void:
 		var record = [0,0,0,0,obj.key_for,obj.tier,obj.display_name,obj==Loot.Capsule,obj.document_id,obj.recording_id]
 		if obj is Loot.Remote: record.append({"remote":0,"rarity":obj.rarity})
 		elif obj.relic: record.append({"relic":obj.relic})
-		elif obj.supply_id in Loot.Supplies.TOOLS: record.append({"tool":obj.supply_id})
+		elif obj.supply_id in Catalog.ids("tool"): record.append({"tool":obj.supply_id})
 		var restored = codec._extra(record,17)
 		check(restored.inspect_model==obj.inspect_model,"restored exhibit "+obj.display_name)
 		check(not paths.has(obj.inspect_model.resource_path),"distinct stock "+obj.display_name)

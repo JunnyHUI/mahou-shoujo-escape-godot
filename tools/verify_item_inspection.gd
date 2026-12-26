@@ -1,4 +1,5 @@
 extends "res://tools/verify_box_interaction.gd"
+const Catalog := preload("res://items/catalog.gd")
 
 func swipe_on(control: Control, delta: Vector2) -> void:
 	var at := control.get_global_rect().get_center()
@@ -295,7 +296,7 @@ func check_inventory() -> void:
 	check(not paused and bag.selected == left and not bag.item_at(left) and bag.pockets[0] == oil and actor.mana == mana, "pocket preview costs nothing and moves nothing")
 
 	for i in 3:
-		check(bag.receive(stage.Loot.shard(2),left,height,height), "inspection: stack shard")
+		check(bag.receive(Catalog.make(&"pointed_shard"),left,height,height), "inspection: stack shard")
 	for remaining in [3,2,1]:
 		await refresh()
 		tap(bar.caption)

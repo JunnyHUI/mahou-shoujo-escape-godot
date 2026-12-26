@@ -14,7 +14,8 @@ const Device := preload("res://factory/input_device.gd")
 const Body := preload("res://factory/art/fonts/body.otf")
 const Loot := preload("res://factory_loot.gd")
 const Night := preload("res://factory/night_ui.gd")
-const Papers := Loot.Papers
+const Catalog := preload("res://items/catalog.gd")
+const Papers := Catalog.Papers
 const Alert := preload("res://factory/alert_rules.gd")
 const Tones := preload("res://factory/shift_strip.gd").Tones
 const EntryHeight := 54
@@ -109,7 +110,7 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 		var group := Progress.Skills.group(id)
 		var info := "" if preview else Progress.Skills.progress(total,id)
 		if not preview and rank < 3: info = "进度　" + info
-		_entry(Loot.Tapes[group],Progress.Skills.NAMES[id],label,info,Style.QualityInk[group+1])
+		_entry(Catalog.Tapes[group],Progress.Skills.NAMES[id],label,info,Style.QualityInk[group+1])
 	item_rows = tapes.get_child_count()
 	paid_bonus = reward.bound
 	bound_button.text = "紧缚奖励　+%d  ›" % paid_bonus if preview or progress.new_cargo() else "紧缚奖励　已结算"

@@ -1,5 +1,6 @@
 extends "res://tools/verify_touch.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Build := preload("res://player/talent_build.gd")
 const Progress := Build.Progress
 const Slots := preload("res://factory/save_slots.gd")
@@ -57,7 +58,7 @@ func run() -> void:
 			actor.escape.advance(10.0)
 			check(actor.body.binding_at(&"suit").leaking and not needle.usable(),"single puncture")
 			await physics_frame
-			check(nearby(current_scene).size()==2 and Loot.Needle.reusable,"remove only the used needle")
+			check(nearby(current_scene).size()==2 and Catalog.template(&"needle").reusable,"remove only the used needle")
 	else:
 		check(false,"restore run")
 	if Slots.load_run(self,data):

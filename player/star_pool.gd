@@ -1,11 +1,12 @@
 extends RefCounted
 
 const Skills := preload("res://player/skills.gd")
-# Stable catalog keys. Keep the order aligned with the factory tool table.
-const TOOLS := [&"saw", &"scissors", &"wire", &"oil_pack", &"knife", &"oil", &"shears", &"picks", &"spring"]
-const COMMON := [&"saw", &"scissors", &"wire", &"oil_pack"]
-const UNCOMMON := [&"knife", &"oil", &"spring", &"capsule", &"binding_key"]
-const CARDS := [&"access_档案室", &"access_监控室"]
+const Catalog := preload("res://items/catalog.gd")
+# Lists come from items.json, in file or list order.
+static var TOOLS := Catalog.ids("tool")
+static var COMMON := Catalog.pool(1)
+static var UNCOMMON := Catalog.pool(2)
+const CARDS := Catalog.CARDS
 const CHOICE := &"choice"
 const COMMON_CHOICE := &"common_choice"
 const CHOICE_GROUPS := {CHOICE:2, COMMON_CHOICE:0}
@@ -22,7 +23,7 @@ static func initial() -> Dictionary:
 		"draws":0, "history":[], "santa_hat":Hat.UNCLAIMED}
 
 static func supply(id: StringName) -> bool:
-	return id in TOOLS or id in CARDS or id in [&"capsule", &"binding_key", &"master_key"]
+	return Catalog.stocks(id)
 
 static func stock_key(id: StringName, spent := 0, last_pick := false) -> String:
 	return "%s/%d" % [id,spent] + ("/last" if last_pick else "")

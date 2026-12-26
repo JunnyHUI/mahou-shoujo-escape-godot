@@ -1,6 +1,7 @@
 extends SceneTree
 
 # Runs carry their own stock and scene seed. Tuning odds must never change a saved run.
+const Catalog := preload("res://items/catalog.gd")
 const Slots := preload("res://factory/save_slots.gd")
 const State := preload("res://factory/run_state.gd")
 const Loot := preload("res://factory_loot.gd")
@@ -91,7 +92,7 @@ func spread(stage) -> void:
 	var bag = stage.player.inventory
 	bag.pockets[0] = grab(stage, func(item): return item.document_id != &"")
 	bag._contents[bag.Slot.LEFT_HAND] = grab(stage, func(item): return item.is_room_key())
-	stage.crevices[-1].item = grab(stage, func(item): return item.supply_id in Loot.Supplies.TOOLS and item.maximum_uses > 1)
+	stage.crevices[-1].item = grab(stage, func(item): return item.supply_id in Catalog.ids("tool") and item.maximum_uses > 1)
 	stage.crevices[-1].item.uses_spent = 1
 	stage.get_node("PatrolEncounter").units[0].cargo.append(grab(stage, func(item): return item is Loot.Remote))
 	stage._drop_item(grab(stage, func(item): return item.recording_id != &""), true)
@@ -127,8 +128,8 @@ func kinds(stage) -> Array:
 	var made := range(Loot.TOOLS.size()).map(Loot.tool) + range(Loot.FILES.size()).map(Loot.document)
 	made += Loot.RECORDINGS.keys().map(func(skill): return Loot.recording(skill, 1))
 	made += [Loot.Capsule.duplicate(), Loot.Remote.new(false), Loot.Remote.new(true), Loot.garter(),
-		Loot.relic(Item.Relic.ORB), Loot.relic(Item.Relic.DAGGER), Loot.restraint_key(), Loot.master_key(),
-		Loot.shard(Item.Rarity.UNCOMMON), Loot.shard(Item.Rarity.RARE), Loot.Needle.duplicate(), Loot.prepared_needle()]
+		Catalog.make(&"orb"), Catalog.make(&"dagger"), Loot.restraint_key(), Loot.master_key(),
+		Catalog.make(&"pointed_shard"), Catalog.make(&"sharp_shard"), Catalog.make(&"needle"), Catalog.prepared_needle()]
 	made += stage.card_rooms.keys().map(func(room): return Loot.access_card(room, stage.card_rooms[room]))
 	made += Loot.Vaults.ROOMS.map(func(room): return Loot.Vaults.card(room, stage.vault_seed))
 	for door in stage.openables:
