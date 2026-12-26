@@ -345,6 +345,7 @@ func _interference(p) -> void:
 	const Suit := State.Binding.SUIT_FRONT
 	const Sealed := "乳胶全身拘束衣Ⅱ型阻止口部施法"
 	const Ball := "普通口球 · 口部施法基础成功率 50%"
+	const Dildo := "普通假阳具口球阻止口部施法"
 	var strip = current_scene.get_node("Overlay/Location/BodyInspector").effects
 	var body = p.body
 	body.set_sample_worn(Suit, false)
@@ -366,12 +367,12 @@ func _interference(p) -> void:
 	body.equip_binding(Mouth, Kind.CLOTH_GAG)
 	_hint(strip, "白布口塞 · 口部和手部施法基础成功率 80%", "cloth")
 	body.equip_binding(Mouth, Kind.BALL_GAG, true)
-	_hint(strip, "普通假阳具口球阻止口部施法", "tight dildo ball gag")
+	_hint(strip, Dildo, "tight dildo ball gag")
 	current_scene.miracle.transform_now(true)
 	check(not strip.caption.visible, "interference closes on transformation")
 	current_scene.miracle.finish()
 	strip._hover(strip.Id.INTERFERENCE, true)
-	_hint(strip, "普通假阳具口球阻止口部施法", "after transformation")
+	_hint(strip, Dildo, "after transformation")
 	body._remove_binding(Mouth)
 	check(not strip.caption.visible, "interference closes when gag removed")
 	strip._hover(strip.Id.INTERFERENCE, false)
