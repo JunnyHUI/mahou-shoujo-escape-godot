@@ -28,6 +28,8 @@ const Face := preload("res://factory/command_face.gd")
 const Card := preload("res://factory/speech_card.gd")
 const Barks := preload("res://factory/action_barks.gd")
 const Guide := preload("res://factory/guide_catalog.gd")
+const Strip := preload("res://factory/status_strip.gd")
+const Fx := preload("res://factory/spell_fx.gd")
 var checks := 0
 var failures := 0
 var stage
@@ -51,6 +53,8 @@ func roster() -> void:
 	check(files.size() == Talents.SPELLS.size(), "player/ 下有 %d 份法术文件，名册有 %d 个" % [files.size(), Talents.SPELLS.size()])
 	for file in files:
 		check(load(FOLDER + file) in Talents.SPELLS, file + " 不在名册里")
+	var tables := [Talents.BASICS, Talents.OPTIONS, Talents.SPELLS, Card.SpellCues, Strip.SpellBuffs, Fx.TINT]
+	check(tables.all(func(table): return table.is_read_only()), "法术名单与底色表应只读：%s" % [tables.map(func(table): return table.is_read_only())])
 	var tints := {}
 	var blank := Talents.Spell.new()
 	for spell in Talents.SPELLS:
@@ -112,11 +116,13 @@ func saved_ids() -> void:
 		p.spell_cooldowns = {id: 5.0}
 		p.delay_active_spells(2.0)
 		check(p.spell_cooldowns == {id: 7.0}, "延长冷却没有作用于 " + id)
-	p.spell_cooldowns.clear()
+	# A finished cast leaves a cooldown to save. The second one is still chanting.
+	cast(Talents.MUSCLE)
 	p.cast_spell(Talents.CALM)
 	var data: Dictionary = stage.RunState.capture(stage)
 	check(data.build.spells == names(p.build.loadout) and data.cast.spell == "calm_spell", "局内存档没有改记 id")
-	check(not str([data.build, data.cast, data.actor.values.spell_cooldowns]).contains("res://"), "局内存档仍写着文件路径")
+	var timed: Dictionary = data.actor.values.spell_cooldowns
+	check(not timed.is_empty() and not str([data.build, data.cast, timed]).contains("res://"), "局内存档仍写着文件路径，或冷却没有记下：%s" % timed)
 	# The cost already paid must come back even when the spell itself cannot.
 	for saved in ["calm_spell", FOLDER + "calm_spell.tres", "none_spell", "", 7, null]:
 		p.casting = null
