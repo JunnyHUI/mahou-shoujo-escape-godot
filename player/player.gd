@@ -698,9 +698,8 @@ func delay_active_spells(seconds: float) -> void:
 	cooldown_revision += 1
 
 func _blink_recovery() -> float:
-	var spell := Talents.BLINK
-	var base: float = spell_cooldowns.get(spell.id, 0.0)
-	return maxf(0.0, base - (skill_cooldown(spell.cooldown) * (1.0+Terms.factor("cooldown")) - spell_duration(spell)))
+	var base: float = spell_cooldowns.get(Talents.BLINK.id, 0.0)
+	return maxf(0.0, base - (skill_cooldown(Talents.BLINK.cooldown) * (1.0+Terms.factor("cooldown")) - spell_duration(Talents.BLINK)))
 
 func _on_hit_or_binding(_binding = null) -> void:
 	if focus_active and not build.skill(&"focus"):

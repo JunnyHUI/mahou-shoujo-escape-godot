@@ -331,13 +331,12 @@ func _burst_reaches(point: Vector2, target: Vector2) -> bool:
 	return point.distance_to(target) <= spell_reach(Actor.Talents.BURST) and $RoomSight.clear_between(point,target)
 
 func _burst(point: Vector2) -> void:
-	var spell: Actor.Spell = Actor.Talents.BURST
 	for arm in capture_arms:
-		if _burst_reaches(point,arm.global_position): arm.take_hit(spell.damage)
+		if _burst_reaches(point,arm.global_position): arm.take_hit(Actor.Talents.BURST.damage)
 	for unit: Patrol in $PatrolEncounter.enemies:
 		if _burst_reaches(point,unit.global_position):
-			unit.take_hit(spell.damage, false, 0.0, Patrol.HitSource.AREA)
-	spell_fx.flash(Actor.Spell.Effect.BURST, point, spell_reach(spell))
+			unit.take_hit(Actor.Talents.BURST.damage, false, 0.0, Patrol.HitSource.AREA)
+	spell_fx.flash(Actor.Spell.Effect.BURST, point, spell_reach(Actor.Talents.BURST))
 
 func _held_capsule() -> ShockCapsule:
 	var bag := player.inventory
