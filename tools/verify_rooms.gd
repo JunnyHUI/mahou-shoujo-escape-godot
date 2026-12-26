@@ -221,6 +221,10 @@ func run() -> void:
 	var found := problems(table)
 	if table is Dictionary: found += repeats(source)
 	for text in found: check(false, text)
+	# Every door belongs to a room. The gate still carries its old name in the layout.
+	if table is Dictionary:
+		for door in layout.doors + [layout.monitoring.door]:
+			check(table.has(door[3]) or door[3] == "东侧大门", "门的房间名不认识：%s" % door[3])
 	if found.is_empty():
 		check_detection(table)
 		check_queries(table)
