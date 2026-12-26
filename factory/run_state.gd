@@ -94,6 +94,8 @@ static func capture(stage) -> Dictionary:
 			data.crouch_pickup = {"item":book.ids[pending.item], "slot":pending.slot}
 		elif is_instance_valid(pending.target) and pending.target is Track:
 			data.crouch_pickup = {"door":stage.openables.find(pending.target), "slot":pending.slot, "drag":pending.source == &"move_to_pointer"}
+	var feedback = stage.get_node("Overlay/Location").feedback
+	if feedback and feedback.pending_delay() >= 0.0: data.splash_delay = feedback.pending_delay()
 	data.survey = Survey.capture(stage,book)
 	var pick = stage.get_tree().get_first_node_in_group(&"active_lockpick")
 	if pick:
@@ -337,6 +339,8 @@ static func restore(stage) -> void:
 		stage.player.conjure_knife(uses)
 	stage._refresh_counter()
 	stage.mission._update_goal()
+	var feedback = stage.get_node("Overlay/Location").feedback
+	if feedback and data.get("splash_delay") is float: feedback.restore(data.splash_delay)
 	stage.minimap.follow(stage.player.position,stage.player.marker.global_rotation)
 
 # Rebind to the restored objects without replaying action requests or costs.
