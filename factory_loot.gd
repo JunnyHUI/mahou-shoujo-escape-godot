@@ -2,6 +2,7 @@ extends RefCounted
 
 const Terms := preload("res://factory/terms.gd")
 
+const Rooms := preload("res://factory/rooms.gd")
 const Item = preload("res://items/item.gd")
 const Fixture = preload("res://search_fixture.gd")
 const Wire = preload("res://items/slender_wire.tres")
@@ -39,16 +40,7 @@ const MEDIA_END := 35
 const TOOL_START := 84
 # Percentages for recordings, documents and dedicated tools. The remainder
 # uses the shared utility pool (including keys and equipment at uncommon).
-const ROOM_STOCK := {
-	"档案室": Vector3i(15,70,0), "监控室": Vector3i(40,25,0),
-	"旧工具间": Vector3i(5,5,55), "零件库": Vector3i(5,10,50),
-	"清洁杂物间": Vector3i(4,6,55), "旧件间": Vector3i(5,20,40),
-	"束具加工间": Vector3i(5,20,45), "机体装配间": Vector3i(8,22,35),
-	"机体测试间": Vector3i(20,40,5), "整机测试间": Vector3i(20,40,5),
-	"试制间": Vector3i(12,35,20), "员工休息室": Vector3i(35,0,10),
-	"退件库": Vector3i(5,40,15), "暂存间": Vector3i(5,30,15),
-	"包装杂物间": Vector3i(5,35,20), "发货间": Vector3i(5,40,15)
-}
+static var ROOM_STOCK := _latest_stock()
 # Fixed placements retain their original box preferences.
 const PLACEMENT_WEIGHTS := [[80,19,1], [57,40,3], [35,55,10]]
 const ODDS := [[69,30,1], [57,40,3], [35,55,10]]
@@ -78,6 +70,16 @@ const EXTRA_TOOL_ROOMS := [
 	["包装杂物间","发货间","暂存间","员工休息室"],
 	["旧工具间","零件库","退件库","旧件间","机体测试间","机体装配间","监控室","档案室","清洁杂物间"],
 	["试制间","清洁杂物间"]]
+
+static func _latest_stock()->Dictionary:
+	var stock:={}
+	for room:String in Rooms.with("stock"): stock[room]=_percent(Rooms.info(room).stock)
+	stock.make_read_only()
+	return stock
+
+# The table counts in hundredths of a percent. Released layouts draw whole percents.
+static func _percent(stock:Dictionary)->Vector3i:
+	return Vector3i(stock.tape,stock.paper,stock.tool)/100
 
 static func tool_rooms(index:int)->Array:
 	return TOOLS[index][5]+EXTRA_TOOL_ROOMS[index]
@@ -293,7 +295,7 @@ static func enemy_key(rng:RandomNumberGenerator)->Item:
 
 static func access_card(room:String,code:StringName)->Item:
 	var card:Item=Card.duplicate()
-	card.tier=3 if room in ["东侧大门","基地大门"] else 2
+	card.tier=3 if Rooms.GATES.has(room) else 2
 	card.display_name=room+"钥匙卡"
 	card.inspection_note=""
 	card.key_for=code
@@ -340,11 +342,12 @@ static func _paperwork(room:String, rarity:Item.Rarity, revision:int)->Item:
 	return document(_local_index(room,FILES,range(2*rarity-2,2*rarity)))
 
 # Map room weights into the existing reward bands before applying the alert bonus.
-static func _room_roll(box:Fixture, slot:int, roll:int)->int:
-	if box.room=="档案室" and slot==0: return VIDEO_END
-	if box.room=="监控室" and box.kind=="safe" and slot==0: return 0
-	if not ROOM_STOCK.has(box.room): return roll
-	var weights:Vector3i=ROOM_STOCK[box.room]
+static func _room_roll(box:Fixture, slot:int, roll:int, revision:int)->int:
+	if box.room==Rooms.ARCHIVE and slot==0: return VIDEO_END
+	if box.room==Rooms.MONITOR and box.kind=="safe" and slot==0: return 0
+	var info:=Rooms.info(box.room,revision)
+	if not info.has("stock"): return roll
+	var weights:=_percent(info.stock)
 	if roll<weights.x: return 0
 	if roll<weights.x+weights.y: return VIDEO_END
 	if roll<weights.x+weights.y+weights.z: return TOOL_START
@@ -402,7 +405,7 @@ static func populate(bins:Array, gates:Dictionary, revision:=SPRING_REVISION, de
 	for box:Fixture in bins:
 		if box.passcode.is_empty():continue
 		for i in (2 if initial_alert>=90 else 1):
-			var roll:=_room_roll(box,i,randi_range(0,99))
+			var roll:=_room_roll(box,i,randi_range(0,99),revision)
 			box.loot.append(_box_reward(box.room,Item.Rarity.RARE,roll,revision,stock.relics))
 	if revision>=GARTER_QUOTA_REVISION and not shuffled.is_empty():
 		# Separate rolls keep the quota independent of rarity and preserve progression items.
@@ -434,20 +437,20 @@ static func _fill_boxes(bins:Array,gates:Dictionary,revision:int,debug_card:bool
 	var shuffled:=bins.duplicate()
 	shuffled.shuffle()
 	for box:Fixture in shuffled:
-		if box.room=="监控室" and box.kind=="safe": exit_safe=box
+		if box.room==Rooms.MONITOR and box.kind=="safe": exit_safe=box
 		var count:=2 if randf()<0.6 else 1
 		for i in count:
 			# Keep the original draw order and integer rolls for old saves.
 			var roll:=randi_range(0,9999)/100.0 if initial_alert>0 or Terms.danger>0 else float(randi_range(0,99))
 			var category:=randi_range(0,99)
-			if revision>=ROOM_STOCK_REVISION: category=_room_roll(box,i,category)
+			if revision>=ROOM_STOCK_REVISION: category=_room_roll(box,i,category,revision)
 			var rarity:=roll_rarity(box.tier,roll,lucky and revision>=RARE_REVISION,initial_alert if category<MEDIA_END else 0,hardcore,Terms.danger+Terms.alert_points(initial_alert))
 			has_rare=has_rare or rarity==Item.Rarity.RARE
 			box.loot.append(_box_reward(box.room,rarity,category,revision,relics))
 	# Preserve the key chain independently of slot rolls, even in a run with no rares.
-	var blocked:=gates.keys()+["员工休息室"]
+	var blocked:=gates.keys()+Rooms.with("no_card")
 	for room:String in gates:
-		if room=="基地大门":
+		if room==Rooms.GATE:
 			if not debug_card: exit_safe.loot.push_front(access_card(room,gates[room]))
 		else:
 			place(shuffled,access_card(room,gates[room]),[],blocked)
@@ -471,21 +474,21 @@ static func _legacy_stock(bins:Array, gates:Dictionary, legacy:bool, debug_card:
 	var premium_files:=[4,5]
 	premium_files.shuffle()
 	for bin:Fixture in shuffled:
-		if bin.room=="监控室" and bin.kind=="safe":
+		if bin.room==Rooms.MONITOR and bin.kind=="safe":
 			exit_safe=bin
 		if bin.tier==3:
 			bin.loot.append(document(premium_files.pop_back()) if not premium_files.is_empty() else tool(7))
 	for index:int in premium_files:place(shuffled,document(index),FILES[index][2])
 	for index in [0,0,1,1,2,3]:place(shuffled,document(index),FILES[index][2])
 	var blocked:=gates.keys()
-	blocked.append("员工休息室")
+	blocked.append_array(Rooms.with("no_card"))
 	for room:String in gates:
 		var excluded:=blocked.duplicate()
 		# Older saves index their item records by the original seeded placement.
-		if not legacy and debug_card and room in ["东侧大门","基地大门"]:continue
+		if not legacy and debug_card and Rooms.GATES.has(room):continue
 		for copy in (randi_range(1,2) if legacy else 1):
 			var card:=access_card(room,gates[room])
-			if room in ["东侧大门","基地大门"] and exit_safe:
+			if Rooms.GATES.has(room) and exit_safe:
 				exit_safe.loot.push_front(card)
 			else:
 				excluded.append(place(shuffled,card,[],excluded).room)
@@ -529,8 +532,8 @@ static func _restock_weight(item:Item, room:String)->float:
 static func _reserve_media(bins:Array, items:Array, keep:Dictionary)->Dictionary:
 	var reserved:={}
 	for box:Fixture in bins:
-		var archive:=box.room=="档案室"
-		if not archive and not (box.room=="监控室" and box.kind=="safe"):continue
+		var archive:=box.room==Rooms.ARCHIVE
+		if not archive and not (box.room==Rooms.MONITOR and box.kind=="safe"):continue
 		var best:Item
 		for item:Item in items:
 			if keep.has(item) or reserved.has(item):continue
@@ -596,7 +599,7 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 		var chosen:Fixture
 		var total:=0.0
 		for box:Fixture in bins:
-			if wire and (box.room!="旧工具间" or box.kind=="safe"):continue
+			if wire and (box.room!=Rooms.START or box.kind=="safe"):continue
 			if safe_key and box.kind=="safe":continue
 			var affinity:float=[8.0,2.0,1.0][absi(box.tier-item.rarity)]
 			var weight:=_restock_weight(item,box.room)*affinity/pow(1.0+box.loot.size(),2)
@@ -618,24 +621,23 @@ static func key_for(label:String,lock_id:StringName)->Item:
 	return key
 
 static func place_keys(bins:Array,gates:Dictionary)->void:
-	const START:="旧工具间"
 	var open_bins:Array=[]
 	var next_rooms:Array[String]=[]
-	var accessible:Array[String]=[START]
+	var accessible:Array[String]=[Rooms.START]
 	for bin:Fixture in bins:
 		if bin.kind!="safe":
 			open_bins.append(bin)
-		if bin.room!=START and not gates.has(bin.room) and bin.room not in next_rooms:
+		if bin.room!=Rooms.START and not gates.has(bin.room) and bin.room not in next_rooms:
 			next_rooms.append(bin.room)
 	next_rooms.shuffle()
 	for bin:Fixture in open_bins:
-		if bin.room==START:
+		if bin.room==Rooms.START:
 			bin.loot.push_front(tool(2))
 			break
 	for room:String in next_rooms:
 		place(open_bins,key_for(room,room_lock_id(room)),accessible)
 		accessible.append(room)
-	place(open_bins,key_for(START,room_lock_id(START)),accessible,[START])
+	place(open_bins,key_for(Rooms.START,room_lock_id(Rooms.START)),accessible,[Rooms.START])
 	for bin:Fixture in bins:
 		if bin.kind=="safe":
 			place(open_bins,key_for(bin.title(),bin.door.lock_kind),accessible,[bin.room])
