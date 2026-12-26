@@ -5,6 +5,7 @@ const FaceRegion := Rect2(130, 32, 438, 438)
 const BodyFont := preload("res://factory/art/fonts/body.otf")
 const Print := preload("res://factory/art/fonts/display.otf")
 const Accents := [Color("#94e5da"), Color("#ccbcff"), Color("#ffbbd1"), Color("#ff93ae")]
+const SpellAccent := Color("#c6bcff")
 const Talents := preload("res://player/talent_build.gd")
 static var SpellCues: Array = [&"chant"] + Talents.SPELLS.filter(func(spell): return spell.voice).map(func(spell): return spell.voice)
 
@@ -37,7 +38,7 @@ func compose(layers: Array[Texture2D], small: bool, max_width: float) -> void:
 	face_size = 36.0 if small else 54.0
 	margin = face_size + (15.0 if small else 21.0)
 	magic = StringName(String(voice_cue).trim_suffix("_muffled")) in SpellCues
-	accent = Color("#c6bcff") if magic else Accents[tier]
+	accent = SpellAccent if magic else Accents[tier]
 	var split := speech.find("（")
 	var inner := speech.substr(split+1).trim_suffix("）") if split >= 0 else ""
 	var sound := speech.left(split) if split >= 0 else speech

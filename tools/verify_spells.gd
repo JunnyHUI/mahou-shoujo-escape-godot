@@ -154,18 +154,15 @@ func cast(spell) -> void:
 
 func speech_cards() -> void:
 	var spoken := Talents.SPELLS.filter(func(spell): return spell.voice).map(func(spell): return spell.voice)
-	var cues := {}
-	for voice in spoken:
-		cues[voice] = true
-		cues[StringName(voice + "_muffled")] = true
-	for cue in Barks.EVENT_LINES: cues.get_or_add(cue, String(cue).trim_suffix("_muffled") == "chant")
-	for cue in Barks.MOMENTS: cues.get_or_add(cue, false)
-	for cue in cues:
+	# An empty cue is an ordinary line. A spell without its own line must not claim it.
+	for cue: StringName in [&""] + Barks.EVENT_LINES.keys() + Barks.MOMENTS.keys():
+		var family := StringName(String(cue).trim_suffix("_muffled"))
+		var expected := family == &"chant" or family in spoken
 		var card = Card.new()
 		card.voice_cue = cue
 		card.speech = "测试"
 		card.compose([] as Array[Texture2D], false, 400)
-		check(card.magic == cues[cue] and (card.accent == Color("#c6bcff")) == cues[cue], "台词 %s 的字卡%s法术底色" % [cue, "应为" if cues[cue] else "不应为"])
+		check(card.magic == expected and (card.accent == Card.SpellAccent) == expected, "台词 %s 的字卡%s法术底色" % [cue, "应为" if expected else "不应为"])
 		card.free()
 
 func single_source() -> void:
