@@ -417,7 +417,7 @@ static func _restore_trial(stage, sheet, saved: Dictionary) -> void:
 
 static func _matches(stage,data: Dictionary,book: Items) -> bool:
 	var w: Dictionary = data.world
-	if data.shift.has("turrets") and data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
+	if data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
 	if w.has("hooks"):
 		if not w.hooks is Array or w.hooks.size() != stage.player.hook_sources.size(): return false
 		for i in w.hooks.size():
@@ -822,7 +822,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	e.alert.value = data.alert
 	e.destroyed = data.get("destroyed",0)
 	stage.miracle.refresh()
-	var mounts: Array = data.get("turrets", [])
+	var mounts: Array = data.turrets
 	for i in e.turrets.size():
 		var mount = e.turrets[i]
 		mount.apply_alert(e.alert.tier)

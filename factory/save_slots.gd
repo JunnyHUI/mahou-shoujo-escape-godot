@@ -44,7 +44,7 @@ const REQUIRED := {
 	"actor":["position","heading","posture","bed","values","effects","wear","balance","cooldowns","rng"],
 	"items":["held","pockets","selected","ground","sites","records"],
 	"world":["boxes","doors","springs","vents","total","traps","spent","previous","closing"],
-	"shift":["alert","timers","rng","loadout","visitor","dispatch","passages","safes","units"],
+	"shift":["alert","timers","rng","loadout","visitor","dispatch","passages","safes","units","turrets"],
 	"survey":["rows","bounds","restored","known","sensed","order"]
 }
 
@@ -251,13 +251,12 @@ static func _can_restore(data: Dictionary) -> bool:
 		for index in indices:
 			if not index is int or index < 0 or index >= Turret.SITE_COUNT or used.has(index): return false
 			used[index] = true
-	if data.shift.has("turrets"):
-		var alert := Alert.new()
-		if not data.shift.alert is int or data.shift.alert < 0 or data.shift.alert > 100: return false
-		alert.value = data.shift.alert
-		if not data.shift.turrets is Array: return false
-		for row in data.shift.turrets:
-			if not Turret.valid_snapshot(row, alert.security_stage): return false
+	var alert := Alert.new()
+	if not data.shift.alert is int or data.shift.alert < 0 or data.shift.alert > 100: return false
+	alert.value = data.shift.alert
+	if not data.shift.turrets is Array: return false
+	for row in data.shift.turrets:
+		if not Turret.valid_snapshot(row, alert.security_stage): return false
 	if data.shift.has("security"):
 		var security = data.shift.security
 		if not security is Dictionary or not security.get("command") is int: return false
@@ -365,6 +364,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		return false
 	for row in items.records:
 		if not row is Array or row.size() < 8 or not _valid_ids(row[3],items.records.size()): return false
+		if row.size() >= 10 and row[9] and not (Items.Loot.RECORDINGS.has(row[9]) or Items.Loot.LEGACY_RECORDINGS.has(row[9])): return false
 		if row.size() <= 10: continue
 		if not row[10] is Dictionary: return false
 		if row[10].has("shard"):

@@ -120,13 +120,13 @@ func _extra(record: Array, vault_seed: int) -> Item:
 
 func restore(stage, data: Dictionary) -> void:
 	var knives := knife_ids(data)
-	while pool.size() <= data.records.size():
-		if pool.size() in knives:
+	for number in range(pool.size(), data.records.size()+1):
+		if number in knives:
 			var knife: Item = stage.player.make_magic_knife(stage.player.blade_limit())
 			stage.player.magic_knives.append(knife)
 			id(knife)
 		else:
-			id(_extra(data.records[pool.size()-1],stage.vault_seed))
+			id(_extra(data.records[number-1],stage.vault_seed))
 	for i in data.records.size():
 		var item := pool[i+1]
 		var row: Array = data.records[i]
