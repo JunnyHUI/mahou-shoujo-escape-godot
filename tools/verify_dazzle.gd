@@ -36,9 +36,9 @@ func run():
 	var a = e.units[0]
 	var b = e.units[1]
 	for unit in e.enemies: unit.global_position = p.global_position + Vector2(180,0)
-	check(stage.DAZZLE_RADIUS==40.0,"one metre radius")
-	a.global_position = p.global_position + Vector2(stage.DAZZLE_RADIUS,0)
-	b.global_position = p.global_position + Vector2(stage.DAZZLE_RADIUS+1,0)
+	check(stage.spell_reach(spell)==40.0,"one metre radius")
+	a.global_position = p.global_position + Vector2(stage.spell_reach(spell),0)
+	b.global_position = p.global_position + Vector2(stage.spell_reach(spell)+1,0)
 	check(p.build.used_slots()==2 and p.cast_seconds(spell)==0 and spell.cooldown==3,"two slot instant spell")
 	check(p.cast_spell(spell)==p.Spell.Result.STARTED and not p.casting and p.mana==80,"instant payment")
 	check(a.down_left==3 and a.is_stunned() and b.down_left==0 and b.dazzle_rank==0,"area and first stun")

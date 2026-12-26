@@ -71,13 +71,13 @@ func release_chance(spent: float) -> float:
 	var exposure := maxf(0.0, 2.0 * value / maximum - 1.0)
 	return 1.0 - exp(-0.35 * exposure * spent)
 
-const CALM_SECONDS := 10.0
 var calm_left := 0.0
 var calm_rate := 0.0
 
-func calm() -> void:
-	calm_left = CALM_SECONDS
-	calm_rate = value * 0.8 / calm_left
+# Drops evenly to the retained fraction of the current value.
+func calm(seconds: float, retain: float) -> void:
+	calm_left = seconds
+	calm_rate = value * (1.0 - retain) / calm_left
 
 func apply_mark(seconds := MARK_SECONDS) -> void:
 	if permanent_mark: return

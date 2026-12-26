@@ -8,6 +8,10 @@
 
 房间规则只写在 `factory/rooms.json`，代码经 `factory/rooms.gd` 查询，产品脚本不直接写房间名。改完用 Godot 无头运行 `--script res://tools/verify_rooms.gd`，退出码 0 为通过。
 
+## 法术数据
+
+每个法术自己的数据与说明只写在它自己的 `player/*_spell.tres`，说明里的数字写成 `{字段名}`；技能各级的说明在 `player/skills.gd`，随技能等级变化的法术提示在 `player/talent_build.gd` 的 `spell_hint()`，同时讲到几个法术的说明在 `factory/guide_catalog.gd` 与 `factory/guide_help.gd`；名册在 `player/talent_build.gd`。存档记的是法术 `id`，发布后不得改名。改完用 Godot 无头运行 `--script res://tools/verify_spells.gd`，退出码 0 且日志无 ERROR 为通过。
+
 ## 翻译维护
 
 日常新增或修改内容时只维护中文原文。准备正式发布时，再按本次发布版本统一核对 `contrib/l10n/` 下的英日词表，补译新增文案、修订改动文案，检查占位符和界面显示。日常双版本打包不触发翻译更新。

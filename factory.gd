@@ -340,7 +340,7 @@ func _load_supplies(keys:Array)->bool:
 	return true
 
 func _can_blink(at: Vector2) -> bool:
-	if not at.is_finite() or at.distance_to(player.global_position) > BLINK_RADIUS or at.is_equal_approx(player.global_position): return false
+	if not at.is_finite() or at.distance_to(player.global_position) > spell_reach(player.Talents.BLINK) or at.is_equal_approx(player.global_position): return false
 	var room: String = $Floor.location_at(at)
 	if room.is_empty() or room == exit_gate.get_meta(&"room"): return false
 	var heading := player.marker.global_rotation

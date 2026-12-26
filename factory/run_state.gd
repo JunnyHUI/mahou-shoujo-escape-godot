@@ -78,7 +78,7 @@ static func capture(stage) -> Dictionary:
 	var miracle_rank: int = p.build.skill(&"miracle")
 	if miracle_rank: data.build.skills[&"miracle"] = miracle_rank
 	for spell in p.build.loadout:
-		data.build.spells.append(spell.resource_path)
+		data.build.spells.append(spell.id)
 	data.pickup_lines = stage.get_node("Overlay/Location").hero_voice.pickup_lines.duplicate()
 	data.actor = _actor(p)
 	if p.seat:
@@ -135,7 +135,7 @@ static func capture(stage) -> Dictionary:
 			data.hold.item = book.ids.get(stage._hold_item,0)
 	if p.casting:
 		data.cast = _take(p,CAST)
-		data.cast.spell = p.casting.resource_path
+		data.cast.spell = p.casting.id
 		if p.casting_scene_unlock():
 			data.cast.door = stage.openables.find(p.casting_fixture())
 		elif p.casting == p.BOLT and is_instance_valid(p._cast_target):
@@ -367,11 +367,9 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	# A legacy spell trimmed by the new reserve can finish its already-started cast.
 	var spells: Array = p.build.loadout
 	if data.build.get("skill_revision",0) < Slots.SKILL_REVISION and p.build.skills.has(&"firearms"):
-		spells = p.Talents.spells_from_paths(data.build.spells)
-	for spell in [p.PERCEPTION,p.BOLT,p.UNLOCK] + spells:
-		if spell.resource_path == cast.spell:
-			p.casting = spell
-			break
+		spells = p.Talents.spells_from_ids(data.build.spells)
+	var spell = p.Talents.find(str(cast.spell))
+	if spell in p.Talents.BASICS + spells: p.casting = spell
 	p._paid_mana = 0
 	_put(p,CAST,cast)
 	if p.casting == p.Talents.BLADE:
@@ -590,8 +588,8 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p.miracle_time = minf(p.miracle_time,p.build.Skills.MIRACLE_SECONDS[body.miracle_rank])
 	# Older saves started this timer while the effect was still active.
 	if p.pleasure.calm_left > 0.0:
-		p.spell_cooldowns.erase(p.Talents.CALM.resource_path)
-	p.invisible_left = minf(p.invisible_left, p.INVISIBLE_SECONDS)
+		p.spell_cooldowns.erase(p.Talents.CALM.id)
+	p.invisible_left = minf(p.invisible_left, p.Talents.INVISIBLE.duration)
 	p.set_block_signals(false)
 	p.balance.set_block_signals(true)
 	_put(p.balance,BALANCE,data.balance)

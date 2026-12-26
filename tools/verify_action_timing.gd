@@ -109,7 +109,7 @@ func check_bolts(p: Actor, magic) -> void:
 	p.mana_clock = 0.0
 	var before := p.mana
 	var cost: float = p.BOLT.mana_cost
-	var key: String = p.BOLT.resource_path
+	var key: String = p.BOLT.id
 	p._start_cooldown(key,0.30)
 	magic._process(Tick)
 	key_tap(KEY_L)
@@ -221,7 +221,7 @@ func check_bolts(p: Actor, magic) -> void:
 	p.advance_condition(chant * .5,true)
 	magic._process(Tick)
 	check(meter.last_clock.y == meter.Phase.CHARGE and is_zero_approx(meter.cast_fill), "normal charge starts from zero")
-	p.advance_condition(p.cast_seconds(p.BOLT)*p.BOLT_CHARGE_CASTS + .1,true)
+	p.advance_condition(p.cast_seconds(p.BOLT)*p.BOLT.charge_casts + .1,true)
 	magic._process(Tick)
 	check(meter.cast_fill == 1 and not meter.clock.visible and p.casting == p.BOLT, "full ring waits for release")
 	p.cancel_cast()
@@ -255,7 +255,7 @@ func check_bolts(p: Actor, magic) -> void:
 			p.press_bolt(&"bolt_button")
 			if fraction == 0.0: Input.action_press("move_south")
 			if fraction == 0.5: p.aim_touch_bolt(Vector2(-0.5,0.5))
-			p._advance_cast(p.cast_seconds(p.BOLT) * p.BOLT_CHARGE_CASTS * fraction)
+			p._advance_cast(p.cast_seconds(p.BOLT) * p.BOLT.charge_casts * fraction)
 			Input.action_release("move_south")
 			p.release_bolt(&"bolt_button")
 		check(damage_samples == expected[rank], "bolt damage at rank %d: " % rank + str(damage_samples))

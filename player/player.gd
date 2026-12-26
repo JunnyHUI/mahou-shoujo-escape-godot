@@ -56,20 +56,15 @@ const SLEEVE_PROFILES := [&"upper_arm", &"forearm", &"hand"]
 const Inventory := preload("res://player/inventory.gd")
 const Item := preload("res://items/item.gd")
 const Spell := preload("res://player/spell.gd")
-const INVISIBLE_SECONDS := 15.0
 const CONTROL_COOLDOWN := 1.0
 const CONTROL_KEY := "telekinesis"
-const MUSCLE_USES := 3
-const BLADE_USES := 2
+# Uses of a knife made without the blade skill. The multiplayer branch also reads this name, to check knives it receives.
+static var BLADE_USES: int:
+	get: return Talents.Skills.blade_uses(0)
 const MAX_MAGIC_KNIVES := 2
-const PERCEPTION: Spell = preload("res://player/perception_spell.tres")
-const UNLOCK: Spell = preload("res://player/unlock_spell.tres")
-const BOLT: Spell = preload("res://player/magic_bolt_spell.tres")
-# Charge lasts five quick casts at the same casting speed.
-const BOLT_CHARGE_CASTS := 5.0
-const BOLT_MIN_DAMAGE := 4
-const BOLT_FULL_MULTIPLIER := 3
-const BOLT_DEVIATION_PER_LEVEL := 0.15
+static var PERCEPTION: Spell = Talents.PERCEPTION
+static var UNLOCK: Spell = Talents.UNLOCK
+static var BOLT: Spell = Talents.BOLT
 signal bolt_fired(direction: Vector2, target: Node2D, charge: float, damage: int)
 var bolt_charge := 0.0
 var bolt_front := Vector2.ZERO
@@ -91,7 +86,7 @@ var _cast_target: Object
 var scene_lock_in_reach: Callable
 
 const Talents := preload("res://player/talent_build.gd")
-const MUSCLE := Talents.MUSCLE
+static var MUSCLE: Spell = Talents.MUSCLE
 @export var debug_all_spells := false:
 	set(value): debug_all_spells = value and preload("res://factory/build_mode.gd").allows_tools()
 var build := Talents.new()
@@ -117,7 +112,7 @@ func breathing_bonus() -> float:
 	return 0.25 if level == 3 and not gag.deep_gag else 0.0
 
 func blade_limit() -> int:
-	return BLADE_USES + mini(2, build.skill(&"blade"))
+	return Talents.Skills.blade_uses(build.skill(&"blade"))
 
 func direct_blade() -> bool:
 	return build.skill(&"blade") >= 3 and has_magic_knife()
@@ -131,7 +126,15 @@ var steering_decoy := false
 signal knife_conjured(item: Item)
 var invisible_left := 0.0
 var invisible_cooldown := 0.0
-var spell_cooldowns: Dictionary = {}
+# Spells are keyed by id, with "shared:" in front for the interference term. The other keys are plain timers.
+# Assigning restores a save, which may still hold file paths.
+var spell_cooldowns: Dictionary = {}:
+	set(saved):
+		spell_cooldowns = {}
+		for key: String in saved:
+			var shared := key.begins_with(SHARED)
+			spell_cooldowns[(SHARED if shared else "") + Spell.id_of(key.trim_prefix(SHARED))] = saved[key]
+const SHARED := "shared:"
 var _expired_cooldowns: Array[String] = []
 var cooldown_revision := 0
 var magic_knives: Array[Item] = []
@@ -147,6 +150,8 @@ var blink_to: Callable
 const BLINK_LOCK := "blink_damage"
 const STAMINA_LOCK := "stamina_damage"
 const HIT_LOCK_SECONDS := 3.0
+# The dagger shortens Blink to this.
+const DAGGER_COOLDOWN := 15.0
 var stamina_lock_left: float:
 	get: return spell_cooldowns.get(STAMINA_LOCK, 0.0)
 var orb_clock := 0.0
@@ -640,7 +645,7 @@ func spell_cost(spell: Spell) -> int:
 	return ceili(base * 0.5) if body.miracle_rank >= 2 else base
 
 func cast_seconds(spell: Spell) -> float:
-	if spell in [MUSCLE, Talents.DAZZLE, Talents.BLINK]:
+	if spell.instant:
 		return 0.0
 	var proficiency_rate := 1.0 + 0.05 * (clampi(magic_proficiency, 0, 10) - 5)
 	return (1.0+Terms.factor("chant")) * maxf(0.1, spell.mana_cost * 0.1) * action_time_factor() / proficiency_rate * (0.8 if build.points.z >= 10 else 1.0)
@@ -681,21 +686,20 @@ func _sync_relics() -> void:
 		cooldown_revision += 1
 
 func spell_duration(spell: Spell) -> float:
-	return (1.0+Terms.factor("cooldown")) * skill_cooldown(15.0 if spell == Talents.BLINK and carries_dagger else spell.cooldown)
+	return (1.0+Terms.factor("cooldown")) * skill_cooldown(DAGGER_COOLDOWN if spell == Talents.BLINK and carries_dagger else spell.cooldown)
 
 # Keep the full timer running behind the shorter dagger window.
 func delay_active_spells(seconds: float) -> void:
 	if invisible_cooldown > 0: invisible_cooldown += seconds
 	for key: String in spell_cooldowns:
-		if key == Talents.BLINK.resource_path and _blink_recovery() <= 0: continue
-		if key.begins_with("res://") or key.begins_with("shared:") or (key == BLINK_LOCK and carries_dagger):
+		if key == Talents.BLINK.id and _blink_recovery() <= 0: continue
+		if Talents.find(key) or key.begins_with(SHARED) or (key == BLINK_LOCK and carries_dagger):
 			spell_cooldowns[key] += seconds
 	cooldown_revision += 1
 
 func _blink_recovery() -> float:
-	var spell := Talents.BLINK
-	var base: float = spell_cooldowns.get(spell.resource_path, 0.0)
-	return maxf(0.0, base - (skill_cooldown(spell.cooldown) * (1.0+Terms.factor("cooldown")) - spell_duration(spell)))
+	var base: float = spell_cooldowns.get(Talents.BLINK.id, 0.0)
+	return maxf(0.0, base - (skill_cooldown(Talents.BLINK.cooldown) * (1.0+Terms.factor("cooldown")) - spell_duration(Talents.BLINK)))
 
 func _on_hit_or_binding(_binding = null) -> void:
 	if focus_active and not build.skill(&"focus"):
@@ -705,12 +709,12 @@ func _on_hit_or_binding(_binding = null) -> void:
 	cooldown_revision += 1
 
 func cooldown_left(spell: Spell) -> float:
-	return maxf(_own_cooldown(spell),spell_cooldowns.get("shared:"+spell.resource_path,0.0) if Terms.rank("shared") else 0.0)
+	return maxf(_own_cooldown(spell),spell_cooldowns.get(SHARED+spell.id,0.0) if Terms.rank("shared") else 0.0)
 
 func _own_cooldown(spell: Spell) -> float:
 	if spell == Talents.BLINK: return maxf(_blink_recovery(), spell_cooldowns.get(BLINK_LOCK, 0.0))
 	if spell == Talents.INVISIBLE: return invisible_cooldown
-	return spell_cooldowns.get(spell.resource_path, 0.0)
+	return spell_cooldowns.get(spell.id, 0.0)
 
 func _start_cooldown(key: String, seconds: float, elapsed := 0.0) -> void:
 	var left := skill_cooldown(seconds) * (1.0 if key==CONTROL_KEY else 1.0+Terms.factor("cooldown")) - elapsed
@@ -759,8 +763,8 @@ func bolt_press_window() -> bool:
 	return left > 0.0 and left <= Techniques.PRESS_WINDOW
 
 func bolt_damage(charge: float) -> int:
-	var base: int = BOLT_MIN_DAMAGE + Talents.Skills.BOLT_BONUS[build.skill(&"bolt_mastery")]
-	return roundi(lerpf(base, base * BOLT_FULL_MULTIPLIER, charge))
+	var base: int = BOLT.damage + Talents.Skills.BOLT_BONUS[build.skill(&"bolt_mastery")]
+	return roundi(lerpf(base, base * BOLT.charge_multiplier, charge))
 
 func press_bolt(source: StringName, target: Node2D = null) -> void:
 	if (bolt_press_window() and not busy_for_spell() and not restraint_controls
@@ -834,7 +838,7 @@ func cast_spell(spell: Spell, point: StringName = &"", fixture: Node2D = null, h
 			marker.queue_redraw()
 		cast_progress = 0.0
 	spell_cast.emit(spell, result, method)
-	if result == Spell.Result.STARTED and spell in [MUSCLE, Talents.DAZZLE, Talents.BLINK]:
+	if result == Spell.Result.STARTED and spell.instant:
 		_advance_cast(0.0)
 	if result == Spell.Result.STARTED and spell == BOLT and cast_windup_seconds(BOLT) == 0 and held_by == &"" and casting == BOLT:
 		_advance_cast(0.0)
@@ -855,7 +859,7 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 			var level := body.blindfold_level
 			if level > 0:
 				target = null
-				if spell_rng.randf() < level * BOLT_DEVIATION_PER_LEVEL:
+				if spell_rng.randf() < level * spell.blind_deviation:
 					direction = direction.rotated(deg_to_rad(spell_rng.randf_range(-30.0, 30.0)))
 			bolt_fired.emit(direction, target if is_instance_valid(target) else null, bolt_charge, bolt_damage(bolt_charge))
 		_bolt_source = &""
@@ -866,8 +870,8 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 		marker.queue_redraw()
 	if result == Spell.Result.SUCCESS:
 		match spell.effect:
-			Spell.Effect.MUSCLE: muscle_uses = MUSCLE_USES
-			Spell.Effect.CALM: pleasure.calm()
+			Spell.Effect.MUSCLE: muscle_uses = spell.uses
+			Spell.Effect.CALM: pleasure.calm(spell.duration, spell.retain)
 			Spell.Effect.DECOY:
 				var at := _cast_location if build.skill(&"projection") >= 2 else Vector2.INF
 				if at != Vector2.INF and (not decoy_allowed.is_valid() or not decoy_allowed.call(at)):
@@ -876,7 +880,7 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 				else:
 					decoy_cast.emit(at)
 			Spell.Effect.INVISIBLE:
-				invisible_left = INVISIBLE_SECONDS
+				invisible_left = spell.duration
 				visibility_spell_changed.emit(true)
 			Spell.Effect.DAZZLE: dazzle_cast.emit()
 			Spell.Effect.BURST: burst_at.emit(_cast_location)
@@ -897,8 +901,8 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 	if result == Spell.Result.SUCCESS:
 		sage_ready = false
 		if Terms.rank("shared"):
-			for other in [PERCEPTION,BOLT,UNLOCK]+build.loadout:
-				if other!=spell: spell_cooldowns["shared:"+other.resource_path]=2.0*Terms.rank("shared")
+			for other in Talents.BASICS+build.loadout:
+				if other!=spell: spell_cooldowns[SHARED+other.id]=2.0*Terms.rank("shared")
 			cooldown_revision+=1
 		if Terms.rank("recharge"):
 			for motor: Body.Binding.Motor in _active_motors.values():
@@ -906,8 +910,8 @@ func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
 					motor.charge=minf(motor.capacity,motor.charge+_paid_mana*Terms.factor("recharge"))
 					break
 		if Terms.rank("feedback"): pleasure.gain(_paid_mana*Terms.factor("feedback"))
-		if spell not in [Talents.INVISIBLE, Talents.CALM]:
-			_start_cooldown(spell.resource_path, spell.cooldown)
+		if spell.cooldown_after.is_empty():
+			_start_cooldown(spell.id, spell.cooldown)
 	spell_cast.emit(spell, result, method)
 
 func release_bolt(source: StringName) -> void:
@@ -977,7 +981,7 @@ func _advance_cast(delta: float) -> void:
 	if not is_equal_approx(cast_progress, 1.0):
 		return
 	if casting == BOLT and _bolt_source != &"":
-		bolt_charge = minf(1.0, bolt_charge + maxf(0.0, delta - quick_left) / (cast_seconds(BOLT) * BOLT_CHARGE_CASTS))
+		bolt_charge = minf(1.0, bolt_charge + maxf(0.0, delta - quick_left) / (cast_seconds(BOLT) * BOLT.charge_casts))
 		return
 	var chance := cast_chance(casting, method) if _arm_method==Spell.Method.NONE else _arm_chance
 	var success := chance >= 1.0 or (chance > 0.0 and spell_rng.randf() < chance)
@@ -1539,7 +1543,7 @@ func environment_strength(corner: bool, screw: bool) -> int:
 
 func _adjust_attribute(base: int, assisted: bool, pending := false) -> int:
 	var muscle := muscle_active or (pending and muscle_uses > 0)
-	return maxi(0, base * (2 if assisted else 1) + (2 if muscle else 0) - pleasure.penalty())
+	return maxi(0, base * (2 if assisted else 1) + (MUSCLE.bonus if muscle else 0) - pleasure.penalty())
 
 func dexterity_at(part: StringName) -> int:
 	return _adjust_attribute(dexterity, escape.hand_assists(part))
@@ -2120,7 +2124,7 @@ func advance_condition(delta: float, with_controls := false) -> bool:
 	pleasure.advance(delta, body.restraint_count, body.decay_factor())
 	if calm_before > 0.0 and pleasure.calm_left <= 0.0:
 		# Only the unused part of this tick counts toward the cooldown.
-		_start_cooldown(Talents.CALM.resource_path, Talents.CALM.cooldown, delta - calm_before)
+		_start_cooldown(Talents.CALM.id, Talents.CALM.cooldown, delta - calm_before)
 	_advance_vibration(delta)
 	if bounce_left > 0.0:
 		bounce_left = maxf(0.0, bounce_left - delta)

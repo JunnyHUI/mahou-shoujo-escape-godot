@@ -90,7 +90,7 @@ func spells(p):
 	var saved = current_scene.RunState.capture(current_scene)
 	p._advance_cooldowns(0.6)
 	check(p.cooldown_left(p.BOLT) == 0 and p.cooldown_left(p.PERCEPTION) > 0,"independent timers")
-	check(saved.actor.values.spell_cooldowns.has(p.BOLT.resource_path),"snapshot frozen")
+	check(saved.actor.values.spell_cooldowns.has(p.BOLT.id),"snapshot frozen")
 	p._advance_cooldowns(30)
 	check(is_equal_approx(p.cooldown_left(p.Talents.TELEPORT),149.4), "long teleport timer survives short cooldowns")
 	p._advance_cooldowns(149.4)

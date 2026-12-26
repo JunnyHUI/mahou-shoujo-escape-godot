@@ -234,7 +234,7 @@ static func _items() -> Array:
 	result.append(_item(Loot.Needle,"道具 · 刺破",{"使用次数":"缝纫台的针不限次数，「早有准备」赠送的针只能用一次。"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
 	var knife := Actor.make_magic_knife()
 	result.append(_item(knife,"道具 · 切割",{"使用次数":"%d 次" % knife.maximum_uses},
-		{"用途":"切割效果与锋利的小刀相同。强化魔力刃 1、2 级时，每把分别可用 3、4 次。","获取":"施放魔力刃后在身边拾取，最多同时存在两把，被收走后消失。强化 3 级改为直接切割。"}))
+		{"用途":"切割效果与锋利的小刀相同。强化魔力刃 1、2 级时，每把分别可用 %d、%d 次。" % [Skills.blade_uses(1), Skills.blade_uses(2)],"获取":"施放魔力刃后在身边拾取，最多同时存在两把，被收走后消失。强化 3 级改为直接切割。"}))
 	for rare in [false,true]:
 		var remote:=Loot.Remote.new(rare)
 		result.append(_item(remote,"道具",{"使用次数":"不限","冷却":TranslationServer.translate("%d 秒") % remote.COOLDOWN},{"用途":remote.inspection_note}))
@@ -267,22 +267,22 @@ static func _skills() -> Array:
 
 static func _spells(touch: bool) -> Array:
 	var result := []
-	var spells := [Actor.PERCEPTION,Actor.UNLOCK,Actor.BOLT] + Build.OPTIONS
-	var hints := ["感知术显示视野内的隐藏物品和敌人携带的道具。保险柜内的物品需开柜查看。" + ("点标记查看详情。" if touch else "按 %s 切换目标。" % Keys.label(&"cycle_findings")),"开锁术可打开附近的房门锁和拘束具锁。高级开锁术可指定视野内的房门锁。","按住蓄力，松开施放。"] + Build.HINTS
-	for i in spells.size():
-		var spell: Actor.Spell = spells[i]
-		var entry := {"title":spell.resource_name, "group":"基础法术" if i < 3 else "选配法术",
+	for spell: Actor.Spell in Build.SPELLS:
+		var basic := spell in Build.BASICS
+		var entry := {"title":spell.resource_name, "group":"基础法术" if basic else "选配法术",
 			"icon":Face.spell_texture(spell),
-			"facts":{"魔力消耗":TranslationServer.translate("%d 点") % spell.mana_cost,"冷却":("现身后 " if spell == Actor.Talents.INVISIBLE else ("效果结束后 " if spell == Actor.Talents.CALM else "")) + str(spell.cooldown) + " 秒","施法部位":spell.required_parts_text(),
+			"facts":{"魔力消耗":TranslationServer.translate("%d 点") % spell.mana_cost,"冷却":(spell.cooldown_after + " " if spell.cooldown_after else "") + str(spell.cooldown) + " 秒","施法部位":spell.required_parts_text(),
 			"法术栏":"%d 栏" % spell.slot_cost if spell.slot_cost else "不占用",
-			"移动施法":"瞬发" if spell in [Actor.MUSCLE, Build.DAZZLE, Build.BLINK] else "移速 %d%%" % roundi(Actor.Spell.CHANT_MOVE_FACTOR * 100)},
-			"sections":{"效果":hints[i], "习得":"开局自带。" if i < 3 else "在「天赋与法术」中选配。"}}
-		if spell == Actor.BOLT:
+			"移动施法":"瞬发" if spell.instant else "移速 %d%%" % roundi(Actor.Spell.CHANT_MOVE_FACTOR * 100)},
+			"sections":{"效果":spell.text(spell.hint), "习得":"开局自带。" if basic else "在「天赋与法术」中选配。"}}
+		if spell == Actor.PERCEPTION:
+			entry.sections["效果"] += "点标记查看详情。" if touch else "按 %s 切换目标。" % Keys.label(&"cycle_findings")
+		elif spell == Actor.BOLT:
 			entry.sections["瞄准"] = "蓄力时可调整方向，范围为前方 180°。魔法弹精通 3 级可向任意方向瞄准。法力达到 5 点时可点按瞬发。"
 		elif spell == Build.BLADE:
-			entry.sections["强化魔力刃"] = "1、2 级时每把可切割 3、4 次。3 级消耗 %d 点魔力，直接获得 4 次切割，用完才能再次施放。" % (spell.mana_cost * 2)
+			entry.sections["强化魔力刃"] = "1、2 级时每把可切割 %d、%d 次。3 级消耗 %d 点魔力，直接获得 %d 次切割，用完才能再次施放。" % [Skills.blade_uses(1), Skills.blade_uses(2), spell.mana_cost * Skills.DIRECT_BLADE_COST, Skills.blade_uses(3)]
 		elif spell == Build.BLINK:
-			entry.sections["闪烁匕首"] = "随身携带时冷却缩短到 15 秒。闪现就绪时受伤或被戴上拘束具，禁用 3 秒。再次命中会刷新禁用时间。"
+			entry.sections["闪烁匕首"] = "随身携带时冷却缩短到 %d 秒。闪现就绪时受伤或被戴上拘束具，禁用 %d 秒。再次命中会刷新禁用时间。" % [Actor.DAGGER_COOLDOWN, Actor.HIT_LOCK_SECONDS]
 		result.append(entry)
 	result.append({"title":"魔力控物", "group":"基础能力", "icon":Face.symbol_texture(&"telekinesis"),
 		"facts":{"施法部位":"眼部","冷却":TranslationServer.translate("%d 秒") % Actor.CONTROL_COOLDOWN,"魔力消耗":"随距离增加","法术栏":"不占用"},

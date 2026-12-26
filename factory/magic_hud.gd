@@ -219,7 +219,7 @@ func _ready() -> void:
 func _restore_order() -> void:
 	var by_id := {}
 	for spell: Spell in buttons:
-		by_id[spell.resource_path.get_file().get_basename()] = buttons[spell]
+		by_id[spell.id] = buttons[spell]
 	var ids := PackedStringArray(by_id.keys())
 	ids.sort()
 	order_profile = ",".join(ids)
@@ -244,7 +244,7 @@ func _swap_slots(source: Button, destination: Button) -> void:
 	var order := PackedStringArray()
 	order.resize(buttons.size())
 	for spell: Spell in buttons:
-		order[buttons[spell].get_index()] = spell.resource_path.get_file().get_basename()
+		order[buttons[spell].get_index()] = spell.id
 	var config := ConfigFile.new()
 	var result := config.load(ORDER_PATH)
 	if result != OK and result != ERR_FILE_NOT_FOUND:
@@ -294,15 +294,12 @@ func spell_readout(spell: Spell) -> Readout:
 	return readouts[spell]
 
 func _effect(spell: Spell) -> String:
-	if spell == Actor.PERCEPTION: return "发现视野内的隐藏物品和敌人携带的道具。"
-	if spell == Actor.BOLT: return "伤害 %d～%d，按住蓄力，松开发射。" % [actor.bolt_damage(0.0),actor.bolt_damage(1.0)]
-	if spell == Actor.UNLOCK: return "打开附近的门锁或选中的拘束具锁。"
-	if spell == Actor.Talents.REMOTE: return "打开视野内的门锁或身上的拘束具锁。"
-	if spell == Actor.Talents.BLADE:
-		var effect := "可直接切割 %d 次，不占道具栏。" if actor.build.skill(&"blade") >= 3 else "召唤的小刀可切割 %d 次。"
-		return effect % actor.blade_limit()
-	if spell == Actor.Talents.CALM: return "快感停止增长，10 秒内降至施法时的 20%。"
-	if spell == Actor.Talents.DAZZLE: return "使 1 米内无遮挡的敌人眩晕，连续命中效果递减。"
+	if spell == Actor.Talents.BLADE and actor.build.skill(&"blade") >= 3: return "可直接切割 %d 次，不占道具栏。" % actor.blade_limit()
+	if spell.brief:
+		var values := {}
+		if spell == Actor.Talents.BLADE: values.uses = actor.blade_limit()
+		elif spell == Actor.BOLT: values = {"low": actor.bolt_damage(0.0), "high": actor.bolt_damage(1.0)}
+		return spell.text(spell.brief, values)
 	return actor.build.spell_hint(spell)
 
 func describe_spell(preview: Preview, spell: Spell) -> void:
@@ -310,7 +307,7 @@ func describe_spell(preview: Preview, spell: Spell) -> void:
 	var cooldown := Readout.time_text(actor.spell_duration(spell))
 	var cast_time := "咏唱 " + Readout.time_text(readout.windup) if readout.windup > 0 else "瞬发"
 	var stats := "成功率 %s　%s　%s %s" % [readout.odds.text, cast_time,
-			"现身后冷却" if spell == Actor.Talents.INVISIBLE else ("效果结束后冷却" if spell == Actor.Talents.CALM else "冷却"), cooldown]
+			spell.cooldown_after + "冷却", cooldown]
 	var badge := "%s　%d 魔力" % [readout.parts_text(spell), actor.spell_cost(spell)]
 	var reason := ""
 	if preview.source.disabled:
@@ -337,7 +334,7 @@ func _spell_hint(spell: Spell, readout: Readout) -> void:
 		lines[0] += "　[" + key + "]"
 	lines.append(readout.summary_text)
 	var cooldown := Readout.time_text(actor.spell_duration(spell))
-	lines.append(("现身后冷却 " if spell == Actor.Talents.INVISIBLE else ("效果结束后冷却 " if spell == Actor.Talents.CALM else "冷却 ")) + cooldown)
+	lines.append(spell.cooldown_after + "冷却 " + cooldown)
 	lines.append(_effect(spell))
 	lines.append(readout.parts_hint(spell))
 	lines.append("拖动左上角换位" if device.using_touch or spell == Actor.BOLT else "拖动图标换位")
@@ -371,13 +368,12 @@ func _unlock_target() -> Variant:
 	return point if item and not actor.body.covered_by_suit(point) and not actor.body.covered_by_tape(point) and item.locked_at(point) else null
 
 func _optional_cast(spell: Spell) -> void:
-	if spell in [Actor.Talents.BURST, Actor.Talents.REMOTE, Actor.Talents.BLINK] or (spell == Actor.Talents.DECOY and actor.build.skill(&"projection") >= 2):
+	if spell.aim_prompt and (spell != Actor.Talents.DECOY or actor.build.skill(&"projection") >= 2):
 		if survey.factory.aimed_spell == spell:
 			survey.factory.aimed_spell = null
 			return
 		survey.factory.aimed_spell = spell
-		var point_hint := "拖动瞄准，松手施放" if device.using_touch else "点选爆发位置"
-		survey.hud.event_log.record("点选替身位置" if spell == Actor.Talents.DECOY else "点选闪现落点" if spell == Actor.Talents.BLINK else (point_hint if spell == Actor.Talents.BURST else "点选视野内的锁"), &"spell")
+		survey.hud.event_log.record("拖动瞄准，松手施放" if spell == Actor.Talents.BURST and device.using_touch else spell.aim_prompt, &"spell")
 	else:
 		survey.factory.aimed_spell = null
 		actor.cast_spell(spell)
@@ -439,18 +435,19 @@ func _process(_delta: float) -> void:
 	if active and readouts.has(active):
 		readouts[active].display_clock(actor, active)
 	# The cast bar temporarily owns the same edge when refreshing an effect.
-	_remaining(Actor.Talents.DECOY, encounter.decoy_left, encounter.decoy_duration())
-	_remaining(Actor.Talents.INVISIBLE, actor.invisible_left, Actor.INVISIBLE_SECONDS)
+	_remaining(Actor.Talents.DECOY, encounter.decoy_left)
+	_remaining(Actor.Talents.INVISIBLE, actor.invisible_left)
 	if not changed and (not actor.spell_cooldowns.is_empty() or actor.invisible_cooldown > 0.0):
 		for spell: Spell in buttons:
 			if spell != active and actor.cooldown_left(spell) > 0.0:
 				readouts[spell].display_clock(actor, spell)
-	_remaining(Actor.Talents.CALM, actor.pleasure.calm_left, Actor.Pleasure.CALM_SECONDS)
-	_remaining(Actor.MUSCLE, actor.muscle_uses, Actor.MUSCLE_USES, true)
+	_remaining(Actor.Talents.CALM, actor.pleasure.calm_left)
+	_remaining(Actor.MUSCLE, actor.muscle_uses)
 
-func _remaining(spell: Spell, left: float, full: float, charges := false) -> void:
+func _remaining(spell: Spell, left: float) -> void:
 	if buttons.has(spell):
-		buttons[spell].set_remaining(0.0 if spell == actor.casting else left, full, charges)
+		var full: float = encounter.decoy_duration() if spell == Actor.Talents.DECOY else maxf(spell.duration, spell.uses)
+		buttons[spell].set_remaining(0.0 if spell == actor.casting else left, full, spell.uses > 0)
 
 func _spell_input(event: InputEvent, spell: Spell) -> void:
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT: return

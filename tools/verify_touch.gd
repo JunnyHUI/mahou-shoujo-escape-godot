@@ -484,7 +484,7 @@ func check_area_aim() -> void:
 	drag(0,at)
 	await physics_frame
 	await process_frame
-	check(s.area_aim.visible and s.area_aim.valid and s.area_aim.radius==s.BURST_RADIUS and p.casting==null,"preview precedes chant")
+	check(s.area_aim.visible and s.area_aim.valid and s.area_aim.radius==s.spell_reach(burst) and p.casting==null,"preview precedes chant")
 	finger(0,at,false)
 	check(p.casting==burst and not s.aimed_spell and not spell.aiming and not s.area_aim.visible,"release starts one chant")
 	var point: Vector2 = p.global_position + Vector2.RIGHT * 26

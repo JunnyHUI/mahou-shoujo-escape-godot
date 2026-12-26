@@ -309,7 +309,7 @@ static func _can_restore(data: Dictionary) -> bool:
 	if not rounds is int or rounds < 0: return false
 	if rank:
 		const Talents := preload("res://player/talent_build.gd")
-		var spells := Talents.spells_from_paths(data.build.spells)
+		var spells := Talents.spells_from_ids(data.build.spells)
 		if spells.size() != data.build.spells.size(): return false
 		var used := Talents.slot_cost(spells)
 		var total: int = data.build.points.z + spell_slots

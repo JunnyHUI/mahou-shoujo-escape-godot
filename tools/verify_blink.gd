@@ -24,7 +24,7 @@ func check_exit(stage, p, blink):
 		if opened: check(gate.open_for_enemy(p),"open exit for landing checks")
 		for depth in [15,36]:
 			var at: Vector2 = gate.to_global(Vector2(0,-depth))
-			check(approach.distance_to(at)<stage.BLINK_RADIUS and stage.get_node("Floor").location_at(at)==gate.get_meta(&"room"),"exit test in range")
+			check(approach.distance_to(at)<stage.spell_reach(p.Talents.BLINK) and stage.get_node("Floor").location_at(at)==gate.get_meta(&"room"),"exit test in range")
 			check(not p.blink_allowed.call(at) and not stage._blink_to(at),"exit landing unavailable before and past the escape line")
 			check(p.cast_spell(blink,&"",null,&"",at)==p.Spell.Result.NO_TARGET,"exit rejects cast")
 			check(p.global_position==approach and p.mana==100 and p.cooldown_left(blink)==0 and not stage.escaped,"no relocation or charge")
@@ -62,7 +62,7 @@ func run():
 		if stage._can_blink(point):
 			at = point
 			break
-	check(at.is_finite() and stage.BLINK_RADIUS==60,"valid blink point")
+	check(at.is_finite() and stage.spell_reach(p.Talents.BLINK)==60,"valid blink point")
 	check(p.cast_spell(blink,&"",null,&"",origin+Vector2(61,0))==p.Spell.Result.NO_TARGET and p.mana==100,"range guard")
 	stage.aimed_spell=blink
 	stage._cast_at(at)

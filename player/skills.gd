@@ -32,13 +32,17 @@ const COST := {&"home":1,&"swift":1,&"eye":2,&"sense":2,&"reserve":1,&"breath":2
 	&"affinity":2,&"current":3,&"focus":2,&"stride":1,&"patience":2,&"wave":1,&"balance":2,&"projection":2,
 	&"toes":2,&"endurance":2,&"lucid":2,&"pyramid":1,&"contortion":3,&"luck":1,&"speaker":1,&"ecstasy":4,&"firearms":3,&"miracle":0}
 const BOLT_BONUS := [0,1,2,2]
+const PROJECTION_SECONDS := 30.0
+# Rank three pays this many times the mana to cut without a knife.
+const DIRECT_BLADE_COST := 2
+static var _blade: Resource = preload("res://player/blade_spell.tres")
 const RANKS := {
 	&"reserve":["开局时，身旁随机掉落一件普通消耗品。","额外掉落一件随机罕见消耗品。","再掉落一根锐利的针，耐久 1/1，可刺破Ⅱ型拘束衣。"],
 	&"miracle":["星辉满时变身，回满体力和魔力。\n行动不受拘束，力量、灵巧、法力各 +3。","免疫新增拘束，瞬发法术，\n魔力消耗减半。","可施放星光终幕，贯穿造成 200 伤害，\n解除 3 件未上锁的拘束具，结束变身。"],
 	&"ecstasy":["快感不足一半时，越低越难施法。","高潮时损失的魔力减半。","高潮后获得「大贤者」，上限 1 层。\n下次施法不限部位，必定成功。"],
 	&"plumber":["本局多生成 1 条通风管道。","本局多生成 2 条通风管道。","本局多生成 2 条通风管道。发现通风口时，显示出口房间。"],
 	&"speaker":["战败后播放《关羽之歌》至收押完毕。","近身打附带随机肘击音效。","战斗中，体力 ≤25% 时播放《雨爱》。"],
-	&"projection":["替身持续时间增加 30 秒。","可在自身 1.5 米内放置替身。","点选替身，可控制它在自身 3 米内移动。触发陷阱后替身消失。"],
+	&"projection":["替身持续时间增加 %d 秒。" % PROJECTION_SECONDS,"可在自身 1.5 米内放置替身。","点选替身，可控制它在自身 3 米内移动。触发陷阱后替身消失。"],
 	&"toes":["手能碰到脚趾时，脚可用工具解开手部拘束。脚趾敏感度 +1。","手能碰到脚趾时，挣扎的基础力量和灵巧翻倍。脚趾敏感度再 +1。","脚趾自由时可代替手施法。脚趾敏感度再 +3。"],
 	&"luck":["震动装备只使用特殊频率。","成功率高于 75% 的法术必定成功。","箱柜中稀有物品的出现几率 +5%。"],
 	&"wave":["可切换远程波动拳，冷却 1.5 秒。与炮弹相撞时一同消失。","近战命中时击退敌人。","强化每拳消耗 10 魔力，伤害 +50%，击退更远。挡下首发后伤害减半，挡下第 2 发后消失。"],
@@ -46,8 +50,11 @@ const RANKS := {
 	&"eye":["背后的挂钩也会显示。","视野内的墙缝自动显现。","显示视野内敌人的随身物品。"],
 	&"sense":["感知术指向视野外最近的未知魔力漩涡。","感知术追踪视野外最近的敌人 10 秒。","感知术指向视野外最近的未知保险柜。"],
 	&"breath":["堵嘴时，呼吸法失效。","堵嘴时，体力恢复 +12.5%。","普通口球、口衔和白布口塞不影响恢复。假阳具口球使呼吸法失效。"],
-	&"blade":["魔力小刀可切割 3 次。","魔力小刀可切割 4 次。","魔力刃消耗翻倍，可直接切割 4 次，不占道具栏。"]
+	&"blade":["魔力小刀可切割 %d 次。","魔力小刀可切割 %d 次。","魔力刃消耗翻倍，可直接切割 %d 次，不占道具栏。"]
 }
+
+static func blade_uses(rank: int) -> int:
+	return _blade.uses + mini(2, rank)
 
 static func group(id: StringName) -> int:
 	return 2 if id in GROUPS[2] else (1 if id in UNCOMMON else 0)
@@ -102,6 +109,8 @@ static func rank_effect(id: StringName, rank: int) -> String:
 		&"swift": return String(TranslationServer.translate("移动速度 +%d%%。")) % (5*rank)
 		&"power": return String(TranslationServer.translate("基础力量 +%d。")) % rank
 		&"bolt_mastery": return String(TranslationServer.translate("魔法弹基础伤害 +%d。")) % BOLT_BONUS[rank] + (String(TranslationServer.translate("可向任意方向瞄准。")) if rank == 3 else "")
+		# The caller translates the finished sentence.
+		&"blade": return RANKS[id][rank-1] % blade_uses(rank)
 	return RANKS[id][rank-1]
 
 static func cost(loadout: Dictionary) -> int:
