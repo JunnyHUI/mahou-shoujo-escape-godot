@@ -3,7 +3,6 @@ extends SceneTree
 # Runs carry their own stock and scene seed. Tuning odds must never change a saved run.
 const Slots := preload("res://factory/save_slots.gd")
 const State := preload("res://factory/run_state.gd")
-const Rooms := preload("res://factory/rooms.gd")
 const Loot := preload("res://factory_loot.gd")
 const Item := Loot.Item
 # Written by 0.03-fix4 (6eeab20) through State.capture and Slots.write: seed 1493757781, alert 45.
@@ -88,10 +87,10 @@ func spread(stage) -> void:
 
 # Every room now stocks recordings only, and in a different number of random draws.
 func tilt() -> Dictionary:
-	var kept: Dictionary = Rooms._table
-	var tilted := kept.duplicate(true)
-	for room in tilted: tilted[room].stock = {"tape": 10000, "paper": 0, "tool": 0}
-	Rooms._table = tilted
+	var kept := Loot.ROOM_STOCK
+	var tilted := {}
+	for room in kept: tilted[room] = Vector3i(100, 0, 0)
+	Loot.ROOM_STOCK = tilted
 	return kept
 
 func check_weights() -> void:
@@ -108,7 +107,7 @@ func check_weights() -> void:
 		check(Slots.write(1, State.capture(stage)), "weights: write again")
 		stage = await reload("weights, second save")
 		if stage: same(before, world(stage), "weights, second save")
-	Rooms._table = kept
+	Loot.ROOM_STOCK = kept
 
 func check_legacy() -> void:
 	var file := FileAccess.open(Slots.path(1), FileAccess.WRITE)
@@ -131,7 +130,7 @@ func check_legacy() -> void:
 	var kept := tilt()
 	stage = await reload("legacy, saved again")
 	if stage: same(before, world(stage), "legacy, saved again")
-	Rooms._table = kept
+	Loot.ROOM_STOCK = kept
 
 func check_layout() -> void:
 	var data := State.capture(await start(11))

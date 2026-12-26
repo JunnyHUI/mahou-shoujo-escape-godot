@@ -197,8 +197,10 @@ static func prepare(stage) -> void:
 	p.build.restore_slots(data.build.get("extra_slots",0))
 	p.build.restore_spells(data.build.spells)
 
-# Old saves drew their scenery from the stream that had just stocked the boxes.
-# Return the seed that leaves the shared generator at the same point, so the run can be saved with a scene seed.
+# Saves from 0.03-fix3 and fix4 have no scene seed. Their scenery continued the stream that had just stocked the boxes.
+# Return the seed that puts the shared generator at that point, so the run can be saved again with a scene seed.
+# This only works while the replayed stock matches. The first change to odds, weights or item lists must delete it,
+# _seed_for and the replay in factory.gd, and refuse saves without a scene seed.
 static func continued_seed(run_seed: int) -> int:
 	var next := [randi(), randi(), randi(), randi()]
 	var rng := RandomNumberGenerator.new()
@@ -761,8 +763,8 @@ static func _shift(stage,book: Items) -> Dictionary:
 	var units := targets.filter(func(unit): return unit.kind != unit.Kind.TURRET)
 	var data := {"alert":e.alert.value,"timers":_take(e,SHIFT),"rng":e.rng.state,
 		"visitor":units.find(e._visitor),
-		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[]}
-	if not e.mount_indices.is_empty(): data.mount_indices = e.mount_indices.duplicate()
+		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[],
+		"mount_indices":e.mount_indices.duplicate()}
 	if not e.iron_mounts.is_empty():
 		data.iron_sites = e.iron_mounts.map(func(mount): return mount.global_position)
 	for mount in e.turrets:
@@ -830,8 +832,8 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			mount.health = mini(mount.health, mount.max_health)
 			mount.restore_flight(mounts[i])
 	_put(e.security,e.security.SAVE_FIELDS,data.get("security",{}))
-	# Old saves counted objects. Rebuild both snapshots,
-	# independently of the actor's current equipment and any cached counts.
+	# Old saves counted objects. Rebuild both snapshots independently
+	# of the actor's current equipment and any cached counts.
 	data.timers._last_count = Body.inspection_total(data.loadout)
 	_put(e,SHIFT,data.timers)
 	var rope := _upper_rope(data)

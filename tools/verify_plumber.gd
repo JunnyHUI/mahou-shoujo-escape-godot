@@ -59,7 +59,7 @@ func play(rank: int) -> void:
 	check((info in stage.describe_fixture(vent)[1]) == (rank == 3), "exit in details")
 	check(stage.landmarks.route_by_vent.has(vent) == (rank == 3), "map preview on discovery")
 	check(not exit.opened and not vent.opened, "preview keeps both grilles closed")
-	if rank == 3 or rank == 1:
+	if rank in [1,3]:
 		var data = bytes_to_var(var_to_bytes(stage.RunState.capture(stage)))
 		if stage.RunState.Slots.load_run(self,data):
 			await scene_changed

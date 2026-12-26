@@ -34,7 +34,8 @@ var custody_count := 0
 var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
-var layout_revision := MapFloor.LAYOUT_REVISION
+# Read through the stage under this name, here and in the online branch.
+const layout_revision := MapFloor.LAYOUT_REVISION
 var needle_home:Vector2
 var _pickup_scan := 0.0
 # Unused here. The online branch still sets it.

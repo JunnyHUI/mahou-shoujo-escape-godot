@@ -369,9 +369,8 @@ static func _can_restore(data: Dictionary) -> bool:
 		if not row[10] is Dictionary: return false
 		if row[10].has("shard"):
 			if row[10].shard not in [Items.Item.Rarity.UNCOMMON, Items.Item.Rarity.RARE]: return false
-			if not row[3] is Array or row[1] != row[3].size()+1 or row[1] > Items.Item.SHARD_LIMIT: return false
+			if not _valid_ids(row[3],items.records.size()) or row[1] != row[3].size()+1 or row[1] > Items.Item.SHARD_LIMIT: return false
 			for id in row[3]:
-				if not id is int or id < 1 or id > items.records.size(): return false
 				var member = items.records[id-1]
 				if not member is Array or member.size() <= 10 or not member[10] is Dictionary or member[10].get("shard") != row[10].shard or member[1] != 1: return false
 		if row[10].has("relic") and row[10].relic not in [Items.Item.Relic.ORB, Items.Item.Relic.DAGGER]: return false
@@ -408,8 +407,7 @@ static func _can_restore(data: Dictionary) -> bool:
 	var knives := Items.knife_ids(items)
 	var direct: bool = data.build.get("skills",{}).get(&"blade",0) >= 3
 	if knives.size() > (1 if direct else preload("res://player/player.gd").MAX_MAGIC_KNIVES): return false
-	for id in knives:
-		if not id is int or id < 1 or id > items.records.size() or knives.count(id) != 1: return false
+	if not _valid_ids(knives,items.records.size()) or knives.any(func(id): return knives.count(id) != 1): return false
 	var cargo := {}
 	var collecting := {}
 	var boss_found := false

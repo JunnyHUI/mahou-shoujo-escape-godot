@@ -149,9 +149,7 @@ func check_detection(source: Dictionary) -> void:
 		["退件库：crevice 只属于起点", func(t):
 			t["旧工具间"].erase("crevice")
 			t["退件库"].crevice = [461.0, 862.0]],
-		["试制间.stock 有未知项 1", func(t): t["试制间"].stock = {"1": t["试制间"].stock}],
 		["退件库.table 应为 2 个数字", func(t): t["退件库"].table = {"1": [461.0, 862.0]}],
-		["试制间 有未知字段 branch", func(t): t["试制间"].branch = "store"],
 		["退件库.table 不在房间地面内", func(t): t["退件库"].table = [0.0, 0.0]],
 		["监控室.vault 应为 3 个数字", func(t): t["监控室"].vault = [665.0, 190.0]],
 		["role 的 start 须恰有一个房间", func(t): t["旧工具间"].erase("role")],

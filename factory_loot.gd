@@ -28,7 +28,7 @@ const MEDIA_END := 35
 const TOOL_START := 84
 # Percentages for recordings, documents and dedicated tools. The remainder
 # uses the shared utility pool (including keys and equipment at uncommon).
-static var ROOM_STOCK := _latest_stock()
+static var ROOM_STOCK := _room_stock()
 # Fixed placements retain their original box preferences.
 const PLACEMENT_WEIGHTS := [[80,19,1], [57,40,3], [35,55,10]]
 const ODDS := [[69,30,1], [57,40,3], [35,55,10]]
@@ -59,15 +59,14 @@ const EXTRA_TOOL_ROOMS := [
 	["旧工具间","零件库","退件库","旧件间","机体测试间","机体装配间","监控室","档案室","清洁杂物间"],
 	["试制间","清洁杂物间"]]
 
-static func _latest_stock()->Dictionary:
-	var stock:={}
-	for room:String in Rooms.with("stock"): stock[room]=_percent(Rooms.info(room).stock)
-	stock.make_read_only()
-	return stock
-
 # The table counts in hundredths of a percent. Stock rolls draw whole percents.
-static func _percent(stock:Dictionary)->Vector3i:
-	return Vector3i(stock.tape,stock.paper,stock.tool)/100
+static func _room_stock()->Dictionary:
+	var rooms:={}
+	for room:String in Rooms.with("stock"):
+		var stock:Dictionary=Rooms.info(room).stock
+		rooms[room]=Vector3i(stock.tape,stock.paper,stock.tool)/100
+	rooms.make_read_only()
+	return rooms
 
 static func tool_rooms(index:int)->Array:
 	return TOOLS[index][5]+EXTRA_TOOL_ROOMS[index]
@@ -189,14 +188,13 @@ static func recording(skill:StringName,level:int)->Item:
 	item.installable=false
 	return item
 
-static func place(bins:Array, item:Item, eligible:Array, excluded:Array=[])->Fixture:
+static func place(bins:Array, item:Item, eligible:Array, excluded:Array=[])->void:
 	var best:Fixture
 	for bin:Fixture in bins:
 		if (not eligible.is_empty() and bin.room not in eligible) or bin.room in excluded:continue
 		if not best or bin.loot.size()<best.loot.size():best=bin
 	assert(best != null)
 	best.loot.append(item)
-	return best
 
 static func restraint_key()->Item:
 	var key:Item=BindingKey.duplicate()
@@ -326,9 +324,8 @@ static func _paperwork(room:String, rarity:Item.Rarity)->Item:
 static func _room_roll(box:Fixture, slot:int, roll:int)->int:
 	if box.room==Rooms.ARCHIVE and slot==0: return VIDEO_END
 	if box.room==Rooms.MONITOR and box.kind=="safe" and slot==0: return 0
-	var info:=Rooms.info(box.room)
-	if not info.has("stock"): return roll
-	var weights:=_percent(info.stock)
+	if not ROOM_STOCK.has(box.room): return roll
+	var weights:Vector3i=ROOM_STOCK[box.room]
 	if roll<weights.x: return 0
 	if roll<weights.x+weights.y: return VIDEO_END
 	if roll<weights.x+weights.y+weights.z: return TOOL_START

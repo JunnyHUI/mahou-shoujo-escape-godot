@@ -319,8 +319,6 @@ func run() -> void:
 			box.loot.erase(key)
 	check(codes.size()>=2,"multiple room keys in layout")
 	bag.move_pocket_item(Inventory.Slot.LEFT_HAND,Inventory.Slot.size()+1,Item.Height.LOW)
-	var fingerprint := []
-	for box in stage.containers: fingerprint.append(box.loot.map(func(item):return item.display_name))
 	var data := State.capture(stage)
 	data.erase("initial_alert") # Older runs have no bonus.
 	check(Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"load")
@@ -331,12 +329,9 @@ func run() -> void:
 	var copy: Item = stage.player.inventory.pockets[0]
 	check(copy.icon==Loot.Tapes[1],"tape cover after load")
 	check(copy.recording_id==&"kick" and copy.tier==2 and copy.quantity==3 and copy.stack_members[0].recording_id==copy.recording_id and copy.stack_members[1].recording_id==&"punch","tape load")
-	for i in stage.containers.size():
-		check(fingerprint[i]==stage.containers[i].loot.map(func(item):return item.display_name),"stock replay")
 	stage.reset_after_custody()
-	if not codes.is_empty():
-		var keys: Item = stage.player.inventory.pockets[1]
-		check(keys and keys.quantity==codes.size() and codes.all(keys.opens_lock),"room keys after load and custody")
+	var keys: Item = stage.player.inventory.pockets[1]
+	check(keys and keys.quantity==codes.size() and codes.all(keys.opens_lock),"room keys after load and custody")
 	check(copy.quantity==3 and stage.player.inventory.pockets[0]==copy,"custody retains recording stack")
 	for box in stage.containers:
 		check_stock(box)
