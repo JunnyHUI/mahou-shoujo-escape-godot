@@ -365,7 +365,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		return false
 	for row in items.records:
 		if not row is Array or row.size() < 8 or not _valid_ids(row[3],items.records.size()): return false
-		if row.size() >= 10 and row[9] and not (Items.Loot.RECORDINGS.has(row[9]) or Items.Loot.LEGACY_RECORDINGS.has(row[9])): return false
+		if row.size() >= 10 and row[9] and not Items.Catalog.known_recording(row[9]): return false
 		if row.size() <= 10: continue
 		if not row[10] is Dictionary: return false
 		if row[10].has("shard"):

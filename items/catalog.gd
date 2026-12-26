@@ -128,10 +128,12 @@ static func prepared_needle() -> Item:
 	item.maximum_uses = 1
 	return item
 
-static func known_recording(id: StringName) -> bool:
+# Untyped: a damaged save can hold any value here.
+static func known_recording(id: Variant) -> bool:
 	return RECORDINGS.has(id) or LEGACY_RECORDINGS.has(id)
 
 static func recording(skill: StringName, level: int) -> Item:
+	assert(known_recording(skill), "unknown recording " + skill)
 	var item := Item.new()
 	item.recording_id = skill
 	if RECORDINGS.has(skill): level = Skills.group(skill)+1
