@@ -21,11 +21,12 @@ const NEEDS := {
 	"burst_spell": ["conditions", "effect", "slot_cost", "aim_prompt", "voice", "reach", "damage"],
 	"blade_spell": ["conditions", "effect", "slot_cost", "brief", "voice", "uses"],
 	"teleport_spell": ["effect", "slot_cost"],
-	"dazzle_spell": ["conditions", "effect", "slot_cost", "instant", "brief", "voice", "plain_card", "reach", "stun_seconds", "resist_seconds"],
-	"blink_spell": ["conditions", "effect", "slot_cost", "instant", "aim_prompt", "voice", "plain_card", "reach"],
+	"dazzle_spell": ["conditions", "effect", "slot_cost", "instant", "brief", "voice", "reach", "stun_seconds", "resist_seconds"],
+	"blink_spell": ["conditions", "effect", "slot_cost", "instant", "aim_prompt", "voice", "reach"],
 }
 const Face := preload("res://factory/command_face.gd")
 const Card := preload("res://factory/speech_card.gd")
+const Barks := preload("res://factory/action_barks.gd")
 const Guide := preload("res://factory/guide_catalog.gd")
 var checks := 0
 var failures := 0
@@ -152,12 +153,19 @@ func cast(spell) -> void:
 	if p.casting: p._advance_cast(100.0)
 
 func speech_cards() -> void:
-	for spell in Talents.SPELLS.filter(func(spell): return spell.voice):
+	var spoken := Talents.SPELLS.filter(func(spell): return spell.voice).map(func(spell): return spell.voice)
+	var cues := {}
+	for voice in spoken:
+		cues[voice] = true
+		cues[StringName(voice + "_muffled")] = true
+	for cue in Barks.EVENT_LINES: cues.get_or_add(cue, String(cue).trim_suffix("_muffled") == "chant")
+	for cue in Barks.MOMENTS: cues.get_or_add(cue, false)
+	for cue in cues:
 		var card = Card.new()
-		card.voice_cue = spell.voice
+		card.voice_cue = cue
 		card.speech = "测试"
 		card.compose([] as Array[Texture2D], false, 400)
-		check(card.magic != spell.plain_card, spell.id + " 的台词字卡配色与 plain_card 不符")
+		check(card.magic == cues[cue] and (card.accent == Color("#c6bcff")) == cues[cue], "台词 %s 的字卡%s法术底色" % [cue, "应为" if cues[cue] else "不应为"])
 		card.free()
 
 func single_source() -> void:
