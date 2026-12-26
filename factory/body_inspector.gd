@@ -1070,6 +1070,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		elif kind == Binding.Kind.CLOTH_WAD:
 			notes.text += "\n体力恢复 −40% · 口部施法基础成功率 50%"
 		elif kind == Binding.Kind.MUZZLE:
+			if not item or body.muzzle_state() < Binding.State.LOOSE: notes.text += "\n体力恢复 −40%"
 			notes.text += "\n取下口球时，口套一同脱落。"
 		elif kind == Binding.Kind.HARNESS_GAG:
 			notes.text += "\n眼罩主动滑脱效果减半"

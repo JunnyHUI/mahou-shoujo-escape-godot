@@ -66,6 +66,8 @@ const MOUTH_KINDS := [Kind.BALL_GAG, Kind.HARNESS_GAG, Kind.OPENER, Kind.CLOTH_W
 const BIT_GAG_PENALTY_PERCENT := 20
 const METAL_CUFF_DURABILITY := 999.0
 const SHACKLES := [Kind.HANDCUFFS, Kind.FINGER_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES, Kind.ANKLE_STOCKS]
+# What a metal detector reacts to. Stocks are wood, toe cuffs keep their own escape rules.
+const METAL_CUFFS := [Kind.HANDCUFFS, Kind.FINGER_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES, Kind.TOE_CUFFS]
 const HEAVY_SHACKLES := [Kind.HANDCUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES]
 const CUFFS_BY_SLOT := {
 	&"wrist": [Kind.HANDCUFFS],

@@ -11,7 +11,7 @@ const NAMES := [
 # Shared by the status strip and the field guide.
 const IMPACT := {
 	Id.SAGE: "下次施法不限部位，必定成功",
-	Id.BREATHLESS: "体力恢复速度降低 40%",
+	Id.BREATHLESS: "体力恢复速度降低 40%，高潮声降为中声",
 	Id.NECK_PRESSURE: "紧勒时体力消耗增加 25%，贴身时增加 10%，松脱后恢复正常",
 	Id.GAG:"口部道具栏停用",
 	Id.LEG_LOW:"大腿受限，移速降低，更容易摔倒",
