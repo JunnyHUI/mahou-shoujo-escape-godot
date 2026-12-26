@@ -241,6 +241,7 @@ func check_damage() -> void:
 		"ground holds an unknown item": func(saved): saved.items.ground[0][0] = saved.items.records.size() + 1,
 		"crevice holds an unknown item": func(saved): saved.items.sites[0][0] = saved.items.records.size() + 1,
 		"no turret list": func(saved): saved.shift.erase("turrets"); saved.shift.erase("mount_indices"),
+		"turret list type": func(saved): saved.shift.turrets = {}; saved.shift.erase("mount_indices"),
 		"unknown recording": func(saved): saved.items.records.filter(func(row): return row[9] != &"")[0][9] = &"no_such_skill",
 		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1]}
 	check(Slots._can_restore(data), "damage: intact save")
