@@ -48,12 +48,16 @@ func world(stage) -> Dictionary:
 func same(before: Dictionary, after: Dictionary, label: String) -> void:
 	for part in before: check(before[part] == after[part], "%s: %s changed" % [label, part])
 
-func start(run_seed: int):
+func start(run_seed: int, points := Vector3i.ZERO):
 	seed(run_seed)
 	set_meta(preload("res://factory/terms.gd").DRAFT_SEED, run_seed)
-	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
-	await scene_changed
-	return current_scene
+	unload_current_scene()
+	await process_frame
+	var stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
+	stage.get_node("Player").build.points = points
+	root.add_child(stage)
+	current_scene = stage
+	return stage
 
 # Read the slot as the save menu does.
 func reload(label: String):
@@ -95,12 +99,14 @@ func tilt() -> Dictionary:
 
 func check_weights() -> void:
 	var stage = await start(893)
-	var fresh: Array = world(stage).stock
+	var fresh := world(stage)
 	spread(stage)
 	var before := world(stage)
 	check(Slots.write(1, State.capture(stage)), "weights: write")
 	var kept := tilt()
-	check(world(await start(893)).stock != fresh, "weights: the edit must reach new runs")
+	var tilted := world(await start(893))
+	check(tilted.stock != fresh.stock, "weights: the edit must reach new runs")
+	for part in ["crevices", "hooks", "springs", "ducts"]: check(tilted[part] == fresh[part], "weights: stock must not move the %s" % part)
 	stage = await reload("weights")
 	if stage:
 		same(before, world(stage), "weights")
@@ -108,6 +114,66 @@ func check_weights() -> void:
 		stage = await reload("weights, second save")
 		if stage: same(before, world(stage), "weights, second save")
 	Loot.ROOM_STOCK = kept
+
+# One of everything a box can hold.
+func kinds(stage) -> Array:
+	var made := range(Loot.TOOLS.size()).map(Loot.tool) + range(Loot.FILES.size()).map(Loot.document)
+	made += Loot.RECORDINGS.keys().map(func(skill): return Loot.recording(skill, 1))
+	made += [Loot.Capsule.duplicate(), Loot.Remote.new(false), Loot.Remote.new(true), Loot.garter(),
+		Loot.relic(Item.Relic.ORB), Loot.relic(Item.Relic.DAGGER), Loot.restraint_key(), Loot.master_key(),
+		Loot.shard(Item.Rarity.UNCOMMON), Loot.shard(Item.Rarity.RARE), Loot.Needle.duplicate(), Loot.prepared_needle()]
+	made += stage.card_rooms.keys().map(func(room): return Loot.access_card(room, stage.card_rooms[room]))
+	made += Loot.Vaults.ROOMS.map(func(room): return Loot.Vaults.card(room, stage.vault_seed))
+	for door in stage.openables:
+		if String(door.lock_kind).begins_with("room_") or String(door.lock_kind).begins_with("safe_"): made.append(Loot.key_for("门", door.lock_kind))
+	return made
+
+# A reload builds every stocked item from its record. Nothing about it may change.
+func check_kinds(dexterity: int) -> void:
+	var stage = await start(11, Vector3i(0, dexterity, 0))
+	var fresh := kinds(stage)
+	var used := kinds(stage)
+	for item in fresh + used: item.apply_pick_limit(dexterity)
+	for item in used:
+		item.use_once()
+		if item is Loot.Remote: item.ready_at = 60.0
+	var made := fresh + used
+	for i in made.size():
+		var box = stage.containers[i % stage.containers.size()]
+		box.loot.append(made[i])
+		stage._initial_stock[box].append(made[i])
+	var before := world(stage)
+	check(Slots.write(1, State.capture(stage)), "kinds: write")
+	stage = await reload("kinds")
+	if not stage: return
+	var after := world(stage)
+	for i in before.stock.size():
+		check(before.stock[i].size() == after.stock[i].size() and before.boxes[i][3].size() == after.boxes[i][3].size(), "kinds: box %d count" % i)
+		for j in mini(before.stock[i].size(), after.stock[i].size()):
+			check(before.stock[i][j] == after.stock[i][j], "kinds: dexterity %d\n %s\n %s" % [dexterity, before.stock[i][j], after.stock[i][j]])
+	same(before, after, "kinds")
+
+func arrest(stage) -> Dictionary:
+	stage.reset_after_custody()
+	var result := world(stage)
+	result.drops = stage.drop_rng.state
+	return result
+
+# Saving before an arrest must not change what is restocked, where, or what drops next.
+func check_custody() -> void:
+	var stage = await start(6)
+	spread(stage)
+	stage.player.conjure_knife(2)
+	stage.crevices[-2].item = stage.player.magic_knives[0]
+	# A tool used up is gone, but the arrest refills the box it came from.
+	var spent := grab(stage, func(item): return item.supply_id in Loot.OLD_LIMITS)
+	while spent.remaining_uses > 0: spent.uses_spent += 1
+	check(Slots.write(1, State.capture(stage)), "custody: write")
+	var direct := [arrest(stage), arrest(stage)]
+	stage = await reload("custody")
+	if not stage: return
+	same(direct[0], arrest(stage), "custody")
+	same(direct[1], arrest(stage), "second custody")
 
 func check_legacy() -> void:
 	var file := FileAccess.open(Slots.path(1), FileAccess.WRITE)
@@ -158,8 +224,13 @@ func check_damage() -> void:
 		"item type": func(saved): saved.items.initial[0].append("1"),
 		"item zero": func(saved): saved.items.initial[0].append(0),
 		"item past the end": func(saved): saved.items.initial[0].append(saved.items.records.size() + 1),
+		"box type": func(saved): saved.world.boxes[0] = 1,
 		"box holds an unknown item": func(saved): saved.world.boxes[0].loot.append(saved.items.records.size() + 1),
-		"item listed twice": func(saved): saved.items.initial[0].append(saved.items.initial[1][0])}
+		"item listed twice": func(saved): saved.items.initial[0].append(saved.items.initial[1][0]),
+		"magic knife in the stock": func(saved): saved.items.knives = [saved.items.initial[0][0]],
+		"ground holds an unknown item": func(saved): saved.items.ground[0][0] = saved.items.records.size() + 1,
+		"crevice holds an unknown item": func(saved): saved.items.sites[0][0] = saved.items.records.size() + 1,
+		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1]}
 	check(Slots._can_restore(data), "damage: intact save")
 	if not data.has("scene_seed") or not data.items.has("initial"): return check(false, "damage: save lacks the stock list")
 	for label in edits:
@@ -170,6 +241,8 @@ func check_damage() -> void:
 
 func run() -> void:
 	await check_weights()
+	for dexterity in [0, 10]: await check_kinds(dexterity)
+	await check_custody()
 	await check_legacy()
 	await check_layout()
 	await check_damage()

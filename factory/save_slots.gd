@@ -364,17 +364,23 @@ static func _can_restore(data: Dictionary) -> bool:
 	if items.pockets.size() != pocket_count and (items.pockets.size() != 2 or (pocket_count == 1 and items.pockets[1] != 0)):
 		return false
 	for row in items.records:
-		if not row is Array or row.size() < 8: return false
+		if not row is Array or row.size() < 8 or not _valid_ids(row[3],items.records.size()): return false
 		if row.size() <= 10: continue
 		if not row[10] is Dictionary: return false
 		if row[10].has("shard"):
 			if row[10].shard not in [Items.Item.Rarity.UNCOMMON, Items.Item.Rarity.RARE]: return false
-			if not _valid_ids(row[3],items.records.size()) or row[1] != row[3].size()+1 or row[1] > Items.Item.SHARD_LIMIT: return false
+			if row[1] != row[3].size()+1 or row[1] > Items.Item.SHARD_LIMIT: return false
 			for id in row[3]:
 				var member = items.records[id-1]
 				if not member is Array or member.size() <= 10 or not member[10] is Dictionary or member[10].get("shard") != row[10].shard or member[1] != 1: return false
 		if row[10].has("relic") and row[10].relic not in [Items.Item.Relic.ORB, Items.Item.Relic.DAGGER]: return false
 		if row[10].has("tool") and row[10].tool not in Progress.Pool.TOOLS: return false
+	if not items.ground is Array or not items.sites is Array: return false
+	for spot in items.ground + items.sites:
+		if not spot is Array or spot.is_empty(): return false
+	if not _valid_ids(items.ground.map(func(drop): return drop[0]),items.records.size()): return false
+	# An empty crevice stores zero.
+	if not _valid_ids(items.sites.map(func(site): return site[0]).filter(func(id): return not is_same(id,0)),items.records.size()): return false
 	var thighs = items.get("thighs",[0,0])
 	var garter = items.get("garter",0)
 	if not thighs is Array or thighs.size() != 2 or not garter is int: return false
@@ -408,6 +414,8 @@ static func _can_restore(data: Dictionary) -> bool:
 	var direct: bool = data.build.get("skills",{}).get(&"blade",0) >= 3
 	if knives.size() > (1 if direct else preload("res://player/player.gd").MAX_MAGIC_KNIVES): return false
 	if not _valid_ids(knives,items.records.size()) or knives.any(func(id): return knives.count(id) != 1): return false
+	# A conjured blade never belongs to a box.
+	if items.get("initial",[]).any(func(ids): return ids.any(func(id): return id in knives)): return false
 	var cargo := {}
 	var collecting := {}
 	var boss_found := false
