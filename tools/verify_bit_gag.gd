@@ -337,6 +337,47 @@ func _cloth(hud, p) -> void:
 	check(not portrait.rear_cloth.visible, "cloth: hidden on replacement")
 	check(actor.body.binding_at(Mouth).kind == Kind.BALL_GAG and actor.body.binding_at(Mouth).has_lock, "cloth: head trap upgrade")
 
+func _hint(strip, detail: String, label: String) -> void:
+	check(strip.caption.visible and strip.caption.text == "施法干扰 · " + detail, "interference %s: %s" % [label, strip.caption.text])
+
+# The INTERFERENCE hover text follows the gag that is actually in effect.
+func _interference(p) -> void:
+	const Suit := State.Binding.SUIT_FRONT
+	const Sealed := "乳胶全身拘束衣Ⅱ型阻止口部施法"
+	const Ball := "普通口球 · 口部施法基础成功率 50%"
+	var strip = current_scene.get_node("Overlay/Location/BodyInspector").effects
+	var body = p.body
+	body.set_sample_worn(Suit, false)
+	body._remove_binding(Mouth)
+	body.equip_binding(Suit, Kind.LATEX_SUIT_II)
+	strip._refresh()
+	strip._hover(strip.Id.INTERFERENCE, true)
+	_hint(strip, Sealed, "suit II alone")
+	body.set_sample_worn(Suit, false)
+	check(not strip.caption.visible, "interference closes with suit II")
+	body.equip_binding(Mouth, Kind.BALL_GAG)
+	strip._refresh()
+	strip._hover(strip.Id.INTERFERENCE, true)
+	_hint(strip, Ball, "ball gag")
+	body.equip_binding(Suit, Kind.LATEX_SUIT_II)
+	_hint(strip, Sealed, "suit II over ball gag")
+	body.set_sample_worn(Suit, false)
+	_hint(strip, Ball, "suit II removed")
+	body.equip_binding(Mouth, Kind.BIT_GAG)
+	_hint(strip, "口衔 · 口部施法基础成功率 80%", "bit")
+	body.equip_binding(Mouth, Kind.CLOTH_GAG)
+	_hint(strip, "白布口塞 · 口部和手部施法基础成功率 80%", "cloth")
+	body.equip_binding(Mouth, Kind.BALL_GAG, true)
+	_hint(strip, "普通假阳具口球阻止口部施法", "tight dildo ball gag")
+	current_scene.miracle.transform_now(true)
+	check(not strip.caption.visible, "interference closes on transformation")
+	current_scene.miracle.finish()
+	strip._hover(strip.Id.INTERFERENCE, true)
+	_hint(strip, "普通假阳具口球阻止口部施法", "after transformation")
+	body._remove_binding(Mouth)
+	check(not strip.caption.visible, "interference closes when gag removed")
+	strip._hover(strip.Id.INTERFERENCE, false)
+
 func run() -> void:
 	_random_gear()
 	var stage = load(Slots.DEBUG_MAP).instantiate()
@@ -373,11 +414,6 @@ func run() -> void:
 	var item = p.body.binding_at(Mouth)
 	check(item and item.kind == Kind.BIT_GAG and item.level == 1 and not item.dildo_gag, "equip level 1 bit")
 	check(not p.inventory.slot_enabled(p.Inventory.Slot.MOUTH), "mouth inventory blocked")
-	var strip = sheet.effects
-	strip._refresh()
-	strip._hover(strip.Id.INTERFERENCE, true)
-	check(strip.caption.text.contains(item.display_name) and strip.caption.text.contains("口部") and not strip.caption.text.contains("手部") and strip.caption.text.contains("80%"), "interference names only the affected mouth method")
-	strip._hover(strip.Id.INTERFERENCE, false)
 	check(panel.figure.texture == base and panel.gag.visible and not panel.mouth_expression.visible, "same pose with mouth covered")
 	var bit: Texture2D = panel.BitGag.get_frame_texture(&"bit", 0)
 	check(panel.gag.texture == bit, "bit plate")
@@ -431,6 +467,7 @@ func run() -> void:
 	_other_gags(p, panel, bit)
 	p.body.take_off(Mouth)
 	await _cloth(hud, p)
+	_interference(current_scene.player)
 	await create_timer(0.5).timeout
 	unload_current_scene()
 	await create_timer(0.5).timeout
