@@ -1,9 +1,10 @@
 extends SceneTree
 
-# Checks factory/rooms.json against the fixed layout, floor finishes, scene doors and export presets.
+# Checks factory/rooms.json against the fixed layout, floor finishes and scene doors, and both tables against the export presets.
 # Reads the files directly, so a broken table is named here instead of failing somewhere in the game.
 const TABLE := "res://factory/rooms.json"
 const ROOMS := "res://factory/rooms.gd"
+const ITEMS := "res://items/items.json"
 # File order feeds seeded draws. Each list must keep this relative order.
 const SEQUENCES := [
 	["监控室", "档案室"],
@@ -55,6 +56,8 @@ func inside(room: String, at: Vector2) -> bool:
 func field_problems(room: String, field: String, value) -> Array[String]:
 	var where := room + "." + field
 	if field == "stock": return stock_problems(where, value)
+	# verify_items.gd checks the item lists.
+	if field in ["tools", "papers"]: return []
 	if field in FLAGS: return [] if value is bool and value else [where + " 只能写 true，不适用时不写"]
 	if UNIQUE.has(field):
 		if value not in UNIQUE[field]: return ["%s 的值不认识：%s" % [where, value]]
@@ -79,13 +82,13 @@ func field_problems(room: String, field: String, value) -> Array[String]:
 			return [where + " 不在房间右墙范围内"]
 	return ["%s 有未知字段 %s" % [room, field]]
 
-func key_counts(text: String) -> Dictionary:
+static func key_counts(text: String) -> Dictionary:
 	var counts := {}
 	for hit in RegEx.create_from_string('"([^"]*)"\\s*:').search_all(text): counts[hit.get_string(1)] = counts.get(hit.get_string(1), 0) + 1
 	return counts
 
 # Parsing silently keeps only the last of two equal keys.
-func repeats(text: String) -> Array[String]:
+static func repeats(text: String) -> Array[String]:
 	var found: Array[String] = []
 	var kept := key_counts(JSON.stringify(JSON.parse_string(text)))
 	var written := key_counts(text)
@@ -182,30 +185,31 @@ func check_queries(table: Dictionary) -> void:
 	# The skill page names the rooms where this skill works.
 	check(load("res://player/skills.gd").CONTEXT[&"home"] == "仅在%s生效。" % "和".join(rooms.with("home")), "home 与技能说明里的房间不一致")
 
-func preset_problems(text: String) -> Array[String]:
+func preset_problems(text: String, table: String) -> Array[String]:
 	var found: Array[String] = []
 	var filters := 0
-	var path := TABLE.trim_prefix("res://")
+	var path := table.trim_prefix("res://")
 	for line in text.split("\n"):
 		if line.begins_with("exclude_filter="):
 			for pattern in line.get_slice("\"", 1).split(","):
 				pattern = pattern.strip_edges()
 				# The exporter matches the whole path and the bare file name, ignoring case.
-				if path.matchn(pattern) or path.get_file().matchn(pattern): found.append("第 %d 个导出预设排除了 rooms.json：%s" % [filters, pattern])
+				if path.matchn(pattern) or path.get_file().matchn(pattern): found.append("第 %d 个导出预设排除了 %s：%s" % [filters, path.get_file(), pattern])
 		if not line.begins_with("include_filter="): continue
 		filters += 1
-		if path not in line.get_slice("\"", 1).split(","): found.append("第 %d 个导出预设没有收录 rooms.json" % filters)
+		if path not in line.get_slice("\"", 1).split(","): found.append("第 %d 个导出预设没有收录 %s" % [filters, path.get_file()])
 	if filters == 0: found.append("没有读到导出预设")
 	return found
 
 func check_presets() -> void:
 	var source := FileAccess.get_file_as_string("res://export_presets.cfg")
-	for text in preset_problems(source): check(false, text)
-	check(not preset_problems("").is_empty(), "没有预设须判红")
-	check(not preset_problems(source.replace(TABLE.trim_prefix("res://"), "")).is_empty(), "漏收录须判红")
+	for table: String in [TABLE, ITEMS]:
+		for text in preset_problems(source, table): check(false, text)
+		check(not preset_problems(source.replace(table.trim_prefix("res://"), ""), table).is_empty(), "漏收录须判红：" + table)
+	check(not preset_problems("", TABLE).is_empty(), "没有预设须判红")
 	for pattern in ["factory/rooms.json", "*.json", "a.txt, FACTORY/*", "rooms.*"]:
-		check(not preset_problems('include_filter="factory/rooms.json"\nexclude_filter="%s"' % pattern).is_empty(), "被 exclude_filter 排除须判红：" + pattern)
-	check(preset_problems('include_filter="factory/rooms.json"\nexclude_filter="tools/*,tmp/*"').is_empty(), "无关的 exclude_filter 应放行")
+		check(not preset_problems('include_filter="factory/rooms.json"\nexclude_filter="%s"' % pattern, TABLE).is_empty(), "被 exclude_filter 排除须判红：" + pattern)
+	check(preset_problems('include_filter="factory/rooms.json"\nexclude_filter="tools/*,tmp/*"', TABLE).is_empty(), "无关的 exclude_filter 应放行")
 
 func run() -> void:
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://layout.json"))

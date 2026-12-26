@@ -1,0 +1,192 @@
+extends SceneTree
+
+# Checks items/items.json and the item lists in factory/rooms.json.
+# Reads the files directly, so a broken table is named here instead of failing somewhere in the game.
+const RoomsCheck := preload("res://tools/verify_rooms.gd")
+const ITEMS := "res://items/items.json"
+const ROOMS := "res://factory/rooms.json"
+const KINDS := ["tool", "paper", "general", "fixed"]
+const FIELDS := ["name", "kind", "rarity", "base", "icon", "model", "note", "uses", "effect", "time", "weight", "share", "once"]
+const BANDS := ["tape", "paper", "general", "tool"]
+const LISTS := {"tools": "tool", "papers": "paper"}
+# The game asks for these by id.
+const REQUIRED := ["wire", "capsule", "binding_key", "master_key", "garter", "needle", "pointed_shard", "sharp_shard", "orb", "dagger"]
+var failures := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, message: String) -> void:
+	if ok: return
+	failures += 1
+	push_error("Items: " + message)
+
+func whole(value) -> bool:
+	return (value is float or value is int) and value == floorf(value)
+
+func number(value) -> bool:
+	return value is float or value is int
+
+# Draws still roll whole percents, so ten-thousandths must be multiples of 100.
+func rate_problems(where: String, value) -> Array[String]:
+	if not whole(value) or value < 0: return [where + " 应为非负整数"]
+	if fmod(value, 100) != 0: return [where + " 须能被 100 整除，箱内抽取仍按百分刻度，要改先换刻度"]
+	return []
+
+func item_problems(id: String, row) -> Array[String]:
+	if not row is Dictionary: return [id + " 应为字段表"]
+	var found: Array[String] = []
+	for field: String in row:
+		if field not in FIELDS: found.append("%s 有未知字段 %s" % [id, field])
+	var kind = row.get("kind")
+	if kind not in KINDS: found.append(id + " 的 kind 不认识")
+	if not whole(row.get("rarity")) or row.rarity < 1 or row.rarity > 3: found.append(id + ".rarity 应为 1、2、3")
+	for field: String in ["name", "base", "icon", "model"]:
+		if row.has(field) and (not row[field] is String or row[field].is_empty()): found.append("%s.%s 应为非空文字" % [id, field])
+	if row.has("note") and not row.note is String: found.append(id + ".note 应为文字")
+	if not row.has("name") and not row.has("base"): found.append(id + " 缺少 name")
+	if kind == "tool" and not row.has("base"): found.append(id + " 缺少 base")
+	for field: String in ["uses", "weight"]:
+		if row.has(field) and (not whole(row[field]) or row[field] < 1): found.append("%s.%s 应为正整数" % [id, field])
+	if row.has("effect") and (not number(row.effect) or row.effect < 0 or row.effect > 1): found.append(id + ".effect 应在 0 到 1 之间")
+	if row.has("time") and (not number(row.time) or row.time <= 0): found.append(id + ".time 应为正数")
+	if (kind == "general") != row.has("share"): found.append(id + "：share 只属于通用物品，且通用物品必须有")
+	elif row.has("share"): found.append_array(rate_problems(id + ".share", row.share))
+	if row.has("once") and (kind != "general" or not row.once is bool or not row.once): found.append(id + ".once 只能在通用物品上写 true")
+	if row.has("base") and row.base is String and not ResourceLoader.exists("res://items/%s.tres" % row.base): found.append("%s 的模板不存在：%s" % [id, row.base])
+	if row.has("icon") and row.icon is String and not ResourceLoader.exists("res://items/" + row.icon): found.append("%s 的图标不存在：%s" % [id, row.icon])
+	var model = row.get("model", "doc_%s.glb" % id if kind == "paper" else null)
+	if model is String and not ResourceLoader.exists("res://items/models/gear/" + model): found.append("%s 的模型不存在：%s" % [id, model])
+	return found
+
+func chance_problems(chances) -> Array[String]:
+	if not chances is Dictionary or chances.keys() != ["bands", "rarity", "placement"]: return ["chances 应为 bands、rarity、placement 三项"]
+	var found: Array[String] = []
+	var bands = chances.bands
+	if not bands is Dictionary or bands.keys() != BANDS: return ["chances.bands 应依次为 tape、paper、general、tool"]
+	var sum := 0.0
+	for key: String in BANDS:
+		found.append_array(rate_problems("chances.bands." + key, bands[key]))
+		if number(bands[key]): sum += bands[key]
+	if sum != 10000: found.append("chances.bands 之和应为 10000")
+	for table: String in ["rarity", "placement"]:
+		var rows = chances[table]
+		if not rows is Array or rows.size() != 3 or not rows.all(func(row): return row is Array and row.size() == 3):
+			found.append("chances.%s 应为 3 行 3 列" % table)
+			continue
+		for i in 3:
+			sum = 0.0
+			for j in 3:
+				found.append_array(rate_problems("chances.%s[%d][%d]" % [table, i, j], rows[i][j]))
+				if number(rows[i][j]): sum += rows[i][j]
+			if sum != 10000: found.append("chances.%s 第 %d 行之和应为 10000" % [table, i + 1])
+	return found
+
+func problems(table, rooms) -> Array[String]:
+	if not table is Dictionary or table.keys() != ["items", "chances", "star_pool"] or not table["items"] is Dictionary:
+		return ["items.json 缺失、不是合法 JSON，或不是 items、chances、star_pool 三项"]
+	if not rooms is Dictionary or rooms.is_empty(): return ["rooms.json 缺失、为空或不是合法 JSON"]
+	var rows: Dictionary = table["items"]
+	var found: Array[String] = []
+	for id: String in rows: found.append_array(item_problems(id, rows[id]))
+	found.append_array(chance_problems(table.chances))
+	if not found.is_empty(): return found
+	for id: String in REQUIRED:
+		if not rows.has(id): found.append("缺少物品 " + id)
+	for rarity in [1, 2, 3]:
+		var share := 0.0
+		for row: Dictionary in rows.values():
+			if row.kind == "general" and row.rarity == rarity: share += row.share
+		if share > table.chances.bands.general: found.append("第 %d 档通用物品的 share 之和超过通用段" % rarity)
+	var pool = table.star_pool
+	if not pool is Array: return found + ["star_pool 应为 id 数组"]
+	for id in pool:
+		var row: Dictionary = rows.get(id, {}) if id is String else {}
+		var stocked: bool = row.get("kind") == "tool" or (row.get("kind") == "general" and not row.has("once"))
+		if not stocked or row.rarity > 2: found.append("star_pool 里的 %s 不是可造的普通或罕见物品" % str(id))
+		if pool.count(id) > 1: found.append("star_pool 重复 " + str(id))
+	var homes := {}
+	for room: String in rooms:
+		var info: Dictionary = rooms[room]
+		for list: String in LISTS:
+			var ids = info.get(list, [])
+			var where := room + "." + list
+			if not ids is Array or (info.has(list) and ids.is_empty()):
+				found.append(where + " 应为非空的 id 数组，没有就不写")
+				continue
+			var tiers := {}
+			for id in ids:
+				if not id is String or not rows.has(id) or rows[id].kind != LISTS[list]:
+					found.append("%s 里的 %s 不是%s" % [where, str(id), "工具" if list == "tools" else "资料"])
+					continue
+				if ids.count(id) > 1: found.append("%s 重复 %s" % [where, id])
+				tiers[int(rows[id].rarity)] = true
+				homes[id] = true
+			var needed: bool = list == "tools" or info.get("role") == "archive" or info.get("stock", {}).get("paper", 0) > 0
+			if needed and tiers.size() < 3: found.append("%s 须有三档稀有度" % where)
+	for id: String in rows:
+		if rows[id].kind in ["tool", "paper"] and not homes.has(id): found.append(id + " 没有任何房间收")
+	return found
+
+# Each edit breaks one thing. The report must name it.
+func check_detection(source: Dictionary, rooms: Dictionary) -> void:
+	var edits := [
+		["saw 有未知字段 room", func(t, _r): t["items"].saw.room = "旧工具间"],
+		["saw 的 kind 不认识", func(t, _r): t["items"].saw.kind = "tools"],
+		["saw.rarity 应为 1、2、3", func(t, _r): t["items"].saw.rarity = 1.5],
+		["saw.name 应为非空文字", func(t, _r): t["items"].saw.name = 3.0],
+		["saw.uses 应为正整数", func(t, _r): t["items"].saw.uses = 2.5],
+		["saw.weight 应为正整数", func(t, _r): t["items"].saw.weight = 1500.5],
+		["saw.effect 应在 0 到 1 之间", func(t, _r): t["items"].saw.effect = 5.0],
+		["saw.time 应为正数", func(t, _r): t["items"].saw.time = 0.0],
+		["saw 缺少 base", func(t, _r): t["items"].saw.erase("base")],
+		["saw 的模板不存在", func(t, _r): t["items"].saw.base = "rusty_saws"],
+		["scissors 的图标不存在", func(t, _r): t["items"].scissors.icon = "shear.svg"],
+		["scissors 的模型不存在", func(t, _r): t["items"].scissors.model = "scissor.glb"],
+		["packing_2 的模型不存在", func(t, _r): t["items"]["packing_2"] = t["items"].packing],
+		["garter.once 只能在通用物品上写 true", func(t, _r): t["items"].garter.once = true],
+		["garter：share 只属于通用物品", func(t, _r): t["items"].garter.share = 100.0],
+		["capsule：share 只属于通用物品", func(t, _r): t["items"].capsule.erase("share")],
+		["capsule.share 应为非负整数", func(t, _r): t["items"].capsule.share = 2200.5],
+		["capsule.share 须能被 100 整除", func(t, _r): t["items"].capsule.share = 2250.0],
+		["第 2 档通用物品的 share 之和超过通用段", func(t, _r): t["items"].capsule.share = 3300.0],
+		["缺少物品 garter", func(t, _r): t["items"].erase("garter")],
+		["chances.bands 之和应为 10000", func(t, _r): t.chances.bands.tool = 1500.0],
+		["chances.bands.tool 须能被 100 整除", func(t, _r): t.chances.bands.tool = 1550.0],
+		["chances.bands 应依次为", func(t, _r): t.chances.bands.other = 0.0],
+		["chances.rarity 第 2 行之和应为 10000", func(t, _r): t.chances.rarity[1][0] = 5600.0],
+		["chances.placement[0][1] 须能被 100 整除", func(t, _r): t.chances.placement[0][1] = 1950.0],
+		["chances.placement 应为 3 行 3 列", func(t, _r): t.chances.placement.pop_back()],
+		["star_pool 里的 orb 不是可造的", func(t, _r): t.star_pool.append("orb")],
+		["star_pool 里的 shears 不是可造的", func(t, _r): t.star_pool.append("shears")],
+		["star_pool 里的 saws 不是可造的", func(t, _r): t.star_pool.append("saws")],
+		["star_pool 重复 saw", func(t, _r): t.star_pool.append("saw")],
+		["旧工具间.tools 里的 saws 不是工具", func(_t, r): r["旧工具间"].tools[0] = "saws"],
+		["旧工具间.papers 里的 saw 不是资料", func(_t, r): r["旧工具间"].papers.append("saw")],
+		["旧工具间.tools 应为非空的 id 数组", func(_t, r): r["旧工具间"].tools = "saw"],
+		["员工休息室.papers 应为非空的 id 数组", func(_t, r): r["员工休息室"].papers = []],
+		["旧工具间.tools 重复 saw", func(_t, r): r["旧工具间"].tools.append("saw")],
+		["员工休息室.tools 须有三档稀有度", func(_t, r): r["员工休息室"].tools.erase("shears")],
+		["员工休息室.papers 须有三档稀有度", func(_t, r): r["员工休息室"].stock.paper = 100.0],
+		["packing 没有任何房间收", func(_t, r):
+			for room in r.values():
+				if room.has("papers"): room.papers.erase("packing")]]
+	for edit in edits:
+		var table := source.duplicate(true)
+		var lists := rooms.duplicate(true)
+		edit[1].call(table, lists)
+		var found := problems(table, lists)
+		check(found.any(func(text: String): return text.begins_with(edit[0])), "没有指出「%s」，实际 %s" % [edit[0], found])
+	check(RoomsCheck.repeats('{"甲": {"uses": 1, "uses": 2}}') == ["重复书写 uses"], "重复的键须判红")
+	for broken in [null, {}, []]: check(not problems(broken, rooms).is_empty(), "空表须判红")
+
+func run() -> void:
+	var source := FileAccess.get_file_as_string(ITEMS)
+	var table = JSON.parse_string(source)
+	var rooms = JSON.parse_string(FileAccess.get_file_as_string(ROOMS))
+	var found := problems(table, rooms)
+	if table is Dictionary: found += RoomsCheck.repeats(source)
+	for text in found: check(false, text)
+	if found.is_empty(): check_detection(table, rooms)
+	print("Items: %d items, %d failures" % [table["items"].size() if table is Dictionary and table.get("items") is Dictionary else 0, failures])
+	quit(1 if failures else 0)
