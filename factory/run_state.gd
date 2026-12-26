@@ -428,7 +428,7 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	var spells: Array = p.build.loadout
 	if data.build.get("skill_revision",0) < Slots.SKILL_REVISION and p.build.skills.has(&"firearms"):
 		spells = p.Talents.spells_from_ids(data.build.spells)
-	var spell = p.Talents.find(cast.spell)
+	var spell = p.Talents.find(str(cast.spell))
 	if spell in p.Talents.BASICS + spells: p.casting = spell
 	p._paid_mana = 0
 	_put(p,CAST,cast)

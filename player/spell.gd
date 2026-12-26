@@ -9,7 +9,7 @@ enum Result { SUCCESS, FAILED, NO_METHOD, NO_MANA, INTERRUPTED, STARTED, NO_TARG
 @export var id := ""
 @export_flags("口部", "手部") var conditions := 0
 @export var require_both := false
-@export_range(0, 100) var mana_cost := 10
+@export_range(0, 100) var mana_cost := 0
 @export_range(0, 10) var slot_cost := 0
 @export var effect := Effect.PERCEPTION
 @export_range(0.0, 240.0, 0.1) var cooldown := 0.0
