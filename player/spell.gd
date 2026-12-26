@@ -35,8 +35,6 @@ enum Result { SUCCESS, FAILED, NO_METHOD, NO_MANA, INTERRUPTED, STARTED, NO_TARG
 @export var sound: AudioStream
 # Recording folder of the incantation. Empty keeps the common chant only.
 @export var voice: StringName
-# Leaves the incantation's speech card in its ordinary colours.
-@export var plain_card := false
 @export var tint := Color.WHITE
 
 @export_group("Numbers")

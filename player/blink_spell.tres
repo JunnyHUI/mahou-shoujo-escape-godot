@@ -19,6 +19,5 @@ aim_prompt = "点选闪现落点"
 artwork = ExtResource("3")
 sound = ExtResource("2")
 voice = &"blink"
-plain_card = true
 tint = Color(0.533333333, 0.929411765, 1, 1)
 reach = 1.5

@@ -18,7 +18,6 @@ brief = "使 {reach} 米内无遮挡的敌人眩晕，连续命中效果递减�
 symbol = &"dazzle"
 sound = ExtResource("2")
 voice = &"dazzle"
-plain_card = true
 tint = Color(1, 0.874509804, 0.541176471, 1)
 reach = 1.0
 stun_seconds = Array[float]([3.0, 1.5, 0.5, 0.0])

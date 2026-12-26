@@ -6,7 +6,7 @@ const BodyFont := preload("res://factory/art/fonts/body.otf")
 const Print := preload("res://factory/art/fonts/display.otf")
 const Accents := [Color("#94e5da"), Color("#ccbcff"), Color("#ffbbd1"), Color("#ff93ae")]
 const Talents := preload("res://player/talent_build.gd")
-static var SpellCues: Array = [&"chant"] + Talents.SPELLS.filter(func(spell): return spell.voice and not spell.plain_card).map(func(spell): return spell.voice)
+static var SpellCues: Array = [&"chant"] + Talents.SPELLS.filter(func(spell): return spell.voice).map(func(spell): return spell.voice)
 
 var words: String
 var speech: String
