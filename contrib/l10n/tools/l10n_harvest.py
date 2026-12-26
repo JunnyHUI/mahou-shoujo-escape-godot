@@ -7,6 +7,7 @@ Each --exe gives a label and the game executable to read; the harvest is written
 <outdir>/strings_<label>.tsv. Default outdir is ../data relative to this script.
 """
 import argparse
+import json
 import os
 import re
 import struct
@@ -119,6 +120,15 @@ for exe, label in EXES:
                 found += 1
         if found:
             files_with += 1
+    # Room descriptions live in the table instead of a script.
+    for e in ent.values():
+        if not e["path"].endswith("factory/rooms.json"):
+            continue
+        rooms = json.loads(blob[data + e["offset"]:data + e["offset"] + e["size"]].decode("utf-8"))
+        for info in rooms.values():
+            if "summary" in info:
+                cnt[info["summary"]] += 1
+                where[info["summary"]].add("rooms.json")
     lines = ["count\tlen\tfiles\tsource\ttext"]
     for s, n in cnt.most_common():
         lines.append("%d\t%d\t%d\t%s\t%s" % (n, len(s), len(where[s]), ",".join(sorted(where[s])[:3]), s))

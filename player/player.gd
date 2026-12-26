@@ -1,5 +1,6 @@
 extends CharacterBody2D
 
+const Rooms := preload("res://factory/rooms.gd")
 const Terms := preload("res://factory/terms.gd")
 
 enum Posture { STANDING, SITTING, SUPINE, CROUCHING }
@@ -102,7 +103,7 @@ func sync_skill_room() -> void:
 	_skill_position = position
 	var floor_node := get_node_or_null("../Floor")
 	if not floor_node or not floor_node.has_method("location_at"): return
-	var next := build.skill(&"home") if floor_node.location_at(position) in ["旧工具间","员工休息室"] else 0
+	var next := build.skill(&"home") if Rooms.info(floor_node.location_at(position)).has("home") else 0
 	if home_rank != next:
 		home_rank = next
 		_sync_stamina_limit()

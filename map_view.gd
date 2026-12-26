@@ -1,5 +1,6 @@
 extends Control
 
+const Rooms := preload("res://factory/rooms.gd")
 const Keys := preload("res://factory/key_bindings.gd")
 
 const ActorMarker := preload("res://player/marker.gd")
@@ -745,7 +746,7 @@ func _index_districts() -> void:
 	var xs := {bounds.position.x:true, bounds.end.x:true, cuts.x:true}
 	var ys := {bounds.position.y:true, bounds.end.y:true, cuts.y:true, cuts.z:true}
 	for patch in _floor_map.patches:
-		if patch.name == "环廊": continue
+		if patch.name == Rooms.HALL: continue
 		var room: Rect2 = patch.area
 		xs[room.position.x] = true
 		xs[room.end.x] = true
@@ -808,7 +809,7 @@ func _paint_plan() -> void:
 	var wall_width := 3.0 if compact else clampf(1.9 * scale_factor, 1.6, 4.0) / scale_factor
 	var door_width := 5.0 if compact else clampf(4.0 * scale_factor, 4.0, 8.0) / scale_factor
 	for f in layout.floors:
-		var fill := Color("#354655") if f[4] == "环廊" else Color("#435b67")
+		var fill := Color("#354655") if f[4] == Rooms.HALL else Color("#435b67")
 		_geometry.draw_rect(Rect2(f[0], f[1], f[2], f[3]), fill)
 	for wall in layout.walls:
 		_geometry.draw_line(Vector2(wall[0], wall[1]), Vector2(wall[2], wall[3]), Color("#a2b9c5"), wall_width)
@@ -839,7 +840,7 @@ func _room_label(label: String, point: Vector2, room_size: Vector2, player: Vect
 				at.x -= signf(path[2].x-path[1].x)*(room_size.x*.5+half.x+6)
 			else:
 				at.y += outward*(room_size.y*.5+half.y+6)
-		elif layout.has("exit_direction") and label=="基地大门":
+		elif layout.has("exit_direction") and label==Rooms.GATE:
 			at += layout.exit_direction*(room_size*.5+half+Vector2.ONE*6)
 		elif absf(relative.y) > .35:
 			at.y += signf(relative.y) * (room_size.y * .5 + half.y + 6)
@@ -1053,11 +1054,11 @@ func _paint_marks() -> void:
 		var labeled := {}
 		for f in layout.floors:
 			var room: String = f[4]
-			if room == "环廊" or labeled.has(room): continue
+			if room == Rooms.HALL or labeled.has(room): continue
 			var center := Vector2(f[0] + f[2] * 0.5, f[1] + f[3] * 0.5)
 			if not _known(center): continue
 			labeled[room] = true
-			var label: String = {"东侧出口":"东侧大门","出口":"基地大门"}.get(room,room)
+			var label: String = Rooms.gate_of(room)
 			_room_label(label, center, Vector2(f[2],f[3]) * _geometry.scale, p)
 		_district_names(t)
 	else:

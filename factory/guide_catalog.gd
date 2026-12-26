@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Rooms := preload("res://factory/rooms.gd")
 const Keys := preload("res://factory/key_bindings.gd")
 
 const Binding := preload("res://player/restraint.gd")
@@ -202,8 +203,8 @@ static func _items() -> Array:
 		[Loot.key_for("保险柜",&"safe_"),"保险柜","钥匙名称和保险柜一一对应。","开局放在其他房间的箱柜里。"],
 		[Loot.BindingKey,"普通拘束具锁","开锁后钥匙消耗。金属铐具会直接脱落，其他拘束具仍需解除。","箱柜内可找到。每轮无人机、拘束盒首次停机时有 80% 几率掉落。"],
 		[Loot.master_key(),"房门、保险柜、拘束具","开锁后消耗。刷卡门需要对应的钥匙卡。","每轮无人机、拘束盒首次停机时有 20% 几率掉落。铁男必定掉落。"],
-		[Loot.Vaults.card("监控室"),"监控室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英无人机。"],
-		[Loot.Vaults.card("档案室"),"档案室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英拘束盒。"],
+		[Loot.Vaults.card(Rooms.MONITOR),"监控室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英无人机。"],
+		[Loot.Vaults.card(Rooms.ARCHIVE),"档案室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英拘束盒。"],
 		[Loot.Card,"门禁","钥匙卡只对应卡面所写的门。离开基地需要找到基地大门钥匙卡。","基地大门钥匙卡在监控室的普通保险柜里。击败铁男时，若卡还在柜内，会随铁男掉落。其他门卡在别处的箱柜里。"]
 	]:
 		var key: Loot.Item = spec[0]

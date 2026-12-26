@@ -201,7 +201,7 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	if cue == Actor.NoiseCue.MONITOR: radius = Actor.Bells.MONITOR_RADIUS
 	radius *= 1.0 + Terms.factor("echo")
 	var fronts := _sound_zones.propagate(room, origin, radius)
-	if loud and room == "旧工具间" and _inspection_waiting():
+	if loud and room == Rooms.START and _inspection_waiting():
 		_inspection_left = maxf(0.0, _inspection_left - LOUD_INSPECTION_ADVANCE)
 	_investigate_at(origin, fronts, cue != Actor.NoiseCue.ALARM)
 	var wave := SoundWave.new()
@@ -268,7 +268,7 @@ func start_shift(point: Vector2, initial_alert: int, debug_factory := false, res
 	_scheduled_patrols = not debug_factory
 	cell.opened_by_player.connect(_cell_opened)
 	for vent: WallVent in get_parent().ducts:
-		if vent.room == "旧工具间":
+		if vent.room == Rooms.START:
 			_tool_vents.append(vent)
 			vent.grille_removed.connect(_grille_removed)
 	_radio = Transmission.new()
@@ -323,7 +323,7 @@ func _ambush_sites() -> PackedVector2Array:
 	var floor_map := $"../Floor"
 	var plan: Dictionary = floor_map.active_plan
 	var sites := PackedVector2Array()
-	var start: Vector2 = _doors_by_room["旧工具间"][0].global_position
+	var start: Vector2 = _doors_by_room[Rooms.START][0].global_position
 	var blocked: Array[Rect2] = []
 	for wall in plan.walls:
 		blocked.append(Rect2(Vector2(wall[0],wall[1]),Vector2(wall[2]-wall[0],wall[3]-wall[1])).abs().grow(13))

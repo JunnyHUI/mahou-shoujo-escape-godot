@@ -25,10 +25,6 @@ const TableLayout:=preload("res://factory/table_layout.gd")
 const Loot:=preload("res://factory_loot.gd")
 const MapPanel:=preload("res://map_view.gd")
 const Progress:=preload("res://player/escape_progress.gd")
-const ROOM_DETAILS:={
-	"监控室":"进门需刷卡。大门钥匙卡在普通保险柜里。",
-	"档案室":"进门需刷卡。"
-}
 const RunState := preload("res://factory/run_state.gd")
 var run_seed: int
 var vault_seed: int
@@ -121,13 +117,13 @@ func _enter_tree()->void:
 	var route := {}
 	for spec in floor_plan.active_plan.doors:
 		var door:Openable
-		if spec[3]=="旧工具间":
-			door=$Doors/CellOne
-			door.handle_side=1
-			door.body_push_enabled=true
-		elif spec[3]=="员工休息室":
-			door=$Doors/Storage
-		elif spec[3] in ["东侧大门","基地大门"]:
+		var info:=Rooms.info(spec[3])
+		if info.has("scene_door"):
+			door=get_node("Doors/"+info.scene_door)
+			if spec[3]==Rooms.START:
+				door.handle_side=1
+				door.body_push_enabled=true
+		elif Rooms.GATES.has(spec[3]):
 			door=$Doors/Exit
 			readers.append(door)
 		elif spec[4]=="转门":
@@ -156,17 +152,16 @@ func _enter_tree()->void:
 			door.lock_kind=Loot.room_lock_id(spec[3])
 		door.position=MapFloor.world(spec[0],spec[1])
 		door.rotation=PI/2 if spec[2] else 0.0
-		if spec[3]=="基地大门":
+		if spec[3]==Rooms.GATE:
 			door.rotation=Vector2.UP.angle_to(floor_plan.active_plan.exit_direction)
 		# Swing into the store rather than the narrow return in the south passage.
-		if door is HingedDoor and spec[3]=="暂存间" and not spec[2]:door.rotation+=PI
+		if door is HingedDoor and info.has("door_flip") and not spec[2]:door.rotation+=PI
 		door.double_sided_handle=true
 		door.collision_layer=7
-		door.set_meta(&"room",{"东侧大门":"东侧出口","基地大门":"出口"}.get(spec[3],spec[3]))
-		if spec[3]=="退件库":
-			route["side" if spec[2] else "main"]=door
-		elif spec[3]=="包装杂物间":
-			route["closet"]=door
+		door.set_meta(&"room",Rooms.behind(spec[3]))
+		match info.get("branch"):
+			"store": route["side" if spec[2] else "main"]=door
+			"closet": route["closet"]=door
 		_door_by_room[spec[3]]=door
 		new_doors[door]=spec[3]+" · "+spec[4]
 		if not door.get_parent():get_node("Doors").add_child(door)
@@ -181,14 +176,14 @@ func _ready()->void:
 		if gate != exit_gate:
 			gate.room_side = $Floor.room_side(gate)
 	for patch:Dictionary in $Floor.patches:
-		if patch.name=="旧工具间":
+		if patch.name==Rooms.START:
 			cell_bounds=patch.area
 			break
 	if debug_factory:
 		if resume_data.is_empty():
 			# Only the mouth reaches the high reader from the floor while standing.
 			var slot := Actor.Inventory.Slot.MOUTH
-			var card := Loot.access_card("基地大门" if layout_revision>=MapFloor.RANDOM_REVISION else "东侧大门",exit_gate.access_code)
+			var card := Loot.access_card(Rooms.GATE if layout_revision>=MapFloor.RANDOM_REVISION else Rooms.OLD_GATE,exit_gate.access_code)
 			player.inventory.receive(card,slot,player.held_height(slot),Actor.Item.Height.HIGH)
 		# Wait for the patrols to attach their child visuals before freeing them.
 		for unit in $Patrols.get_children():unit.free()
@@ -320,7 +315,7 @@ func _ready()->void:
 	miracle = Miracle.new()
 	miracle.install(self)
 	exit_gate.card_accepted.connect(hud.gate_accepted)
-	player.inventory.received.connect(hud.mission_pickup.bind(card_rooms.get("监控室",&"")))
+	player.inventory.received.connect(hud.mission_pickup.bind(card_rooms.get(Rooms.MONITOR,&"")))
 	if not resume_data.is_empty():
 		ready.connect(RunState.restore.bind(self),CONNECT_ONE_SHOT)
 	if resume_data.is_empty() or not resume_data.items.records.any(func(row):return row.size()>10 and row[10].get("needle",false)):
@@ -941,7 +936,7 @@ func make_ui()->void:
 func room_summary(room:String)->String:
 	var gate := _door_by_room.get(room) as AccessDoor
 	if gate and gate.free_passage:return "靠近时自动开门。"
-	return ROOM_DETAILS.get(room,"")
+	return Rooms.info(room).get("summary","")
 
 func _container_status(box:Fixture)->Array:
 	if box.searched:return [&"empty","已搜空"]
@@ -1161,7 +1156,7 @@ func _container_changed(fixture:Openable)->void:
 	var box:=fixture.get_parent() as Fixture
 	if not fixture.opened or not box or not box.searchable or box.opened_once:return
 	box.opened_once=true
-	if Terms.rank("chest") and Terms.count("chest")<2 and box.room!="旧工具间" and box.kind!="safe" and not box.passcode and not box.loot.any(func(item):return item.key_for!=&""):
+	if Terms.rank("chest") and Terms.count("chest")<2 and box.room!=Rooms.START and box.kind!="safe" and not box.passcode and not box.loot.any(func(item):return item.key_for!=&""):
 		if drop_rng.randf()<Terms.factor("chest"):
 			for site in [&"ankle",&"wrist",&"sole",&"toes"]:
 				if player.body.is_worn(site) or player.body.covered_for_tools(site): continue
