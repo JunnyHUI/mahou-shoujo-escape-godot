@@ -181,16 +181,16 @@ func themes() -> void:
 	check(spring.icon!=ItemCatalog.template(&"wire").icon and spring.inspect_model!=ItemCatalog.template(&"wire").inspect_model,"spring has unique art")
 	var found := false
 	seed(177)
-	for roll in 100:
-		found = found or Loot._reward("零件库",Item.Rarity.UNCOMMON,99).supply_id==&"spring"
-	check(found,"spring in parts store")
+	# Rooms come from the table, so moving the spring to another parts store keeps this green.
+	for room: String in ItemCatalog.rooms_of(&"spring"):
+		for i in 100: found = found or Loot._reward(room,Item.Rarity.UNCOMMON,99).supply_id==&"spring"
+	check(found,"spring in a room that lists it")
 	for id in ItemCatalog.ids("paper"):
-		var paper := ItemCatalog.make(id)
-		check(paper.inspect_model!=null and "档案室" in paper.stock_rooms,"file catalog "+paper.display_name)
+		check(ItemCatalog.make(id).inspect_model!=null,"file model "+id)
 	for room in Loot.ROOM_STOCK:
 		for tier in [1,2,3]:
 			if Loot.ROOM_STOCK[room].y:
-				var paper := Loot._reward(room,tier,12)
+				var paper := Loot._reward(room,tier,ItemCatalog.VIDEO_END)
 				check(paper.tier==tier and room in paper.stock_rooms,"local document "+room+str(tier))
 			var tool := Loot._reward(room,tier,99)
 			check(tool.tier==tier and room in tool.stock_rooms,"local tool "+room+str(tier))

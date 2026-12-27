@@ -91,7 +91,10 @@ func media_problems(steps) -> Array[String]:
 		return [where + " 应为至少两段 [警戒, 资料, 录像带]"]
 	var found: Array[String] = []
 	for i in steps.size():
-		for j in 3:
+		# The alert column is the alert level, kept to 0-100 by save_slots.gd; the other two are rates.
+		var alert = steps[i][0]
+		if not whole(alert) or alert < 0 or alert > 100: found.append("%s[%d][0] 应为 0 到 100 的整数" % [where, i])
+		for j in [1, 2]:
 			var value = steps[i][j]
 			if not whole(value) or value < 0 or value > 10000: found.append("%s[%d][%d] 应为 0 到 10000 的整数" % [where, i, j])
 	if not found.is_empty(): return found
@@ -145,6 +148,14 @@ func problems(table, rooms) -> Array[String]:
 			if needed and tiers.size() < 3: found.append("%s 须有三档稀有度" % where)
 	for id: String in rows:
 		if rows[id].kind in ["tool", "paper"] and not homes.has(id): found.append(id + " 没有任何房间收")
+	# 物品规则: every paper is filed in the archive room, which rooms.json marks with its role.
+	var archive := ""
+	for room: String in rooms:
+		if rooms[room].get("role") == "archive": archive = room
+	if archive.is_empty(): found.append("rooms.json 缺少 role 为 archive 的房间")
+	else:
+		for id: String in rows:
+			if rows[id].kind == "paper" and not rooms[archive].get("papers", []).has(id): found.append("%s 没有列进%s" % [id, archive])
 	return found
 
 # Each edit breaks one thing. The report must name it.
@@ -180,6 +191,7 @@ func check_detection(source: Dictionary, rooms: Dictionary) -> void:
 		["chances.common_media[1][1] 应为 0 到 10000 的整数", func(t, _r): t.chances.common_media[1][1] = 800.5],
 		["chances.common_media 首段须从警戒 0 起", func(t, _r): t.chances.common_media[0][0] = 10.0],
 		["chances.common_media 警戒须递增", func(t, _r): t.chances.common_media[2][0] = 20.0],
+		["chances.common_media[1][0] 应为 0 到 100 的整数", func(t, _r): t.chances.common_media[1][0] = 120.0],
 		["chances.common_media 末段须归零", func(t, _r): t.chances.common_media[-1][1] = 100.0],
 		["star_pool 里的 orb 不是可造的", func(t, _r): t.star_pool.append("orb")],
 		["star_pool 里的 shears 不是可造的", func(t, _r): t.star_pool.append("shears")],
@@ -190,8 +202,13 @@ func check_detection(source: Dictionary, rooms: Dictionary) -> void:
 		["旧工具间.tools 应为非空的 id 数组", func(_t, r): r["旧工具间"].tools = "saw"],
 		["员工休息室.papers 应为非空的 id 数组", func(_t, r): r["员工休息室"].papers = []],
 		["旧工具间.tools 重复 saw", func(_t, r): r["旧工具间"].tools.append("saw")],
-		["员工休息室.tools 须有三档稀有度", func(_t, r): r["员工休息室"].tools.erase("shears")],
-		["员工休息室.papers 须有三档稀有度", func(_t, r): r["员工休息室"].stock.paper = 100.0],
+		["员工休息室.tools 须有三档稀有度", func(_t, r): r["员工休息室"].tools = r["员工休息室"].tools.slice(0, 1)],
+		["员工休息室.papers 须有三档稀有度", func(t, r):
+			r["员工休息室"].stock.paper = 100.0
+			r["员工休息室"].papers = [t["items"].keys().filter(func(id): return t["items"][id].kind == "paper")[0]]],
+		["packing 没有列进档案室", func(_t, r):
+			for room in r.values():
+				if room.get("role") == "archive": room.papers.erase("packing")],
 		["packing 没有任何房间收", func(_t, r):
 			for room in r.values():
 				if room.has("papers"): room.papers.erase("packing")]]
