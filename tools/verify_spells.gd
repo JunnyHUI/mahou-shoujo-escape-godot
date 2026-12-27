@@ -186,12 +186,22 @@ func single_source() -> void:
 	var plain: int = p.dexterity_at(&"wrist") - Talents.MUSCLE.bonus
 	edited(Talents.MUSCLE, "bonus", 6, func(): return p.dexterity_at(&"wrist") == plain + 6, both.bind(Talents.MUSCLE))
 	p.muscle_active = false
+	# A charge spell's bar is full on the tick it is cast, counted in charges rather than seconds.
+	cast(Talents.MUSCLE)
+	magic._process(0)
+	var muscle_slot = magic.buttons[Talents.MUSCLE]
+	check(muscle_slot._remaining == muscle_slot._full, "刚施放的力量术，法术栏剩余条应满格")
 	edited(Talents.CALM, "duration", 13.0, func(): cast(Talents.CALM); return p.pleasure.calm_left == 13.0, func(): return both.call(Talents.CALM) + [magic._effect(Talents.CALM)])
 	# This cooldown starts when the effect ends.
 	edited(Talents.CALM, "cooldown", 33.0, func():
 		cast(Talents.CALM)
 		p.advance_condition(p.pleasure.calm_left)
 		return is_equal_approx(p.cooldown_left(Talents.CALM), p.spell_duration(Talents.CALM)), func(): return [page.call(Talents.CALM).facts["冷却"]])
+	# After the whole duration, only the field's retained share is left, not its complement.
+	p.pleasure.value = 50.0
+	cast(Talents.CALM)
+	p.advance_condition(Talents.CALM.duration)
+	check(is_equal_approx(p.pleasure.value, 50.0 * Talents.CALM.retain), "净心咒结束后应剩施法前快感的 %d%%" % roundi(Talents.CALM.retain * 100))
 	edited(Talents.DECOY, "duration", 77.0, func(): return encounter.decoy_duration() == 77.0, both.bind(Talents.DECOY))
 	# With the skill, the hint quotes the field plus the skill's own seconds.
 	p.build.skills = {&"projection": 1}
