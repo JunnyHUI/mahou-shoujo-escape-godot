@@ -79,6 +79,8 @@ func crossing(pair: Array, center: Vector2) -> void:
 		check(unit not in p.get_collision_exceptions(),"collision restored after cloak")
 		unit.position -= Vector2(4000,4000)
 	p.global_position = center
+	var field = current_scene.get_node("PatrolEncounter").field
+	field.advance(1.0/60)
 	var lead = pair[0]
 	lead.global_position = center - Vector2(50,0)
 	lead.rotation = 0
@@ -86,9 +88,13 @@ func crossing(pair: Array, center: Vector2) -> void:
 	lead.sound_origin = center
 	lead._look_time = 0.0
 	for tick in 47: lead._update_behavior(1.0/60)
-	check(lead.mode!=lead.Mode.CHASE,"reacquisition still requires spotting time")
+	check(lead.mode!=lead.Mode.CHASE and not field.pending,"reacquisition still requires spotting time")
 	lead._update_behavior(1.0/60)
-	check(lead.mode==lead.Mode.CHASE,"visible player can be targeted again")
+	field.advance(0.0)
+	check(field.unit==lead and lead.mode!=lead.Mode.CHASE,"visibility restored: inspection first")
+	field.resist(true)
+	check(lead.mode==lead.Mode.CHASE,"visible player can be targeted after resistance")
+	field.reset()
 	lead.disengage()
 	lead.position -= Vector2(4000,4000)
 	p.advance_condition(30.0)
@@ -142,7 +148,9 @@ func voluntary_exhaustion(e, center: Vector2) -> void:
 		unit._update_behavior(.49)
 		check(is_equal_approx(unit.spotted_for,.79) and unit.mode!=unit.Mode.CHASE,"exhaustion preserves partial sighting")
 		unit._update_behavior(.01)
-		check(unit.mode==unit.Mode.CHASE and not p.being_escorted,"normal chase at 0.8 seconds")
+		e.field.advance(0.0)
+		check(e.field.unit==unit and unit.mode!=unit.Mode.CHASE and not p.being_escorted,"inspection at 0.8 seconds")
+		e.field.reset()
 		unit.disengage()
 		p.recover_stamina(.1)
 		unit.rotation = PI
@@ -150,7 +158,9 @@ func voluntary_exhaustion(e, center: Vector2) -> void:
 		check(unit.spotted_for==0.,"exhausted target behind patrol stays unseen")
 		unit.rotation = 0.
 		unit._update_behavior(.8)
-		check(p.exhausted and unit.mode==unit.Mode.CHASE,"new sighting during passive recovery")
+		e.field.advance(0.0)
+		check(p.exhausted and e.field.unit==unit and not e.field.fighting and not e.awaiting_pickup(),"inspection during passive recovery")
+		e.field.reset()
 		unit.disengage()
 		unit.position -= Vector2(4000,4000)
 	p.stamina = p.stamina_limit

@@ -16,6 +16,7 @@ const WallVent := preload("res://factory/wall_vent.gd")
 const SlideDoor := preload("res://factory/door.gd")
 const HingedDoor := preload("res://factory/hinged_door.gd")
 const ESCORT_SPEED := 72.0
+const IRON_ESCORT_ALERT := 90
 const IRON_ESCORT_INSET := 0.10
 const DOOR_STANDOFF := 35.0
 const Turret := preload("res://factory/restraint_turret.gd")
@@ -1503,7 +1504,20 @@ func _recharge_for_custody() -> void:
 	# Arrival uses the new alert after capture. Earlier top-ups must not prefill it.
 	actor.recharge_motors(false, maxi(50, alert.value))
 
+func finish_iron_grip() -> void:
+	if try_iron_escort(true): return
+	# A completed grip is a capture even at full stamina. Skip the exhaustion-only dispatch.
+	var box := _nearest_box(actor.global_position)
+	if not box and security.make_space_for_box():
+		box = _spawn(Patrol.Kind.BOX)
+		box.reinforcement = true
+	if box:
+		_start_escort(box)
+	else:
+		iron_unit.release()
+
 func try_iron_escort(direct_hit := false) -> bool:
+	if alert.value < IRON_ESCORT_ALERT: return false
 	if not iron_unit or iron_unit.health <= 0 or iron_unit.down_left > 0 or iron_unit.is_queued_for_deletion():
 		return false
 	if not direct_hit:

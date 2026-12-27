@@ -1973,7 +1973,7 @@ Lv.%dに変更	Switch to Lv. %d	Lv.%dに変更
 战败后会怎样？	What happens after defeat?	敗北するとどうなる？
 战败后播放《关羽之歌》至收押完毕。	After defeat, "Song of Guan Yu" plays until detention is complete.	敗北後は収容が終わるまで《関羽の歌》を再生する。
 战败和收押时，震动装备按当前警戒值补电，最低补至 50%。查房时会充满并重新开启。检查替身不影响你。	On defeat and detention, vibration gear is recharged according to the current Alert, to at least 50%. During a room inspection it is fully charged and switched back on. Checking a decoy does not affect you.	敗北時と収容時、振動装備は現在の警戒値に応じて充電され、最低 50% まで補充される。部屋の検査時は満充電になり、再びオンになる。デコイの確認はあなたに影響しない。
-战败时，附近的铁男会优先押你回旧工具间，给你穿上Ⅱ型拘束衣。在小道里，铁男从路口拉不到你时，拘束盒会接手。	On defeat, a nearby Iron Man will first escort you back to the Old Tool Room and put you in a Type II straitjacket. In an alley, if Iron Man cannot reach you from the alley mouth, a Restraint Box takes over.	敗北時、近くの鉄男が優先的に旧工具室へ連行し、Ⅱ型拘束服を着せる。小道では、鉄男が路口から届かない場合、拘束ボックスが引き継ぐ。
+警戒达到 90 时，附近的铁男会亲自押你回旧工具间，给你穿上Ⅱ型拘束衣。警戒低于 90 或铁男够不到你时，由拘束盒押送。	At alert 90 or higher, a nearby Iron Man escorts you to the Old Tool Room and puts you in a Type II straitjacket. Below 90 or out of his reach, a Restraint Box takes over.	警戒度が90以上になると、近くの鉄男が旧工具室まで連行し、Ⅱ型拘束服を着せます。90未満のときや鉄男の手が届かない場所では、拘束ボックスが連行します。
 戴上了%s	Put on %s	%s を装着した
 戴上即锁	Locks when worn	装着と同時に施錠
 戴上即锁。小穴和后庭不能加装装备，内部装备无法取出。外置震动棒的快感减半。	Locks when worn. Equipment cannot be attached to the vagina or rear, and internal equipment cannot be removed. Pleasure from an external vibrator is halved.	装着と同時に施錠。膣と後孔には装備を追加できず、内部装備は取り出せない。外付けのバイブの快感は半分になる。
@@ -3991,17 +3991,17 @@ K9 收押。占用一格震动装备栏。	K9 custody. Uses one vibration slot.	
 指针进入绿区时按一下，成功后只发出小声。摔倒声和铃声照旧。没忍住时通常是大声，「呼吸不畅」时是中声。	Press once in the green zone to make a quiet sound. Falls and bells are unchanged. A miss is loud, or medium with labored breathing.	緑の範囲で一度押すと小音になります。転倒と鈴の音は変わりません。失敗時は大音、呼吸困難なら中音です。
 遇到巡卫一定会开战吗？	Do patrols always attack on sight?	巡回機に見つかると必ず戦闘になる？
 就地处置	On-site inspection	現場検査
-巡卫看清你需要 0.8 秒。手脚受限越多，越可能只在原地检查。多台巡卫同时发现你时，拘束盒优先。	Patrols need 0.8 s to recognize you. The more limited your limbs, the more likely they are to inspect you in place. Restraint boxes take priority when several patrols spot you.	巡回機の識別には0.8秒かかります。手足の制限が多いほどその場の検査になりやすく、複数が同時に発見すると拘束ボックスが優先されます。
+巡卫看清你需要 0.8 秒。即使满警戒，普通和精英巡卫也会先就地检查。多台巡卫同时发现你时，拘束盒优先。	Patrols take 0.8 s to identify you. Even at maximum alert, regular and elite patrols inspect you first. If several spot you at once, a Restraint Box takes priority.	巡回機があなたを識別するまでに0.8秒かかります。警戒度が最大でも、通常機と精鋭機はまずその場で検査します。複数の巡回機に同時に見つかると、拘束ボックスが優先されます。
 基础检查	Basic checks	基本検査
 巡卫靠近后，将松动的牵扯型装备收紧到佩戴时的紧度，给震动装备充满电并重新开启。基础检查不消耗处置点。	Patrols restore loose tension restraints to their original tightness, recharge vibrating gear and switch it back on. Basic checks cost no inspection points.	巡回機は緩んだ牽引型装備を装着時の締め具合に戻し、振動装備を充電して再起動します。基本検査では処置点を使いません。
 处置范围	Inspection budget	処置の範囲
 警戒达到 0、20、40、70、90、100 时，巡卫最多用 2、3、5、7、9、12 点。没收、上锁、收紧拘束具或调档用 1 点，追加一件用 2 点，升级用 3 点，追加包裹用 5 点。没有可做的操作就放行。	At alert 0/20/40/70/90/100, patrols have 2/3/5/7/9/12 points. Confiscation, locking, tightening or changing a setting costs 1, adding gear 2, upgrading 3 and wrapping 5. If no action applies, you may go.	警戒度0・20・40・70・90・100で処置点は最大2・3・5・7・9・12。没収・施錠・締め直し・段階変更は1点、装備追加は2点、強化は3点、包みの追加は5点。処置できなければ解放します。
 转入战斗	Entering combat	戦闘に移行
-普通巡卫对行动自由、轻度、中度、重度受限的目标，分别从 20、40、70、90 警戒开始追击。精英和警戒搜索各提高一档威胁。检查时主动攻击、加速逃离或当面继续挣脱、开锁，都会引发战斗。	Regular patrols pursue free, lightly, moderately or heavily restricted targets at alert 20, 40, 70 or 90 respectively. Elite units and active searches each raise threat by one tier. Attacking, sprinting away, struggling or picking locks in sight during a check starts combat.	通常の巡回機は自由・軽度・中度・重度の制限に対し警戒度20・40・70・90から追跡します。精鋭と警戒捜索で脅威が各1段階上がります。検査中の攻撃、加速逃走、目の前での抵抗や解錠で戦闘になります。
+主动攻击、检查时加速逃离或当面挣脱、开锁，都会引发战斗。遭到反抗的巡卫会记住你 60 秒。铁男发现你就会进攻。	Attacking starts combat. So does sprinting away, struggling or picking a lock in sight during an inspection. Patrols remember resistance for 60 s. Iron Man attacks on sight.	先に攻撃したり、検査中に走って逃げたり、目の前で拘束を解こうとしたり、解錠したりすると戦闘になります。抵抗された巡回機は60秒間あなたを覚えています。鉄男は発見次第攻撃します。
 处置中断	Interrupted check	検査中断
 处置中断后没有免检时间。巡卫从最后目击处开始警戒搜索。	An interrupted check grants no grace period. Patrols search from your last known position.	中断後は検査免除がなく、最後に目撃した場所から警戒捜索を開始します。
 放行	Release	解放
-实际用掉 0～2、3～5、6～8、9 点以上，分别免检 60、90、120、150 秒。还要离开巡卫视线 5 秒，才会再次检查。恢复手脚活动、脱下包裹、攻击或触发警报会提前结束免检。免检期间仍可能开战。	Spending 0–2, 3–5, 6–8 or 9+ points grants 60, 90, 120 or 150 s free of checks. Stay out of sight for 5 s before another check. Freeing limbs, removing wraps, attacking or triggering an alarm cancels this protection. Combat is still possible.	消費点が0～2・3～5・6～8・9以上なら、検査免除は60・90・120・150秒。再検査には視界外で5秒経つことも必要です。手足の解放、包みの解除、攻撃、警報で免除が切れます。免除中も戦闘は起こります。
+实际用掉 0～2、3～5、6～8、9 点以上，分别免检 60、90、120、150 秒。还要离开巡卫视线 5 秒，才会再次检查。恢复手脚活动、脱下包裹、攻击或触发警报会提前结束免检。	Spending 0–2, 3–5, 6–8 or 9+ points grants 60, 90, 120 or 150 s free of checks. Stay out of sight for 5 s before another check. Freeing limbs, removing wraps, attacking or triggering an alarm cancels this protection.	消費点が0～2・3～5・6～8・9以上なら、検査免除は60・90・120・150秒。再検査には視界外で5秒経つことも必要です。手足の解放、包みの解除、攻撃、警報で免除が切れます。
 巡逻路线	Patrol routes	巡回経路
 巡卫平时会穿过多个房间。开战或触发警报后，附近巡卫优先搜索事发地周围的房间。脱战后 30 秒内没有新警报就恢复日常巡逻。	Patrols cross several rooms. Combat or alarms draw nearby patrols to search surrounding rooms. Normal patrols resume 30 s after combat if no new alarm sounds.	巡回機は複数の部屋を通ります。戦闘や警報で付近の巡回機が現場周辺の部屋を捜索します。戦闘終了後30秒間警報がなければ通常巡回に戻ります。
 替身	Decoy	身代わり

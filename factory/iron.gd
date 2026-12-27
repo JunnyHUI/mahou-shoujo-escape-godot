@@ -617,7 +617,7 @@ func _update_behavior(delta: float) -> void:
 		controls.advance(delta)
 		if act == Act.HOLD and left<=0:
 			if capture>=100:
-				encounter._start_escort(self)
+				encounter.finish_iron_grip()
 			else: _cycle()
 		return
 	if act == Act.CHARGE:

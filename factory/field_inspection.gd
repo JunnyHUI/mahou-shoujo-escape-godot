@@ -5,7 +5,6 @@ const Actor := preload("res://player/player.gd")
 const Actions := preload("res://factory/field_actions.gd")
 const Binding := Actor.Body.Binding
 const BUDGET := [2,3,5,7,9,12]
-const HOSTILE_AT := [101,90,70,40,20]
 const CLEAR_SECONDS := 5.0
 const MEMORY_SECONDS := 60.0
 const SEARCH_SECONDS := 30.0
@@ -38,7 +37,6 @@ var search_left := 0.0
 var fighting := false
 var _seen := false
 var _behavior := ""
-var _previous_threat := -1
 var _sprint := false
 
 func _init(owner: Node) -> void:
@@ -70,26 +68,6 @@ static func restrictions(body) -> int:
 	if body.is_worn(Binding.SUIT_FRONT): flags |= SUIT
 	return flags
 
-# Rating runs only on confirmed sightings. Decorative equipment does not mask free limbs.
-func threat() -> int:
-	var body := actor.body
-	var arm := body.arm_grade
-	var leg := maxi(body.leg_grade(), int(body.feet_bound) * 2)
-	if not arm and not leg: return 4
-	var rating := 3
-	if arm == 3 and body.fully_bound: rating = 0
-	elif arm >= 2 and leg >= 1: rating = 1
-	elif arm >= 2 or leg >= 2 or (arm and leg): rating = 2
-	for slot in [&"wrist",&"fingers",&"palm",&"ankle",&"above_knee",&"below_knee",&"armbinder",Binding.SUIT_FRONT]:
-		var item := body.binding_at(slot)
-		if item and (item.state() == Binding.State.FAILING or (e._last_locks.get(slot,false) and not item.locked_at(slot))):
-			return mini(3,rating+1)
-	return rating
-
-func hostile(guard: Patrol, rating: int) -> bool:
-	var rank := mini(4, rating + int(guard.elite) + int(e._hunt_active))
-	return guard.retaliate_left > 0.0 or e.alert.value >= HOSTILE_AT[rank]
-
 func sheltered() -> bool:
 	return e._carrier != null or actor.being_escorted or e._room_door(actor.global_position) == e.cell
 
@@ -97,11 +75,12 @@ func sheltered() -> bool:
 func consider(guard: Patrol) -> bool:
 	_seen = true
 	if sheltered(): return true
-	if fighting or e.units.any(e._chasing_actor): return false
-	if unit or pending == guard: return true
-	var rating := threat()
-	if hostile(guard,rating) and (not latched or rating > _previous_threat or guard.retaliate_left > 0.0):
-		return false
+	if guard.retaliate_left > 0.0: return false
+	# Iron can attack on sight. His pursuit alone is not player resistance.
+	for other in e.units:
+		if e._chasing_actor(other) and (not other.iron or other.provoked_chase):
+			return false
+	if fighting or unit or pending == guard: return true
 	if record_left > 0.0 or latched or e.awaiting_pickup(): return true
 	if not pending or (guard.kind != pending.kind and guard.kind == Patrol.Kind.BOX) or (
 			guard.kind == pending.kind and guard.global_position.distance_squared_to(actor.global_position) < pending.global_position.distance_squared_to(actor.global_position)):
@@ -120,7 +99,6 @@ func _start(guard: Patrol) -> void:
 	stalled = 0.0
 	last_seen = actor.global_position
 	_behavior = _current_action()
-	_previous_threat = threat()
 	unit.disengage()
 	unit.pickup_target = null
 	if unit.kind == Patrol.Kind.DRONE: unit.flight_height = unit.Item.Height.MEDIUM
@@ -151,7 +129,6 @@ func _end(outcome := Finish.INTERRUPTED) -> void:
 		recorded = restrictions(actor.body)
 		latched = true
 		unseen = 0.0
-		_previous_threat = threat()
 	charged = false
 	done.clear()
 	e.visit_changed.emit()
@@ -357,7 +334,7 @@ func advance(delta: float) -> void:
 	if unit: _step(delta)
 	_sprint = false
 
-const STATE := ["record_left","recorded","latched","unseen","_previous_threat","search_left"]
+const STATE := ["record_left","recorded","latched","unseen","search_left"]
 const VISIT := ["points","remaining","spent","charged","delay","lost","stalled","last_seen","_behavior"]
 
 func snapshot(units: Array) -> Dictionary:
@@ -378,7 +355,6 @@ static func valid(shift: Dictionary) -> bool:
 	if not data.get("origin") is Vector2 or (data.origin != Vector2.INF and not data.origin.is_finite()): return false
 	if not _seconds(data,"record_left",150) or not _seconds(data,"search_left",SEARCH_SECONDS) or not _seconds(data,"unseen",CLEAR_SECONDS): return false
 	if not data.get("recorded") is int or data.recorded < 0 or data.recorded > 15 or not data.get("latched") is bool: return false
-	if not data.get("_previous_threat") is int or data._previous_threat < -1 or data._previous_threat > 4: return false
 	if data.inspector < 0: return true
 	if data.inspector in [shift.get("dispatch"),shift.get("visitor")] or shift.has("escort"): return false
 	var row = shift.units[data.inspector]

@@ -138,14 +138,15 @@ func check_door_chase(enc, unit: Patrol, south: HingedDoor) -> void:
 	actor.global_position = original
 	unit._update_behavior(1.0 / 60)
 	check(unit.spotted_for == 0.0, "lost sight resets spotting")
-	# An unrestrained player draws pursuit on sight from 20 alert.
 	enc.change_alert(maxi(0, 20 - enc.alert.value))
 	actor.global_position = door.to_global(Vector2(-3, -side * 39))
 	unit.rotation = unit.global_position.angle_to_point(actor.global_position)
 	for tick in 47: unit._update_behavior(1.0 / 60)
 	check(unit.mode != Patrol.Mode.CHASE, "no instant detection")
 	unit._update_behavior(1.0 / 60)
-	check(unit.mode == Patrol.Mode.CHASE, "acquire at doorway without provocation")
+	enc.field.advance(0.0)
+	check(enc.field.unit == unit and unit.mode != Patrol.Mode.CHASE, "inspect at doorway without provocation")
+	enc.field.reset()
 	unit.disengage()
 	unit.global_position = original
 	actor.global_position = original
@@ -385,10 +386,13 @@ func check_sighting_at_door(enc) -> void:
 		for tick in 100:
 			var was_open: bool = door.opened
 			drone._update_behavior(1.0/60)
+			enc.field.advance(1.0/60)
+			if enc.field.unit == drone: enc.field.resist(true)
 			if door.opened and not was_open: openings += 1
 			enc._close_passages()
 		check(openings==1 and drone.mode==Patrol.Mode.CHASE,"one opening while confirming workshop sighting")
 		check(door.to_local(drone.global_position).y*side>0,"pursuer crosses after confirming sighting")
+		enc.field.reset()
 		drone.disengage()
 		drone.global_position = door.to_global(Vector2(-3,side*75))
 		enc._close_passages()

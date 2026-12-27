@@ -54,12 +54,25 @@ func run() -> void:
 	p.apply_fitted_posture(p.Posture.STANDING,ORIGIN)
 	stage._relocate_player(ORIGIN)
 	p.force_update_transform()
-	check(not f.sheltered() and f.threat() == 4,"outside the cell and mobile")
+	check(not f.sheltered() and not p.body.arm_grade and not p.body.leg_grade(),"outside the cell and mobile")
 	for stage_index in 6:
 		e.alert.value = [0,20,40,70,90,100][stage_index]
 		check(Field.BUDGET[e.alert.security_stage] == [2,3,5,7,9,12][stage_index],"budget tier %d" % stage_index)
-		for rating in 5:
-			check(f.hostile(box,rating) == (e.alert.value >= [101,90,70,40,20][rating]),"threshold %d/%d" % [stage_index,rating])
+		for guard in [box,drone]:
+			var old_elite: bool = guard.elite
+			var cooldown: float = guard.sight_cooldown
+			for elite in [false,true]:
+				guard.elite = elite
+				guard.sight_cooldown = 1.0
+				for searching in [false,true]:
+					if searching: f.alarm(ORIGIN)
+					position_guard(guard,Vector2(30,0))
+					guard._update_behavior(.8)
+					f.advance(.01)
+					check(f.unit==guard and not f.fighting and f.remaining==Field.BUDGET[stage_index],"inspection first %s/%s/search %s" % [guard.title,e.alert.value,searching])
+					f.reset()
+			guard.elite = old_elite
+			guard.sight_cooldown = cooldown
 	for cost in 13:
 		check(Field.interval(cost)==[60,60,60,90,90,90,120,120,120,150,150,150,150][cost],"interval %d" % cost)
 	e.alert.value = 70
@@ -115,6 +128,9 @@ func run() -> void:
 	f.advance(Field.INTERVAL)
 	check(f.spent == 1 and wire in box.cargo and p.inventory.pockets[0] == pocket,"one nearby confiscation")
 	var snap: Dictionary = stage.RunState.capture(stage)
+	check(not snap.shift.field.has("_previous_threat"),"obsolete threat is no longer saved")
+	snap.shift.field._previous_threat = 4
+	check(Slots._can_restore(snap),"legacy threat is ignored")
 	var bad: Dictionary = snap.duplicate(true)
 	bad.shift.field.remaining += 1
 	check(not Slots._can_restore(bad),"forged budget rejected")
@@ -204,7 +220,7 @@ func run() -> void:
 	check(not f.unit and e._chasing_actor(drone) and e._hunt_active and drone.retaliate_left==60.0,"resistance becomes combat")
 	drone.disengage()
 	f.advance(.02)
-	check(not f.fighting and e._hunt_active and f.hostile(drone,0),"retaliation memory after disengagement")
+	check(not f.fighting and e._hunt_active and not f.consider(drone),"retaliation memory after disengagement")
 	f.reset()
 	check(not f.unit and not f.record_left and not e._hunt_active and not drone.retaliate_left,"custody reset")
 	f.alarm(ORIGIN)
@@ -225,7 +241,7 @@ func run() -> void:
 	box._update_behavior(.4)
 	check(not box.pursuing_decoy and not e._chasing_actor(box),"switch from copy requires normal recognition")
 	box._update_behavior(.4)
-	check(e._chasing_actor(box) and not f.pending,"unrestricted player enters combat at high alert")
+	check(not e._chasing_actor(box) and f.pending==box,"switching from a decoy starts inspection even at high alert")
 	e._dismiss_decoy()
 	box.disengage()
 	f.reset()
