@@ -1,6 +1,8 @@
 extends "res://tools/verify_dazzle.gd"
 
 const Build := preload("res://player/talent_build.gd")
+# Times one box is listed in an extra-drop call; the 0.04 remainder oracle walks the same count.
+const DROPS := 400
 
 func run() -> void:
 	var prefix := "user://media_%d_" % OS.get_process_id()
@@ -142,7 +144,6 @@ func check_empty_room_fallback(scene) -> void:
 # are equal every box gets what 0.04 gave it. One box is listed many times so that an extra roll would show.
 func check_weighted_paper(scene) -> void:
 	var odds: Array = Catalog.COMMON_MEDIA
-	var rows: Dictionary = Catalog._rows
 	var lists: Dictionary = Catalog._lists
 	Catalog.COMMON_MEDIA = [[0,10000,0],[100,0,0]]
 	var common: Array = Catalog.ids("paper").filter(func(id): return Catalog.rarity(id) == Loot.Item.Rarity.COMMON)
@@ -152,7 +153,7 @@ func check_weighted_paper(scene) -> void:
 		var own := not Catalog.local("paper",box.room,Loot.Item.Rarity.COMMON).is_empty()
 		if not groups.has(own): groups[own] = [box,common.slice(0,3 if own else 2)]
 	check(groups.has(true),"a room with common papers of its own")
-	# No room open to extra drops holds two common papers in the shipped lists, so a copy gives one three.
+	# A copy gives one room three common papers, so a share is visible whatever the shipped lists hold.
 	if groups.has(true):
 		var edited: Dictionary = lists.duplicate(true)
 		edited[groups[true][0].room]["paper"] = groups[true][1]
@@ -163,25 +164,24 @@ func check_weighted_paper(scene) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 7 ^ 0x4d45444941
 		var even: Array = []
-		for i in 400:
+		for i in DROPS:
 			rng.randf()
 			rng.randf()
 			even.append(forms[rng.randi()%forms.size()])
 			rng.randi_range(0,Loot.Skills.COMMON.size()-1)
 		# Any equal value counts as equal, not only the shipped one.
-		for weight in [1000.0,7.0]:
+		for weight in [1000,7]:
 			check(media_drops(scene,box,forms,forms.map(func(_id): return weight)) == even,"equal weights give 0.04's extra papers, room %s weight %d" % [box.room,weight])
 		for heavy in forms.size():
-			var tilted: Array = forms.map(func(_id): return 1000.0)
-			tilted[heavy] = 3000.0
+			var tilted: Array = forms.map(func(_id): return 1000)
+			tilted[heavy] = 3000
 			var share := 3.0/(forms.size()+2)
 			var seen := media_drops(scene,box,forms,tilted).count(forms[heavy])
-			check(absf(seen-400*share) <= 6.0*sqrt(400*share*(1.0-share)),"extra papers follow the weights, room %s: %s %d/400, expected %.0f" % [box.room,forms[heavy],seen,400*share])
-	Catalog._rows = rows
+			check(absf(seen-DROPS*share) <= 6.0*sqrt(DROPS*share*(1.0-share)),"extra papers follow the weights, room %s: %s %d/%d, expected %.0f" % [box.room,forms[heavy],seen,DROPS,DROPS*share])
 	Catalog._lists = lists
 	Catalog.COMMON_MEDIA = odds
 
-# The extra papers of one box listed 400 times, with these weights on the candidates in an edited copy of the table.
+# The extra papers of one box listed DROPS times, with these weights on the candidates in an edited copy of the table.
 func media_drops(scene, box, forms: Array, weights: Array) -> Array:
 	var kept: Dictionary = Catalog._rows
 	var edited: Dictionary = kept.duplicate(true)
@@ -189,7 +189,7 @@ func media_drops(scene, box, forms: Array, weights: Array) -> Array:
 	Catalog._rows = edited
 	box.loot.clear()
 	var boxes: Array = []
-	boxes.resize(400)
+	boxes.resize(DROPS)
 	boxes.fill(box)
 	Loot._add_common_media(boxes,scene.card_rooms,0,7)
 	Catalog._rows = kept

@@ -86,13 +86,15 @@ func rates() -> void:
 		else: violations += 1
 	check(violations == 0,"legacy guarantee survives gold and pays out once on purple")
 	check(guaranteed[0] > 0 and absf(float(guaranteed[0]) / (guaranteed[0]+guaranteed[1]) - 0.5) < 0.02,"legacy tape split")
-	# The table's weight decides which item of a rarity wins. Recordings, cards and stars stay pull for pull.
+	# The table's weight decides which item of a rarity wins; stars, recordings and cards stay pull for pull.
+	# Every listed prize is set to the same weight first, so the expected share holds whatever the shipped ones are.
 	var kept: Dictionary = Catalog._rows
-	var heavy: Array[StringName] = [Pool.COMMON[1],Pool.UNCOMMON[1]]
 	var runs: Array = []
 	for weight in [1000,9000]:
 		var tilted: Dictionary = kept.duplicate(true)
-		for id in heavy: tilted[id]["weight"] = weight
+		for names: Array in [Pool.COMMON,Pool.UNCOMMON]:
+			for id in names: tilted[id]["weight"] = 1000
+			tilted[names[1]]["weight"] = weight
 		Catalog._rows = tilted
 		rng.seed = 40517
 		var data := Pool.initial()
@@ -101,12 +103,12 @@ func rates() -> void:
 	var items: Array = Pool.COMMON+Pool.UNCOMMON
 	var rest: Array = runs.map(func(run): return run.map(func(r): return [r.stars,&"item" if r.id in items else r.id]))
 	check(rest[0]==rest[1],"weights leave stars, recordings and cards as they were")
-	for i in 2:
-		var names: Array = [Pool.COMMON,Pool.UNCOMMON][i]
+	for tier in [1,2]:
+		var names: Array = [Pool.COMMON,Pool.UNCOMMON][tier-1]
 		var won: Array = runs[1].filter(func(r): return r.id in names)
-		var share := float(won.filter(func(r): return r.id==heavy[i]).size())/won.size()
 		var expected := 9000.0/(9000+1000*(names.size()-1))
-		check(absf(share-expected)<.03,"rarity %d item share follows its weight: %.3f, expected %.3f" % [i+1,share,expected])
+		var share := float(won.filter(func(r): return r.id==names[1]).size())/won.size()
+		check(absf(share-expected)<.03,"rarity %d item share follows its weight: %.3f, expected %.3f" % [tier,share,expected])
 
 func economy() -> void:
 	var cfg := ConfigFile.new()

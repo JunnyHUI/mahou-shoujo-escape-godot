@@ -1,13 +1,12 @@
 extends RefCounted
 
-# Picks one candidate by weight. The entries stay separate on purpose: each spends a different number of random
-# calls, and 0.04 saves without a scene seed replay their draws, so merging them would change the restored items.
+# Picks one candidate by weight. The entries stay separate on purpose: they spend their random calls differently,
+# and 0.04 saves without a scene seed replay their draws, so merging them would change the restored items.
 # A null rng means the shared stream.
 
 # Equal weights take the plain pick: pick_random() on the shared stream, randi_range() on a given one.
 static func one(candidates: Array, weights: Array, rng: RandomNumberGenerator = null) -> Variant:
-	if weights.any(func(weight): return weight != weights[0]):
-		return proportional(candidates, weights, rng)
+	if _uneven(weights): return proportional(candidates, weights, rng)
 	if rng: return candidates[rng.randi_range(0, candidates.size() - 1)]
 	return candidates.pick_random()
 
@@ -19,9 +18,12 @@ static func proportional(candidates: Array, weights: Array, rng: RandomNumberGen
 # Picks with a number the caller already rolled, so it spends no random call. Equal weights count candidates,
 # not summed weights: that is the plain remainder 0.04 took.
 static func rolled(candidates: Array, weights: Array, number: int) -> Variant:
-	if weights.any(func(weight): return weight != weights[0]):
-		return _at(candidates, weights, number % _total(weights))
+	if _uneven(weights): return _at(candidates, weights, number % _total(weights))
 	return candidates[number % candidates.size()]
+
+# Whether any weight differs from the first; equal ones take the caller's own plain pick.
+static func _uneven(weights: Array) -> bool:
+	return weights.any(func(weight): return weight != weights[0])
 
 static func _total(weights: Array) -> int:
 	var total := 0
