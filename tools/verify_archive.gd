@@ -722,12 +722,14 @@ func pick_durability() -> void:
 	var wire = bag.pockets[0]
 	check(wire.wear_label()=="2/3","reload without stacking dexterity bonus")
 	var found := false
+	var full := true
 	for box in stage.containers:
 		for item in box.loot:
 			if item.supply_id==&"wire":
 				found = true
-				check(item.wear_label()=="3/3","generated wire has bonus")
+				full = full and item.wear_label()=="3/3"
 	check(found,"starting wire")
+	check(full,"generated wire has bonus")
 	var cargo := Progress.Cargo.new(bag,stage.exit_gate.access_code)
 	stage.report.present(stage.player.build.progress,cargo,0,0,true)
 	check(stage.report.entries.any(func(entry):return entry[2]=="耐久　2 / 3"),"show final wear with trait")

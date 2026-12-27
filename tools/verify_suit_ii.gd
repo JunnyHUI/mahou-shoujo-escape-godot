@@ -200,7 +200,7 @@ func _check_shards(stage,site) -> void:
 	b.equip_binding(&"suit",Kind.LATEX_SUIT_II)
 	suit = b.binding_at(&"suit")
 	var stack = Catalog.make(&"sharp_shard")
-	stack.stack_members.append(Catalog.make(Catalog.SHARDS.find_key(stack.rarity)))
+	stack.stack_members.append(Catalog.shard(stack.rarity))
 	stack.quantity = 2
 	var ground = stage.GroundPickup.new()
 	stage.get_node("GroundItems").add_child(ground)

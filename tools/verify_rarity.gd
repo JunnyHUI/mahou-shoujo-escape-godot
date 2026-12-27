@@ -15,6 +15,13 @@ const State := preload("res://factory/run_state.gd")
 var failures := 0
 var costs := 0
 
+# A script error ends its function early and reads as a pass, so count them.
+class Faults extends Logger:
+	var count := 0
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String, _editor_notify: bool, error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_SCRIPT: count += 1
+var faults := Faults.new()
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -292,11 +299,47 @@ func sweep(stage) -> void:
 			check(absf(totals[i][j]-count*p)<6*sqrt(count*p*(1-p)),"sample distribution")
 	print("500 rolls on ",ordinary.size()," containers: ",totals," empty archives: ",empty_archives)
 
+# 0.03-fix3/fix4 的旧格式档靠这些抽取重放还原物品，固定种子的整局布局逐件钉住；改表即红。
+const GOLDEN := {11: "bd80b3c5217343d90e74d38aa042f7002546a102c3c84d01ad6138671fa0bdad",
+	893: "36e66d96d97130939196716dffacd62618d3b68f9f4d0fdfa2e375bcdd50ef18"}
+
+func layout_key(item: Item) -> String:
+	return "/".join(PackedStringArray([String(item.supply_id), String(item.document_id), String(item.recording_id),
+		String(item.key_for), str(item.relic), "%d,%d,%d" % [item.rarity, item.tier, item.maximum_uses],
+		item.get_script().resource_path.get_file()]))
+
+# 走真实入口：局种子定下来后由场景自己铺箱，与旧格式存档重放同一条路径。
+func golden() -> void:
+	var play: String = ProjectSettings.get_setting_with_override("application/run/play_scene")
+	for sd in GOLDEN:
+		remove_meta(&"last_tool_duct")
+		set_meta(preload("res://factory/terms.gd").DRAFT_SEED, sd)
+		var stage = load(play).instantiate()
+		root.add_child(stage)
+		current_scene = stage
+		await physics_frame
+		var lines := PackedStringArray()
+		for box in stage.containers:
+			lines.append("%s|%s|%s" % [box.room, box.kind, " ".join(box.loot.map(layout_key))])
+		check("\n".join(lines).sha256_text() == GOLDEN[sd], "seed %d 的整局布局变了，旧格式存档会还原出别的物品" % sd)
+		remove_meta(preload("res://factory/terms.gd").DRAFT_SEED)
+		unload_current_scene()
+		await process_frame
+
+# 收押后补货偏本房：本房收的物品权重 12，别处收的 0.25。
+func restock() -> void:
+	var saw: Item = ItemCatalog.make(&"saw")
+	check(Loot._restock_weight(saw, "旧工具间") == 12.0 and Loot._restock_weight(saw, "档案室") == 0.25, "本房工具补货权重")
+	var ledger: Item = ItemCatalog.make(&"ledger")
+	check(Loot._restock_weight(ledger, "退件库") == 12.0 and Loot._restock_weight(ledger, "旧工具间") == 0.25, "本房资料补货权重")
+
 func run() -> void:
+	OS.add_logger(faults)
 	key_stacks()
 	inventory()
 	presentation()
 	themes()
+	restock()
 	var play: String = ProjectSettings.get_setting_with_override("application/run/play_scene")
 	var stage = load(play).instantiate()
 	stage.get_node("Player").build.points=Vector3i(4,3,5)
@@ -341,8 +384,11 @@ func run() -> void:
 		check_stock(box)
 		check(not box.loot.has(copy) and not copy.stack_members.any(func(member):return box.loot.has(member)),"no duplicated recording")
 	sweep(stage)
+	await golden()
 	unload_current_scene()
 	await process_frame
 	await create_timer(0.6).timeout
+	OS.remove_logger(faults)
+	check(faults.count == 0, "%d 处脚本错误（检查没跑到）" % faults.count)
 	print("RARITY failures ",failures)
 	quit(int(failures>0))

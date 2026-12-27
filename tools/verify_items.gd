@@ -213,6 +213,26 @@ func check_draws() -> void:
 	catalog._rows = kept
 	check(plain > 60 and plain < 140 and weighted > 190, "表里的 weight 须进入箱内抽取：不写时 %d/200，写大后 %d/200" % [plain, weighted])
 
+# Band edges, read-only lists and one uneven-weight sequence. Old saves replay these draws, so each is pinned.
+func check_catalog() -> void:
+	var catalog = load("res://items/catalog.gd")
+	var draw = load("res://items/draw.gd")
+	for edge in [[2, 0, &"capsule"], [2, 21, &"capsule"], [2, 22, &"binding_key"], [2, 38, &"binding_key"], [2, 39, &""],
+			[3, 0, &"orb"], [3, 11, &"orb"], [3, 12, &"dagger"], [3, 23, &"dagger"], [3, 24, &""], [1, 0, &""]]:
+		check(catalog.general_at(edge[0], edge[1]) == edge[2], "通用段 %d/%d 应为 %s" % [edge[0], edge[1], edge[2]])
+	check(catalog.general_at(2, -1) == &"", "通用段负偏移应为空")
+	check(catalog.ids("tool").is_read_only() and catalog.ids("paper").is_read_only(), "名单应只读")
+	check(catalog.local("tool", "旧工具间", 1).is_read_only(), "本房名单应只读")
+	check(catalog.weights(catalog.ids("tool")).is_read_only(), "权重名单应只读")
+	check(catalog.pool(1).is_read_only() and catalog.pool(2).is_read_only(), "星辉池名单应只读")
+	check(catalog.rooms_of(&"saw").is_read_only(), "房间归属应只读")
+	check(catalog.ODDS.is_read_only() and catalog.ODDS[0].is_read_only(), "概率表应只读")
+	check(catalog._rows.is_read_only(), "物品行字典应只读")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var drawn := range(40).map(func(_i): return draw.proportional(["a", "b", "c"], [2, 3, 5], rng))
+	check("".join(drawn) == "ccbcccbabaabaaccbacabcacbbcbcaaacbacccaa", "不等权抽取序列应固定")
+
 func run() -> void:
 	var source := FileAccess.get_file_as_string(ITEMS)
 	var table = JSON.parse_string(source)
@@ -223,5 +243,6 @@ func run() -> void:
 	if found.is_empty():
 		check_detection(table, rooms)
 		check_draws()
+		check_catalog()
 	print("Items: %d items, %d failures" % [table["items"].size() if table is Dictionary and table.get("items") is Dictionary else 0, failures])
 	quit(1 if failures else 0)
