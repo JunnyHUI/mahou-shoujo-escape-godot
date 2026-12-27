@@ -1,7 +1,7 @@
 extends RefCounted
 
-# Picks one candidate by weight. The three entries stay separate on purpose: each spends a different number of
-# random calls, and 0.04 saves without a scene seed replay their draws, so merging them would change the restored items.
+# Picks one candidate by weight. The entries stay separate on purpose: each spends a different number of random
+# calls, and 0.04 saves without a scene seed replay their draws, so merging them would change the restored items.
 # A null rng means the shared stream.
 
 # Equal weights take the plain pick: pick_random() on the shared stream, randi_range() on a given one.
@@ -13,12 +13,26 @@ static func one(candidates: Array, weights: Array, rng: RandomNumberGenerator = 
 
 # One roll over the summed integer weights, even when they are all equal.
 static func proportional(candidates: Array, weights: Array, rng: RandomNumberGenerator = null) -> Variant:
+	var total := _total(weights)
+	return _at(candidates, weights, rng.randi_range(0, total - 1) if rng else randi_range(0, total - 1))
+
+# Picks with a number the caller already rolled, so it spends no random call. Equal weights count candidates,
+# not summed weights: that is the plain remainder 0.04 took.
+static func rolled(candidates: Array, weights: Array, number: int) -> Variant:
+	if weights.any(func(weight): return weight != weights[0]):
+		return _at(candidates, weights, number % _total(weights))
+	return candidates[number % candidates.size()]
+
+static func _total(weights: Array) -> int:
 	var total := 0
 	for weight: int in weights: total += weight
-	var roll := rng.randi_range(0, total - 1) if rng else randi_range(0, total - 1)
+	return total
+
+# The candidate covering this point of the summed weights.
+static func _at(candidates: Array, weights: Array, point: int) -> Variant:
 	for i in candidates.size():
-		roll -= weights[i]
-		if roll < 0: return candidates[i]
+		point -= weights[i]
+		if point < 0: return candidates[i]
 	return candidates.back()
 
 # One float roll per candidate, the latest winner stays.

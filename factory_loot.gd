@@ -176,7 +176,7 @@ static func _add_common_media(bins:Array,gates:Dictionary,alert:int,run_seed:int
 			var forms:=Catalog.local("paper",box.room,Item.Rarity.COMMON)
 			# A room with no common paper of its own takes one of the two first common forms.
 			if forms.is_empty(): forms=Catalog.ids("paper").filter(func(id):return Catalog.rarity(id)==Item.Rarity.COMMON).slice(0,2)
-			box.loot.append(Catalog.make(forms[form_index%forms.size()]))
+			box.loot.append(Catalog.make(Draw.rolled(forms,Catalog.weights(forms),form_index)))
 		if tape:
 			box.loot.append(Catalog.recording(Skills.COMMON[skill_index],Item.Rarity.COMMON))
 
