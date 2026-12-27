@@ -373,6 +373,7 @@ static func _can_restore(data: Dictionary) -> bool:
 	for row in items.records:
 		if not row is Array or row.size() < 8 or not _valid_ids(row[3],items.records.size()): return false
 		if row.size() >= 10 and row[9] and not (Items.Loot.RECORDINGS.has(row[9]) or Items.Loot.LEGACY_RECORDINGS.has(row[9])): return false
+		if row.size() >= 10 and row[8] and not Items.Loot.FILES.map(func(file): return file[0]).has(row[8]): return false
 		if row.size() <= 10: continue
 		if not row[10] is Dictionary: return false
 		if row[10].has("shard"):
@@ -385,7 +386,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		if row[10].has("tool") and row[10].tool not in Progress.Pool.TOOLS: return false
 	if not items.ground is Array or not items.sites is Array: return false
 	for spot in items.ground + items.sites:
-		if not spot is Array or spot.is_empty(): return false
+		if not spot is Array or spot.size() < 2: return false
 	if not _valid_ids(items.ground.map(func(drop): return drop[0]),items.records.size()): return false
 	# An empty crevice stores zero.
 	if not _valid_ids(items.sites.map(func(site): return site[0]).filter(func(id): return not is_same(id,0)),items.records.size()): return false
