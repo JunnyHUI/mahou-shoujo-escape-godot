@@ -6,6 +6,7 @@ const Kind := Binding.Kind
 const Atlas := preload("res://factory/art/commands/gear_marks.svg")
 enum Mark { BELT, ROPE, CUFFS, COLLAR, GAG, MASK, ZIP, SLEEVE, SHOE, TAPE, RING, EGG, HARNESS, STRAP, SHOULDER, CLOTH, TURN, BODY, HEAD, TORSO, LEGS, HEART }
 const ByKind := {
+	Kind.K9_FRONT: Mark.SLEEVE, Kind.K9_HIND: Mark.LEGS, Kind.K9_TAIL: Mark.EGG,
 	Kind.BELT:Mark.BELT, Kind.FINE_BELT:Mark.STRAP, Kind.REINFORCEMENT_BELT:Mark.BELT,
 	Kind.ROPE:Mark.ROPE, Kind.FINE_ROPE:Mark.ROPE, Kind.UPPER_ROPE:Mark.ROPE, Kind.CROTCH_ROPE:Mark.ROPE,
 	Kind.HANDCUFFS:Mark.CUFFS, Kind.FINGER_CUFFS:Mark.CUFFS, Kind.TOE_CUFFS:Mark.CUFFS,

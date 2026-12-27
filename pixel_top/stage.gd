@@ -46,6 +46,7 @@ func _ready()->void:
 		cover.add_to_group(&"survey_fixtures")
 		add_child(cover)
 		scenery.append(cover)
+	var placed := {}
 	for entry in $Floor.active_plan.furnishings:
 		var kind: String = entry[0]
 		if kind == "cot": continue
@@ -79,6 +80,13 @@ func _ready()->void:
 		sprite.scale = Vector2.ONE * minf(fit.x, fit.y)
 		furnishing.add_child(sprite)
 		add_child(furnishing,true)
+		if kind in SceneFurnishing.Surface.FACES:
+			# Repeated props share a model. Only the aisle-facing copy gets a working surface.
+			var copy: int = placed.get(kind,0)
+			placed[kind] = copy + 1
+			if copy == (1 if kind == "parts-bins" else 0):
+				furnishing.surface = SceneFurnishing.Surface.new()
+				furnishing.surface.setup(furnishing,$Floor)
 		if furnishing is Stool: move_child(furnishing, player.get_index())
 		scenery.append(furnishing)
 

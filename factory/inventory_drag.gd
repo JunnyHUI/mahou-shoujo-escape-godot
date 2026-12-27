@@ -114,6 +114,7 @@ func _on_ground(point: Vector2) -> bool:
 func _destination(point: Vector2, data: Variant, slot: int) -> int:
 	if data != item or actor.inventory.drag_item(source) != item or actor.locked or get_tree().paused:
 		return INVALID
+	if actor.recovery_stage() < Actor.Recovery.ACTION: return INVALID
 	if slot >= 0:
 		if Actor.Inventory.is_thigh(slot) or Actor.Inventory.is_thigh(source):
 			return slot if actor.can_move_thigh(source,slot) else INVALID

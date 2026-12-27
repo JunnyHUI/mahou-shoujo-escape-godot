@@ -52,5 +52,13 @@ func run() -> void:
 			check(sheet.displayed_strength == actor.strength_at(slot), "strength " + slot)
 			check(sheet.displayed_dexterity == actor.dexterity_at(slot), "dexterity " + slot)
 			check(sheet.strength_readout.last_values.x == actor.personal_strength_at(slot), "personal strength " + slot)
+	var stamina = current_scene.get_node("Overlay/Location").console.endurance
+	actor.stamina = 0.0
+	for row in [[0.0,10.0/actor.stamina_limit],[10.0,0.20],[0.20*actor.stamina_limit,0.35],[0.35*actor.stamina_limit,0.50],[0.5*actor.stamina_limit,0.50]]:
+		actor.stamina = row[0]
+		check(stamina.warning and is_equal_approx(stamina.threshold,row[1]), "stamina: next threshold uses original marker " + str(row[0]))
+		check(stamina.tooltip_text == actor.body.Status.NEXT_RECOVERY[actor.recovery_stage()], "stamina: matching tooltip")
+	actor.stamina += 0.01
+	check(not stamina.warning and stamina.tooltip_text == stamina.caption, "stamina: original gauge after recovery")
 	print("HUD REFRESH ",checks," checks ",errors," errors")
 	quit(int(errors > 0))

@@ -2,6 +2,7 @@ extends RefCounted
 
 const Item := preload("res://items/item.gd")
 enum Slot { MOUTH, LEFT_HAND, RIGHT_HAND, FEET }
+enum FootMode { FREE, SOLE_BOUND, TOES_BOUND, DISABLED }
 enum Part { MOUTH, HANDS, FEET }
 const PART_BY_SLOT := [Part.MOUTH, Part.HANDS, Part.HANDS, Part.FEET]
 const LABELS := ["口部", "左手", "右手", "足部"]
@@ -12,8 +13,11 @@ signal pocket_used
 signal changed
 signal swapped(source: Slot, destination: Slot)
 signal feet_occupancy_changed
+signal foot_overflow(item: Item)
 var selected := DEFAULT_SLOT
-var feet_enabled := true
+var foot_mode := FootMode.FREE
+var feet_enabled: bool:
+	get: return foot_mode != FootMode.DISABLED
 var mouth_enabled := true
 var hand_capacity := 2
 var handle_slot := -1
@@ -75,12 +79,17 @@ func drag_item(slot: int) -> Item:
 	var index := slot - Slot.size()
 	return pockets[index] if index < pockets.size() else null
 
+func can_move_pocket_item(source: int, destination: int) -> bool:
+	var item := drag_item(source)
+	var target := drag_item(destination)
+	if not item or not _fits_slot(destination, item, target != null): return false
+	return not target or can_stack(target, item)
+
 func move_pocket_item(source: int, destination: int, height_at: int) -> void:
+	if not can_move_pocket_item(source, destination): return
 	var old_feet := feet_occupied()
 	var item := drag_item(source)
 	var target := drag_item(destination)
-	if target and not can_stack(target, item):
-		return
 	if source >= Slot.size():
 		pockets[source - Slot.size()] = null
 	else:
@@ -112,6 +121,22 @@ func slot_enabled(slot: Slot) -> bool:
 		Slot.FEET: return feet_enabled
 	return slot == Slot.MOUTH and mouth_enabled
 
+func can_use_slot(slot: Slot, toes_suffice := false) -> bool:
+	if slot != Slot.FEET: return slot_enabled(slot)
+	return foot_mode == FootMode.FREE or (toes_suffice and foot_mode == FootMode.SOLE_BOUND)
+
+func can_install(slot: Slot) -> bool:
+	if not can_use_slot(slot, true): return false
+	var item := item_at(slot)
+	return item != null and item.installable
+
+static func _rare_consumable(item: Item) -> bool:
+	return item.rarity == Item.Rarity.RARE and not item.reusable and item.category() in [Item.Category.TOOL, Item.Category.KEY]
+
+func _fits_slot(slot: int, item: Item, merging := false) -> bool:
+	if slot != Slot.FEET or foot_mode == FootMode.FREE or not item: return true
+	return feet_enabled and not merging and item.quantity == 1 and not _rare_consumable(item)
+
 func slot_label(slot: Slot) -> String:
 	return "双手" if is_hand(slot) and hand_capacity < 2 else LABELS[slot]
 
@@ -125,13 +150,13 @@ func select_next(direction := 1) -> void:
 			select(next)
 			return
 
-func set_limits(hands: int, feet: bool, mouth: bool) -> Array[Item]:
+func set_limits(hands: int, feet: FootMode, mouth: bool) -> Array[Item]:
 	var dropped: Array[Item] = []
-	if hand_capacity == hands and feet_enabled == feet and mouth_enabled == mouth:
+	if hand_capacity == hands and foot_mode == feet and mouth_enabled == mouth:
 		return dropped
 	var had_foot_item := feet_occupied()
 	hand_capacity = hands
-	feet_enabled = feet
+	foot_mode = feet
 	mouth_enabled = mouth
 	if hands == 1:
 		# When hands merge, keep the gripping hand's item before the selected one.
@@ -148,6 +173,14 @@ func set_limits(hands: int, feet: bool, mouth: bool) -> Array[Item]:
 		if _contents[slot] and not slot_enabled(slot):
 			dropped.append(_contents[slot])
 			_contents[slot] = null
+	var foot_item := _contents[Slot.FEET]
+	if foot_item and not _fits_slot(Slot.FEET, foot_item):
+		if _rare_consumable(foot_item):
+			_contents[Slot.FEET] = null
+			foot_overflow.emit(foot_item)
+		else:
+			# detach_key keeps the original item and returns the remaining stack.
+			foot_overflow.emit(foot_item.detach_key(foot_item))
 	if not slot_enabled(selected):
 		for slot in [Slot.LEFT_HAND, Slot.MOUTH, Slot.FEET]:
 			if slot_enabled(slot):
@@ -180,7 +213,7 @@ func moves_to_side(slot: Slot) -> bool:
 	return slot == Slot.FEET and not feet_enabled
 
 func can_hold_handle(slot: int) -> bool:
-	return handle_slot < 0 and slot_enabled(slot) and (is_hand(slot) or item_at(slot) == null)
+	return handle_slot < 0 and can_use_slot(slot) and (is_hand(slot) or item_at(slot) == null)
 
 func hold_handle(slot: int) -> bool:
 	if not can_hold_handle(slot):
@@ -193,7 +226,8 @@ func release_handle() -> void:
 	handle_slot = -1
 	changed.emit()
 
-func use_held(slot: int) -> void:
+func use_held(slot: int, toes_suffice := false) -> void:
+	if slot < Slot.size() and not can_use_slot(slot, toes_suffice): return
 	var item := drag_item(slot)
 	item.use_once()
 	if item.remaining_uses <= 0 and slot >= Slot.size():
@@ -226,6 +260,22 @@ func custody_protection(rank: int, rng: RandomNumberGenerator) -> Array[int]:
 		while keep.size() > rank: keep.remove_at(rng.randi_range(0,keep.size()-1))
 	return keep
 
+func confiscate_one(include_thighs: bool) -> Item:
+	# A field search takes one physical item, never an entire stack or a pocket.
+	for thigh in [false, true]:
+		if thigh and not include_thighs: break
+		var slots := thighs if thigh else _contents
+		for i in slots.size():
+			var item := slots[i]
+			if not item: continue
+			slots[i] = item.detach_key(item)
+			if not slots[i]:
+				if thigh: thigh_load_changed.emit(thigh_count())
+				elif i == Slot.FEET: feet_occupancy_changed.emit()
+			changed.emit()
+			return item
+	return null
+
 func confiscate(include_pockets := true, keep: Array[int] = []) -> Array[Item]:
 	var seized := empty_thighs()
 	var had_feet := feet_occupied()
@@ -256,7 +306,16 @@ func remove_at(slot: Slot, member: Item = null) -> Item:
 func item_at(slot: Slot) -> Item:
 	return _contents[slot]
 
+func can_swap_held(source: Slot, destination: Slot) -> bool:
+	if source == destination or destination == handle_slot or not slot_enabled(destination): return false
+	var moving := item_at(source)
+	var returning := item_at(destination)
+	if can_stack(returning, moving):
+		return _fits_slot(destination, moving, true)
+	return _fits_slot(destination, moving) and _fits_slot(source, returning)
+
 func swap_held(source: Slot, destination: Slot, source_height: int, destination_height: int) -> void:
+	if not can_swap_held(source, destination): return
 	# Publish only after both contents, their heights and the active slot agree.
 	var had_foot_item := feet_occupied()
 	var moving := _contents[source]
@@ -303,7 +362,7 @@ func stack_slot(item: Item, reserved_mana := 0) -> int:
 			if can_stack(pockets[i], item):
 				return Slot.size() + i
 	for i in _contents.size():
-		if can_stack(_contents[i], item):
+		if can_use_slot(i) and can_stack(_contents[i], item):
 			return i
 	return -1
 
@@ -312,7 +371,7 @@ func _accepts(slot: Slot, stack: int) -> bool:
 	return slot_enabled(slot) and handle_slot != slot and (_contents[slot] == null or slot == stack or stack >= Slot.size())
 
 func can_receive(slot: Slot, item: Item, reserved_mana := 0) -> bool:
-	return _accepts(slot, stack_slot(item, reserved_mana))
+	return _fits_slot(slot, item) and _accepts(slot, stack_slot(item, reserved_mana))
 
 # A container or spell can supply a different contact height without changing the item.
 func receive(item: Item, slot: Slot, held_height: int, source_height := -1, reserved_mana := 0) -> bool:
@@ -320,7 +379,7 @@ func receive(item: Item, slot: Slot, held_height: int, source_height := -1, rese
 		return false
 	var existing := stack_slot(item, reserved_mana)
 	var height := item.height if source_height < 0 else source_height
-	if not _accepts(slot, existing) or (height & held_height) == 0:
+	if not _fits_slot(slot, item) or not _accepts(slot, existing) or (height & held_height) == 0:
 		return false
 	if existing >= 0:
 		_merge_stack(drag_item(existing), item)

@@ -193,7 +193,12 @@ func _initialize()->void:
 			if rule[3][i][0].ends_with("%"):
 				check(is_equal_approx(Terms.factor(key),float(rule[3][i][0].trim_suffix("%"))*.01),"factor "+key)
 		selected[key]=rule[3].size()
-	check(Terms.valid(selected),"all clause levels structurally valid")
+	check(not Terms.valid(selected),"K9 rejects conflicting sleeve and suit")
+	var compatible := selected.duplicate()
+	for key in Terms.K9Terms.CONFLICTS: compatible.erase(key)
+	check(Terms.valid(compatible),"all compatible K9 clauses")
+	selected.erase(Terms.K9Terms.KEY)
+	check(Terms.valid(selected),"all base clause levels structurally valid")
 	check(not Terms.valid({"rest":6}) and not Terms.valid({"unknown":1}),"invalid terms")
 	Terms.install(selected)
 	check(Terms.danger==Terms.points(selected) and Terms.danger>20,"all danger counts")

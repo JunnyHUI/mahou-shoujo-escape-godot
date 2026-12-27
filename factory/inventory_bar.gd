@@ -639,6 +639,10 @@ func _refresh() -> void:
 			line = "握住把手\n" + line if item else "把手"
 		if holding_bell: line = "按住铃铛"
 		var location := inventory.slot_label(slot)
+		if slot == Inventory.Slot.FEET:
+			match inventory.foot_mode:
+				Inventory.FootMode.SOLE_BOUND: location += tr(" · 限 1 件，可装入墙缝")
+				Inventory.FootMode.TOES_BOUND: location += tr(" · 限 1 件，仅可携带")
 		buttons[slot].accessibility_name = location + (" " + item.inventory_label() if item else "")
 		buttons[slot].tooltip_text = location + (" · " + line if line else (" · 空栏" if enabled else " · 不可用"))
 		if slot == inventory.selected:
@@ -717,6 +721,8 @@ func _sync_transfer(refresh_targets := false) -> void:
 	if equip.visible:
 		equip.disabled = not player.can_equip_garter()
 		equip.tooltip_text = "大腿根已占用" if player.body.is_worn(&"thigh_root") else ("需要用手佩戴" if equip.disabled else "佩戴腿环")
+		if player.recovery_stage() < Actor.Recovery.ACTION:
+			equip.tooltip_text = player.recovery_block(Actor.Recovery.ACTION)
 	var eligible := player.can_start_transfer(inventory.selected)
 	if not refresh_targets and eligible == _can_offer:
 		return
@@ -836,6 +842,9 @@ func _slot_input(event: InputEvent, slot: int) -> void:
 		_quick_pocket(slot)
 
 func _quick_pocket(source: int) -> void:
+	if player.recovery_stage() < Actor.Recovery.ACTION:
+		player.action_reported.emit(player.recovery_block(Actor.Recovery.ACTION), &"blocked")
+		return
 	if not player.can_access_pocket():
 		player.action_reported.emit("魔力不足" if player.mana < Actor.POCKET_COST else "当前无法存取", &"blocked")
 		return

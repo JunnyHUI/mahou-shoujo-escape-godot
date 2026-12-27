@@ -38,6 +38,8 @@ var value := 0.0:
 const MARK_SECONDS := 600.0
 const MARK_MULTIPLIER := 1.5
 const AFTERGLOW_GAIN := 0.5
+const TOLERANCE_REDUCTION := [0.0, 0.30, 0.50, 0.70]
+const TOLERANCE_SECONDS := [0.0, 10.0, 12.0, 15.0]
 var mark_left := 0.0
 var permanent_mark: bool:
 	get: return Terms.rank("permanent_mark") > 0
@@ -48,6 +50,11 @@ var lock_left := 0.0
 var lock_duration := 0.0
 var after_left := 0.0
 var _next_after := 0.0
+# Retain the chain between bursts until afterglow ends. Voice checks reset independently.
+var _tolerance_rank := 0
+var tolerance_left := 0.0
+var tolerance_level: int:
+	get: return _tolerance_rank if tolerance_left > 0.0 else 0
 var rng := RandomNumberGenerator.new()
 
 func expression_stage() -> ExpressionStage:
@@ -84,13 +91,33 @@ func apply_mark(seconds := MARK_SECONDS) -> void:
 	mark_left = maxf(mark_left, seconds)
 	changed.emit()
 
+func tolerance_snapshot() -> Dictionary:
+	return {"rank":_tolerance_rank, "left":tolerance_left} if _tolerance_rank else {}
+
+static func valid_tolerance(effects: Dictionary) -> bool:
+	if not effects.has("tolerance"): return true
+	var saved: Variant = effects.tolerance
+	if not saved is Dictionary or not saved.get("rank") is int or not saved.get("left") is float: return false
+	if saved.rank < 1 or saved.rank >= TOLERANCE_SECONDS.size(): return false
+	if not is_finite(saved.left) or saved.left < 0.0 or saved.left > TOLERANCE_SECONDS[saved.rank]: return false
+	if not effects.get("after_left") is float or not is_finite(effects.after_left) or effects.after_left <= 0.0 or saved.left > effects.after_left: return false
+	if not effects.get("lock_left") is float or not is_finite(effects.lock_left) or effects.lock_left < 0.0: return false
+	return saved.left == 0.0 or effects.lock_left == 0.0
+
+func restore_tolerance(saved: Dictionary) -> void:
+	_tolerance_rank = saved.get("rank", 0)
+	tolerance_left = saved.get("left", 0.0)
+
 func gain(amount: float) -> void:
 	# Several pieces can pulse on one payment. A reset ends that accumulation.
 	if lock_left > 0.0 or calm_left > 0.0 or amount <= 0.0:
 		return
 	var multiplier := gain_factor * (MARK_MULTIPLIER if marked else 1.0)
-	value += amount * (1.0+0.05*Terms.count("buildup")) * multiplier * (AFTERGLOW_GAIN if after_left > 0.0 else 1.0)
+	if after_left > 0.0:
+		multiplier *= AFTERGLOW_GAIN * (1.0 - TOLERANCE_REDUCTION[tolerance_level])
+	value += amount * (1.0+0.05*Terms.count("buildup")) * multiplier
 	if value >= maximum:
+		tolerance_left = 0.0
 		var scale := value / maximum
 		value = maximum*Terms.factor("retain")
 		Terms.use("buildup")
@@ -151,6 +178,7 @@ func advance(delta: float, restraint_count := 0, decay_factor := 1.0) -> void:
 			value = maxf(0.0, value - rate * decay_factor * (decay_time - waiting))
 	var was_locked := lock_left > 0.0
 	var was_after := after_left > 0.0
+	var was_tolerant := tolerance_left > 0.0
 	var locked_time := minf(delta, lock_left)
 	lock_left = maxf(0.0, lock_left - locked_time)
 	if was_locked and voice == Voice.WAITING and voice_elapsed >= VOICE_TIMEOUT:
@@ -158,9 +186,16 @@ func advance(delta: float, restraint_count := 0, decay_factor := 1.0) -> void:
 	if was_locked and lock_left < 0.000001:
 		voice = Voice.IDLE
 		lock_left = 0.0
+		_tolerance_rank = mini(_tolerance_rank + 1, TOLERANCE_REDUCTION.size() - 1) if was_after else 0
+		tolerance_left = TOLERANCE_SECONDS[_tolerance_rank]
 		after_left = _next_after
-	after_left = maxf(0.0, after_left - (delta - locked_time))
+	var active_time := delta - locked_time
+	after_left -= active_time
+	tolerance_left -= active_time
+	if tolerance_left < 0.000001: tolerance_left = 0.0
 	if after_left < 0.000001:
 		after_left = 0.0
-	if value != before or was_locked or was_after != (after_left > 0.0) or (was_marked and mark_left == 0.0):
+		tolerance_left = 0.0
+		_tolerance_rank = 0
+	if value != before or was_locked or was_after != (after_left > 0.0) or (was_tolerant and tolerance_left == 0.0) or (was_marked and mark_left == 0.0):
 		changed.emit()

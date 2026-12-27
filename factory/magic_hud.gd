@@ -317,7 +317,7 @@ func describe_spell(preview: Preview, spell: Spell) -> void:
 		if readout.method == Spell.Method.NONE: reason = readout.blocked_parts(spell)
 		elif actor.mana < actor.spell_cost(spell): reason = "魔力不足"
 		elif actor.cooldown_left(spell) > 0: reason = "冷却剩余 " + readout.clock.text
-		elif actor.busy_for_spell(): reason = "动作进行中"
+		elif actor.busy_for_spell(): reason = _cast_block()
 		elif spell == Actor.UNLOCK: reason = "附近没有可开启的锁"
 		else: reason = actor.recast_block(spell)
 	var remaining := buttons[spell].remaining_hint()
@@ -464,6 +464,10 @@ func _spell_input(event: InputEvent, spell: Spell) -> void:
 			report_unavailable(spell)
 		_disabled_press = null
 
+func _cast_block() -> String:
+	var recovery := actor.recovery_block(Actor.Recovery.ACTIVE)
+	return recovery if not recovery.is_empty() else "动作进行中"
+
 func report_unavailable(spell: Spell) -> void:
 	# Disabled slots must not start a cast or release an already charging bolt.
 	var readout := spell_readout(spell)
@@ -478,7 +482,7 @@ func report_unavailable(spell: Spell) -> void:
 	elif not reason.is_empty():
 		history.spell_blocked(spell, "冷却中" if actor.cooldown_left(spell) > 0 else reason)
 	elif actor.busy_for_spell():
-		history.spell_blocked(spell, "动作进行中")
+		history.spell_blocked(spell, _cast_block())
 	else:
 		history.spell_result(spell, Spell.Result.NO_TARGET, Spell.Method.NONE)
 

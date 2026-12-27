@@ -9,6 +9,7 @@ const ROOMS := ["清洁杂物间", "包装杂物间", "员工休息室"]
 const Binding := preload("res://player/restraint.gd")
 # At a low hook, pointing the feet at the fixture selects the raised-leg view.
 # Turning the other way still allows shoulder assistance.
+const Plus = Binding.K9Plus
 const SLOTS := [Binding.SUIT_FRONT, Binding.SUIT_BACK] + Binding.HOOK_ASSISTS
 const ART_RECT := Rect2(-5.5, -3, 11, 11)
 const RELEASE_SLOT := 1
@@ -96,6 +97,8 @@ func can_release(actor) -> bool:
 	return attached_to(actor) and not _busy(actor)
 
 func first_available(actor) -> StringName:
+	var paw := Plus.candidate(self,actor)
+	if paw: return paw
 	if remaining <= 0.0 or _attached or actor.zipper_hook or _busy(actor):
 		return &""
 	if available(actor,Binding.BEADS): return Binding.BEADS
@@ -104,6 +107,8 @@ func first_available(actor) -> StringName:
 	return &""
 
 func interaction_label(actor, _index: int) -> String:
+	var paw := Plus.candidate(self,actor)
+	if paw: return "卸下前爪套 Plus" if paw == Plus.FRONT else "卸下后爪套 Plus"
 	if attached_to(actor): return "脱钩"
 	if not available(actor,Binding.BEADS): return "使用挂钩"
 	return "挂上肛钩" if actor.body.binding_at(Binding.BEADS).kind == Binding.Kind.ANAL_HOOK else "挂上拉珠"
@@ -119,6 +124,7 @@ func in_contact_range(actor) -> bool:
 	return actor.global_position.distance_squared_to(interaction_point()) <= actor.Footprint.CONTACT_REACH ** 2
 
 func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
+	if Plus.is_plus(actor.body.binding_at(slot)): return Plus.can_finish(self,actor,slot)
 	if not in_contact_range(actor): return false
 	var item = actor.body.binding_at(slot)
 	if not item or actor.body.covered_for_tools(slot):
@@ -153,6 +159,7 @@ func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
 	return not target.is_empty() and actor._profile_contacts(target.profile, point, mount_height, false)
 
 func available(actor, slot: StringName) -> bool:
+	if Plus.is_plus(actor.body.binding_at(slot)): return Plus.can_finish(self,actor,slot)
 	if not reaches(actor, slot, true):
 		return false
 	var item = actor.body.binding_at(slot)
@@ -165,6 +172,8 @@ func available(actor, slot: StringName) -> bool:
 		actor.body.allows_active(item, item.Method.STRUGGLE) and item.struggle_damage_limit(actor.struggle_strength_at(slot)) > 0.0)
 
 func attach(actor, slot: StringName, restoring := false) -> bool:
+	if Plus.is_plus(actor.body.binding_at(slot)):
+		return not restoring and Plus.finish(self,actor,slot)
 	if remaining <= 0.0 or actor.zipper_hook: return false
 	var item = actor.body.binding_at(slot)
 	if not item or actor.body.covered_by_suit(slot): return false

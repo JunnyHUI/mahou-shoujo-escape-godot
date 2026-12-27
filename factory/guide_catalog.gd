@@ -41,14 +41,29 @@ static func entries(page: Page, touch := OS.has_feature("mobile")) -> Array:
 			var effects := []
 			for i in Status.NAMES.size():
 				var data: Array = EFFECTS[i]
+				var sections := {"影响":data[2]}
+				if i == Status.Id.AFTERGLOW:
+					sections["临时耐受"] = _tolerance_notes()
+				sections["应对"] = data[3]
 				effects.append({"title":Status.NAMES[i], "group":data[0], "icon":Strip.status_icon(i),
-					"facts":{"出现条件":data[1]}, "sections":{"影响":data[2], "应对":data[3]}})
+					"facts":{"出现条件":data[1]}, "sections":sections})
 			return effects
+
+static func _tolerance_notes() -> String:
+	var lines := PackedStringArray([String(TranslationServer.translate("余韵期间再次高潮，恢复行动后获得 Ⅰ 级耐受。每次连续触发升 1 级，最高 Ⅲ 级。余韵结束后重置。"))])
+	for level in range(1, Actor.Pleasure.TOLERANCE_REDUCTION.size()):
+		var percent := roundi(Actor.Pleasure.TOLERANCE_REDUCTION[level] * 100)
+		lines.append(String(TranslationServer.translate("%s　%d 秒　快感获取额外 -%d%%")) % [Strip.ToleranceRanks[level], int(Actor.Pleasure.TOLERANCE_SECONDS[level]), percent])
+	lines.append(String(TranslationServer.translate("余韵先让快感增量减半，耐受再按当前等级降低。")))
+	return "\n".join(lines)
 
 const SHACKLE_NOTE := "钥匙、开锁术和撬锁工具都能开锁。镣铐开锁后自动脱落。"
 const ROPE_NOTE := "切割伤害翻倍。紧勒时，完成整轮挣扎才会削减耐久。贴身后每段都能削减耐久。"
 const CHEST_ROPE := ["胸部", "正面绳缚的大臂上侧和手肘上方两段都在时才能加装。任一段脱落，胸绳随之脱落。", "无法挣扎或滑脱。可切割，切割伤害翻倍。手够得到时也能直接解开。"]
 const BINDINGS := {
+	Kind.K9_FRONT:["双臂", "K9 收押。双手无法使用道具。", "Plus 款挣扎或滑脱至 1 点耐久后，面向推车低位钩取下。有锁先解锁。"],
+	Kind.K9_HIND:["双腿", "K9 收押。无法站立，足部无法使用道具。", "Plus 款挣扎或滑脱至 1 点耐久后，背对推车低位钩取下。有锁先解锁。"],
+	Kind.K9_TAIL:["后庭", "K9 收押。占用一格震动装备栏。", "至少腾出一只手才能取下。"],
 	Kind.ANAL_HOOK:["后庭内","需要项圈或腕绳，与拉珠互斥。链接时每消耗 2 点体力牵扯一次，断开后为 3 点。移动与换姿势时牵扯加倍。","链接装备受损时额外牵扯一次，解除一件使肛钩当前耐久减半。可挣扎、徒手取下或背对挂钩借力。取出时快感为同级整串拉珠的一半。"],
 	Kind.BEADS:["后庭内","每消耗 3 点体力牵扯一次。耐久每降一格，牵扯减弱一成。","剩余颗数越少，所需力量越低。力量高出要求至少 5 点时，再拉一颗就会带出整串。也可背对挂钩，勾住后向外移。每颗快感另加后庭敏感度。"],
 	Kind.INSERT_WAND:["小穴内","每消耗 3 点体力牵扯一次。每次震动额外牵扯一次，低、中、高频分别为正常牵扯的 50%、65%、80%。","电量与四级震动棒相同。跳蛋不占此栏。取下前需先解开外层装备。"],
@@ -71,8 +86,8 @@ const BINDINGS := {
 	Kind.CLOTH_GAG:["口部", "无法用嘴携带道具。口部和手部施法成功率均 −%d%%。" % Binding.BIT_GAG_PENALTY_PERCENT, "取下白布口塞后，施法成功率恢复。"],
 	Kind.MOUTH_PLUG:["口部", "内件装在口栓上时，效果与假阳具口球相同。", "先解锁口栓，再单独挣扎内件。内件脱落后，口栓本体保留，效果与普通口球相同。"],
 	Kind.PLUG_CORE:["口部", "口栓上锁时无法挣扎内件。", "只能挣扎。内件脱落不会损伤口栓本体。"],
-	Kind.CLOTH_WAD:["口部", "无法用嘴携带道具。口部施法基础成功率 50%。", "呼吸不畅，体力恢复速度降低 40%。取下后恢复。"],
-	Kind.MUZZLE:["口部", "加装在马具口球上，等级随口球。松脱前体力恢复速度降低 40%，与假阳具口球不叠加。", "紧勒时，口套和口球均无法挣扎。贴身、松脱、即将失效时，两者受到的挣扎伤害分别降低 75%、50%、25%。口套可切开，取下口球时一并脱落。"],
+	Kind.CLOTH_WAD:["口部", "无法用嘴携带道具。口部施法基础成功率 50%。", "呼吸不畅，体力恢复速度降低 40%，高潮声降为中声。取下后恢复。"],
+	Kind.MUZZLE:["口部", "加装在马具口球上，等级随口球。松脱前体力恢复速度降低 40%，高潮声降为中声，松脱后恢复。与假阳具口球不叠加。", "紧勒时，口套和口球均无法挣扎。贴身、松脱、即将失效时，两者受到的挣扎伤害分别降低 75%、50%、25%。口套可切开，取下口球时一并脱落。"],
 	Kind.X_GAG:["口部", "无法用嘴携带道具。口部施法成功率 −%d%%。" % Binding.BIT_GAG_PENALTY_PERCENT, "撕下胶带后，施法成功率恢复。"],
 	Kind.OPENER:["口部", "无法用嘴携带道具，口部施法受干扰。", ""],
 	Kind.BIT_GAG:["口部", "口部道具栏被封住。口部施法成功率 −%d%%。" % Binding.BIT_GAG_PENALTY_PERCENT, "松脱后仍会干扰施法，取下口衔即可恢复。"],
@@ -105,7 +120,12 @@ static func _bindings() -> Array:
 	var result := []
 	for kind in BINDINGS:
 		var options := [Binding.new(kind)]
-		if kind == Kind.BELL_RING:
+		if kind in [Kind.K9_FRONT,Kind.K9_HIND]:
+			for spec in [Binding.K9Catalog.LIGHT,Binding.K9Catalog.PLUS]:
+				options.append(Binding.new(kind,0,false,spec))
+		elif kind == Kind.K9_TAIL:
+			options = [Binding.new(kind,2),Binding.new(kind,3),Binding.new(kind,4)]
+		elif kind == Kind.BELL_RING:
 			options.append(Binding.new(kind,4))
 		elif kind in Binding.PULL_KINDS:
 			options.clear()
@@ -165,6 +185,7 @@ static func binding_facts(binding: Binding) -> Dictionary:
 	if binding.kind in Binding.ZIPPERS: methods.append("挂钩拉开拉链")
 	if binding.kind == Kind.WAND: methods.append("取下腿环或大腿根拘束具")
 	if binding.kind in Binding.PRAYER_BAGS: methods.append("挂钩脱袋")
+	if binding.k9_spec == Binding.K9Catalog.PLUS: methods = PackedStringArray(["挣扎或滑脱至 1 点，再用低位钩"])
 	var facts := {"等级":TranslationServer.translate("%d 级") % binding.level if binding.level else "无等级",
 		"锁扣":"戴上即锁" if binding.has_lock else ("可上锁" if binding.lockable else "不可上锁")}
 	if binding.kind == Kind.LATEX_SUIT: facts["锁扣"] = "前后拉链各可上锁"
@@ -307,15 +328,19 @@ const EFFECTS := {
 	Id.FINGERS:["手部","手指受限",Status.IMPACT[Id.FINGERS] + "。","先恢复手指活动，再检查手掌是否也受限。"],
 	Id.ARMS_BOUND:["手臂","前臂和手部同时受限",Status.IMPACT[Id.ARMS_BOUND] + "。","戴着单手套时，选带 ★ 的部位挣扎。"],
 	Id.BLINDFOLD:["眼部","戴着眼罩",Status.IMPACT[Id.BLINDFOLD] + "。","检查眼罩是否被马具口球固定。"],
-	Id.EXHAUSTED:["体力","体力耗尽",Status.IMPACT[Id.EXHAUSTED] + "。","体力超过上限的一半后恢复行动。"],
+	Id.EXHAUSTED:["体力","体力耗尽",Status.IMPACT[Id.EXHAUSTED] + "。","体力超过上限的一半时解除力竭，恢复正常移速和加速能力。"],
 	Id.SAGE:["魔法","装备 3 级「性爱魔法？」后达到高潮",Status.IMPACT[Id.SAGE] + "。上限 1 层。","施法仍需魔力、咏唱和冷却。法术生效后消耗。"],
 	Id.AROUSAL:["快感","快感超过 50%","力量和灵巧各降 1 点。快感达到上限的 60%、70%、80%、90% 时各再降 1 点。未装备「性爱魔法？」时，施法成功率也会下降。","暂停会增加快感的动作，或施放净心咒。"],
 	Id.CLIMAX:["快感","快感达到上限","基础持续 5 秒，期间无法行动。快感默认清零，选择「余温」后保留上限的 10% 或 20%。","指针进入绿区时按一下，忍住后只发出小声。口球和累计次数会增加难度。出现「忍不住了」时次数清零。"],
 	Id.AFTERGLOW:["快感","高潮结束","基础持续 30 秒。超出快感上限的比例越高，高潮和余韵持续越久。快感增量、体力上限、移速和体术伤害减半，体术攻击间隔 +50%。","余韵期间，坐着或躺着挪动同样的距离不会额外消耗体力。"],
-	Id.CORNER:["环境","部位接触尖锐角落","接触部位挣扎时力量 +%d。" % Actor.CORNER_STRENGTH,"让目标部位贴近床角或有棱角的门把手。"],
+	Id.CORNER:["环境","部位接触尖锐角落","接触部位挣扎时力量 +%d。" % Actor.CORNER_STRENGTH,"贴住桌角、床角或能承力的方棱拉手。"],
 	Id.OIL:["道具","拘束具已润滑","接下来 3 次有效滑脱的伤害翻倍。","选中润滑过的拘束具，点状态图标查看剩余次数。"],
 	Id.BRACED:["环境","身体靠墙",Status.IMPACT[Id.BRACED] + "。","贴墙可清空摔倒值。"],
 	Id.SCREW:["环境","部位接触凸出的螺丝","接触部位挣扎时力量 +%d。" % Actor.SCREW_STRENGTH,"调整姿势，让目标部位接触低处的检修盖。"],
+	Id.ROUGH:["环境","装备贴住固定粗面",Status.IMPACT[Id.ROUGH],"贴住装配台的花纹钢板或封箱台的齿边，再选择挣扎。"],
+	Id.FRICTION:["环境","装备压住防滑边或地垫",Status.IMPACT[Id.FRICTION],"换姿势让装备贴住胶面。地垫需要贴地，侧面护边按实际高度判定。"],
+	Id.LIP:["环境","装备的扣头、卷边或绳结抵住挡边",Status.IMPACT[Id.LIP],"货架和档案架有不同高度的挡边。滑脱只取最高加成，挂钩借力时不叠加。"],
+	Id.WET:["环境","外层绳段沾水",Status.IMPACT[Id.WET],"离水 60 秒后恢复。重新沾水会刷新这段绳索的时间。"],
 	Id.TINGLE:["装备","佩戴普通乳环、铃铛乳环或震动乳环","乳头敏感度每点使快感自然消退速度降低 10%。","取下乳环后消失。"],
 	Id.OVERDRIVE:["陷阱","踩中震动陷阱","所有震动装备充满电，连续高档运行，不耗电，无法遥控。","持续 60 秒，中警戒 75 秒，高警戒 90 秒。再次触发时刷新，剩余时间较长则保留。"],
 	Id.MARK:["陷阱","踩中淫纹陷阱或选择「永久淫纹」","选择「永久淫纹」时整局生效。快感增量 ×1.5。陷阱基础时长为 10 分钟，中警戒 12 分钟，高警戒 15 分钟。「纹印残留」可延长时长。","再次触发时刷新，剩余时间较长则保留。倍率不叠加。"],

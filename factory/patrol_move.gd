@@ -70,8 +70,7 @@ func _melee(unit, delta: float) -> void:
 	var striking := elapsed < start and end >= start if drone else contact > 0.0
 	if striking:
 		var target: Vector2 = unit.actor.global_position
-		var lure = unit.encounter.decoy if not unit.provoked_chase else null
-		if unit.global_position.distance_to(target) > unit.attack_radius or not unit.sees_actor() or (lure and unit._sees(lure.global_position)):
+		if unit.global_position.distance_to(target) > unit.attack_radius or not unit.sees_actor() or unit.sees_preferred_decoy():
 			# A missed swing cannot hit on a later frame of the same action.
 			_recover(unit,left)
 			return

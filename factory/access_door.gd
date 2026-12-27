@@ -131,7 +131,7 @@ func _read_card(delta: float, actor: Actor, reader: Reader, side: int) -> void:
 	if reader == _needs_new_contact and slot >= 0:
 		return
 	_needs_new_contact = null
-	if actor.locked or actor.posture_target >= 0 or actor.escape.target or actor.bed.transferring:
+	if actor.busy_for_action():
 		slot = -1
 	var card := actor.inventory.item_at(slot) if slot >= 0 else null
 	if reader != _scanning or card != _presented or slot != _slot:

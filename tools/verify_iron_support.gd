@@ -43,7 +43,7 @@ func run() -> void:
 	var held: Vector2 = a.global_position
 	p.invisible_left = 1
 	a._physics_process(1.0/60)
-	check(a.mode==a.Mode.RETURN and held.distance_to(a.global_position)<=a.speed/60+.1,"waiting patrol returns without snapping to route")
+	check((a.mode==a.Mode.RETURN or (a.mode==a.Mode.PATROL and a.hunt_route>=0)) and held.distance_to(a.global_position)<=a.speed/60+.1,"waiting patrol returns without snapping to route")
 	p.invisible_left = 0
 	a.global_position = MID+Vector2(200,0)
 	check(support.waiting(a),"five metres inclusive")
@@ -56,7 +56,13 @@ func run() -> void:
 	support.advance(.01)
 	box._update_behavior(.01)
 	a._update_behavior(.01)
-	check(support.fighters==[box] and a.mode!=a.Mode.CHASE,"decoy expiry claims only one place before either can strike")
+	check(support.fighters.is_empty() and box.mode!=box.Mode.CHASE and a.mode!=a.Mode.CHASE,"decoy expiry cannot silently retarget the player")
+	box.rotation = box.global_position.angle_to_point(p.global_position)
+	a.rotation = a.global_position.angle_to_point(p.global_position)
+	for tick in 49:
+		box._update_behavior(1.0/60)
+		a._update_behavior(1.0/60)
+	check(support.fighters==[box] and a.mode!=a.Mode.CHASE,"reacquisition after decoy expiry claims only one place")
 	a.global_position = MID+Vector2(-34,0)
 	e.change_alert(69-e.alert.value)
 	var elite = e._reserve[0]

@@ -4,7 +4,11 @@ const Terms := preload("res://factory/terms.gd")
 
 const SensitiveEquipment := preload("res://player/sensitive_equipment.gd")
 const Upper := preload("res://player/upper_rope_set.gd")
-enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND, JACKET, JACKET_BAND, BELL_COLLAR, ANAL_HOOK, PRAYER_ARMBINDER, ANKLE_STOCKS, PRAYER_BAG }
+enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND, JACKET, JACKET_BAND, BELL_COLLAR, ANAL_HOOK, PRAYER_ARMBINDER, ANKLE_STOCKS, PRAYER_BAG, K9_FRONT, K9_HIND, K9_TAIL }
+const K9Plus = preload("res://mods/k9/plus.gd")
+const K9Catalog = preload("res://mods/k9/catalog.gd")
+const K9_IDS := {Kind.K9_FRONT: K9Catalog.FRONT, Kind.K9_HIND: K9Catalog.HIND, Kind.K9_TAIL: K9Catalog.TAIL}
+var k9_spec := ""
 # Neutral points on the 1488 x 2208 raised-leg canvas, including its 28 px border.
 const FOOT_HOOKS := {
 	&"toes": {"profile": &"foot", "back": false, "anchor": Vector2(1232,125), "radius": 16.0},
@@ -66,6 +70,8 @@ const MOUTH_KINDS := [Kind.BALL_GAG, Kind.HARNESS_GAG, Kind.OPENER, Kind.CLOTH_W
 const BIT_GAG_PENALTY_PERCENT := 20
 const METAL_CUFF_DURABILITY := 999.0
 const SHACKLES := [Kind.HANDCUFFS, Kind.FINGER_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES, Kind.ANKLE_STOCKS]
+# For the metal detector. Unlike SHACKLES, includes toe cuffs and leaves out the wooden stocks.
+const METAL_CUFFS := [Kind.HANDCUFFS, Kind.FINGER_CUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES, Kind.TOE_CUFFS]
 const HEAVY_SHACKLES := [Kind.HANDCUFFS, Kind.SHORT_ANKLE_SHACKLES, Kind.ANKLE_SHACKLES]
 const CUFFS_BY_SLOT := {
 	&"wrist": [Kind.HANDCUFFS],
@@ -101,10 +107,13 @@ const EGG_SITES := {&"anus_inner":"后庭内", &"vagina_inner":"小穴内"}
 var egg_site := &""
 const RING_RELEASE_GAIN := {Kind.TENSION_RING: 2.0, Kind.BELL_RING: 2.0, Kind.VIBRATION_RING: Motor.RELEASE_GAIN}
 var motor: Motor
-const ACCESSORIES := RINGS + [Kind.VIBRATION_EGG, Kind.GARTER, Kind.WAND, Kind.INSERT_WAND] + PULL_KINDS
+const ACCESSORIES:= RINGS + [Kind.VIBRATION_EGG, Kind.K9_TAIL, Kind.GARTER, Kind.WAND, Kind.INSERT_WAND] + PULL_KINDS
 var is_accessory: bool:
 	get: return kind in ACCESSORIES
 const TYPES := {
+	Kind.K9_FRONT: {"name": "K9 前爪套", "level": 4, "maximum": 350.0, "family": Family.LEATHER},
+	Kind.K9_HIND: {"name": "K9 后爪套", "level": 4, "maximum": 350.0, "family": Family.LEATHER},
+	Kind.K9_TAIL: {"name": "K9 尾巴", "level": 2, "maximum": 1.0, "ordinary_lock": false},
 	Kind.ANAL_HOOK: {"name":"肛钩", "level":3, "maximum":100.0, "ordinary_lock":false},
 	Kind.BEADS: {"name":"拉珠", "level":3, "maximum":100.0, "ordinary_lock":false},
 	Kind.INSERT_WAND: {"name":"插入式震动棒", "level":4, "maximum":1.0, "ordinary_lock":false},
@@ -159,6 +168,9 @@ const TYPES := {
 const SLIP_BASE_THRESHOLD := 0.50
 const SLIP_THRESHOLD_PER_DEX := 0.04
 const SLIP_PROGRESS_BONUS := 1.0
+const WET_SECONDS := 60.0
+const WET_SLIP_PENALTY := 0.08
+const WET_UNTIE_FACTOR := 1.25
 enum Charm { NONE, TIGHTEN, MANA, BREATH, GUARD, TRACK, MOTION, COST, SENSE, ALARM }
 const CHARM_TEXT := [
 	"", "自动收紧 · 每 60 秒恢复 5 耐久，最多至贴身",
@@ -227,6 +239,7 @@ func puncture() -> bool:
 
 var display_name: String:
 	get:
+		if not k9_spec.is_empty(): return TYPES[kind].name + K9Catalog.PAWS[k9_spec].suffix
 		if bag_strap: return "背祷拘束袋肩带"
 		if leaking: return "漏气的拘束衣"
 		if kind == Kind.BEADS: return BEAD_SIZES[level].label + TYPES[kind].name
@@ -301,6 +314,7 @@ func can_unzip(slot: StringName = SUIT_FRONT) -> bool:
 	return ZIPPERS.has(kind) and not has_lock and not zipper_open
 
 func hook_target(slot: StringName, rear := true) -> Dictionary:
+	if k9_spec == K9Catalog.PLUS: return K9Plus.target(slot)
 	if kind == Kind.JACKET_BAND:
 		return {"profile": &"upper_arm", "back": false, "anchor": JACKET_PINS[0], "anchors": JACKET_PINS, "radius": 16.0}
 	if kind == Kind.JACKET:
@@ -338,7 +352,7 @@ var has_lock := false:
 	get: return suit_locks != 0 if kind == Kind.LATEX_SUIT else has_lock
 	set(value):
 		if kind == Kind.LATEX_SUIT: suit_locks = 3 if value else 0
-		else: has_lock = value and kind != Kind.LATEX_SUIT_II and family != Family.ROPE and not is_tape
+		else: has_lock = value and kind not in [Kind.LATEX_SUIT_II, Kind.K9_TAIL] and family != Family.ROPE and not is_tape
 var lock_kind: StringName:
 	get:
 		if not has_lock:
@@ -369,18 +383,25 @@ var durability: float
 var slip_max_durability: float
 var slip_durability: float
 var oiled_slips := 0
+var wet_left := 0.0
 
 # Also converts absolute wear in pre-rebalance saves. X tape uses mouth rules.
 static func durability_scale(type: Kind) -> float:
+	if K9_IDS.has(type): return 1.0
 	if type in TAPE_KINDS or type == Kind.X_GAG: return 0.8
 	if type in ACCESSORIES or type in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II] or TYPES[type].get("family") == Family.CUFF:
 		return 1.0
 	return 0.9
 
-func _init(type: Kind, practice_level := 0, advanced_belt := false) -> void:
+func _init(type: Kind, practice_level:= 0, advanced_belt:= false, spec := "") -> void:
 	kind = type
+	var maximum: float = TYPES[kind].maximum
+	if kind in [Kind.K9_FRONT, Kind.K9_HIND]:
+		k9_spec = spec if not spec.is_empty() else K9Catalog.STANDARD
+		maximum = K9Catalog.base_for(K9_IDS[kind], k9_spec)
+		if practice_level == 0: practice_level = K9Catalog.PAWS[k9_spec].level
 	# Round each base cap once, before fit and wear are applied.
-	var base: float = TYPES[kind].maximum * durability_scale(kind) * (1.0+Terms.factor("tough") if not is_accessory else 1.0)
+	var base: float = maximum * durability_scale(kind) * (1.0 + Terms.factor("tough") if not is_accessory else 1.0)
 	original_durability = roundf(base)
 	_struggle_durability = roundf(base * STRUGGLE_SCALE)
 	if kind == Kind.BELL_RING and practice_level not in BELL_PULL: practice_level = 3
@@ -390,7 +411,7 @@ func _init(type: Kind, practice_level := 0, advanced_belt := false) -> void:
 	if TYPES[kind].has("gear"):
 		gear = TYPES[kind].gear.duplicate()
 	_practice_level = 0 if is_tape or is_shackle or kind in JACKET_PARTS or kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II, Kind.INSERT_WAND] else clampi(practice_level, 0, MAX_LEVEL)
-	if kind in [Kind.VIBRATION_RING, Kind.VIBRATION_EGG, Kind.WAND, Kind.INSERT_WAND]: motor = Motor.new(level,kind in [Kind.WAND, Kind.INSERT_WAND])
+	if kind in [Kind.VIBRATION_RING, Kind.VIBRATION_EGG, Kind.K9_TAIL, Kind.WAND, Kind.INSERT_WAND]: motor = Motor.new(level, kind in [Kind.WAND, Kind.INSERT_WAND])
 	max_durability = initial_for(Method.STRUGGLE)
 	durability = max_durability
 	slip_max_durability = original_durability if has_slip_track else 0.0
@@ -488,9 +509,11 @@ func set_fit(ratio: float, keep_modifiers := false) -> void:
 		slip_durability = initial_for(Method.SLIP) * ratio
 		slip_max_durability = maxf(slip_durability, slip_max_durability if keep_modifiers else initial_for(Method.SLIP))
 	if not keep_modifiers: oiled_slips = 0
+	K9Plus.protect(self)
 
 # A finite limit also keeps the lock on if linked wear exhausts the slip track.
 func struggle_damage_limit(strength: int) -> float:
+	if K9Plus.ready(self): return 0.0
 	if not has_lock or strength >= LOCK_BREAK_STRENGTH:
 		return INF
 	if strength <= 0:
@@ -500,6 +523,13 @@ func struggle_damage_limit(strength: int) -> float:
 
 func remaining_ratio(method: Method) -> float:
 	return remaining_for(method) / initial_for(method)
+
+func can_abrade() -> bool:
+	return is_tape or family in [Family.LEATHER, Family.ROPE] or kind in MOUTH_KINDS or kind == Kind.MUZZLE
+
+# A projecting buckle, knot or folded cuff can catch an overhanging lip.
+func has_catch_edge() -> bool:
+	return family in [Family.LEATHER, Family.ROPE] or has_lock or kind in [Kind.BALL_GAG, Kind.HARNESS_GAG, Kind.MUZZLE, Kind.HIGH_HEELS]
 
 func action_dexterity(player_dexterity: int) -> int:
 	return 0 if kind == Kind.REINFORCEMENT_BELT else player_dexterity
@@ -524,6 +554,7 @@ func slip_damage_factor() -> float:
 	return 1.0 + SLIP_PROGRESS_BONUS * slip_progress()
 
 func released_by(method: Method) -> bool:
+	if k9_spec == K9Catalog.PLUS: return false
 	if is_tape: return method in TAPE_METHODS and durability <= 0.0
 	if is_chest_rope: return method == Method.CUT and durability <= 0.0
 	if is_shackle:
@@ -564,6 +595,7 @@ func set_storage_load(count: int) -> void:
 		durability = clampf(snappedf(durability - gain.x, 0.0001), 0.0, max_durability)
 		slip_max_durability = maxf(0.0, snappedf(slip_max_durability - gain.w, 0.0001))
 		slip_durability = clampf(snappedf(slip_durability - gain.z, 0.0001), 0.0, slip_max_durability)
+	K9Plus.protect(self)
 
 func receive_escape_damage(amount: float, method: Method, direct: bool) -> void:
 	if leaking:
@@ -585,6 +617,7 @@ func receive_escape_damage(amount: float, method: Method, direct: bool) -> void:
 		_lower_struggle_limit(amount)
 		if has_slip_track:
 			_lower_slip_limit(amount / STRUGGLE_SCALE)
+		K9Plus.protect(self)
 		return
 	if not has_slip_track:
 		return
@@ -594,6 +627,7 @@ func receive_escape_damage(amount: float, method: Method, direct: bool) -> void:
 		return
 	var bonus := direct and oiled_slips > 0 and amount > 0.0 and slip_durability > 0.0
 	slip_durability -= minf(slip_room(), amount * (2.0 if bonus else 1.0))
+	K9Plus.protect(self)
 	if bonus:
 		oiled_slips -= 1
 
@@ -623,7 +657,16 @@ func _lower_slip_limit(loss: float) -> void:
 static func slip_threshold(dexterity: int) -> float:
 	return SLIP_BASE_THRESHOLD + SLIP_THRESHOLD_PER_DEX * maxi(0, dexterity)
 
-func allows(method: Method, dexterity := 0) -> bool:
+func effective_slip_threshold(dexterity: int) -> float:
+	return slip_threshold(action_dexterity(dexterity)) - (WET_SLIP_PENALTY if wet_left > 0.0 else 0.0)
+
+func untie_time_factor() -> float:
+	return WET_UNTIE_FACTOR if wet_left > 0.0 else 1.0
+
+func allows(method: Method, dexterity := 0, check_fit := true) -> bool:
+	if k9_spec == K9Catalog.PLUS:
+		if method in [Method.UNTIE, Method.CUT, Method.OIL]: return false
+		if method in [Method.STRUGGLE, Method.SLIP] and K9Plus.ready(self): return false
 	if is_tape: return method in TAPE_METHODS
 	if kind == Kind.PLUG_CORE: return method == Method.STRUGGLE
 	if is_chest_rope: return method in CHEST_ROPE_METHODS
@@ -653,7 +696,7 @@ func allows(method: Method, dexterity := 0) -> bool:
 	if method == Method.SLIP:
 		if slip_floor_ratio() > 0.0 and slip_room() <= 0.000001:
 			return false
-		return minf(remaining_ratio(Method.STRUGGLE), state_ratio(Method.SLIP)) <= slip_threshold(action_dexterity(dexterity)) + 0.000000001
+		return not check_fit or minf(remaining_ratio(Method.STRUGGLE), state_ratio(Method.SLIP)) <= effective_slip_threshold(dexterity) + 0.000000001
 	return method == Method.STRUGGLE
 
 func base_effort(attribute: int) -> float:
