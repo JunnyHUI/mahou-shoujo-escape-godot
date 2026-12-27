@@ -371,10 +371,11 @@ static func _can_restore(data: Dictionary) -> bool:
 	# Older runs always serialized two slots, including unused ones below rank 5.
 	if items.pockets.size() != pocket_count and (items.pockets.size() != 2 or (pocket_count == 1 and items.pockets[1] != 0)):
 		return false
+	var paper_ids: Array = [null, &""] + Items.Catalog.ids("paper")
 	for row in items.records:
 		if not row is Array or row.size() < 8 or not _valid_ids(row[3],items.records.size()): return false
-		# save_items.gd converts a non-empty paper id with StringName(), which fails on any other type.
-		if row.size() >= 10 and typeof(row[8]) not in [TYPE_NIL, TYPE_STRING, TYPE_STRING_NAME]: return false
+		# A paper id is a listed one or empty, as text or StringName. Loading turns anything else into a blank item or fails.
+		if row.size() >= 10 and row[8] not in paper_ids: return false
 		if row.size() >= 10 and row[9] and not Items.Catalog.known_recording(row[9]): return false
 		if row.size() <= 10: continue
 		if not row[10] is Dictionary: return false
@@ -388,7 +389,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		if row[10].has("tool") and row[10].tool not in Items.Catalog.ids("tool"): return false
 	if not items.ground is Array or not items.sites is Array: return false
 	for spot in items.ground + items.sites:
-		if not spot is Array or spot.is_empty(): return false
+		if not spot is Array or spot.size() < 2: return false
 	if not _valid_ids(items.ground.map(func(drop): return drop[0]),items.records.size()): return false
 	# An empty crevice stores zero.
 	if not _valid_ids(items.sites.map(func(site): return site[0]).filter(func(id): return not is_same(id,0)),items.records.size()): return false
@@ -656,7 +657,9 @@ static func write(slot: int, data: Dictionary, expected = null) -> bool:
 	var ok := _write_temp(temp,data)
 	if ok:
 		var current := read(slot)
-		ok = (not current.get("incompatible",false) or current.get("outdated",false)) and (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
+		# Only a refused run that an older version wrote may be replaced. Other refusals keep their file.
+		var replaceable: bool = not current.get("incompatible",false) or current.get("outdated",false)
+		ok = replaceable and (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
 	if not ok and FileAccess.file_exists(temp):
 		DirAccess.remove_absolute(temp)
 	return ok

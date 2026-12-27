@@ -163,10 +163,14 @@ static func find(saved: String) -> Resource:
 		if spell.id == id: return spell
 	return null
 
+# A saved spell is a name: an id, or a 0.04 file path. Anything else names no spell.
+static func _spell_of(saved: Variant) -> Resource:
+	return find(saved) if saved is String else null
+
 static func spells_from_ids(ids: Array) -> Array[Resource]:
 	var spells: Array[Resource] = []
 	for id in ids:
-		var spell := find(id) if id is String else null
+		var spell := _spell_of(id)
 		if spell in OPTIONS and spell not in spells: spells.append(spell)
 	return spells
 
@@ -335,7 +339,7 @@ static func preset_data(data: Dictionary) -> Dictionary:
 	if not data.get("spells") is Array: return data
 	var result := data.duplicate()
 	result.spells = data.spells.map(func(saved):
-		var spell := find(saved) if saved is String else null
+		var spell := _spell_of(saved)
 		return spell.id if spell else saved)
 	return result
 

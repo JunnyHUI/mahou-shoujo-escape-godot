@@ -36,8 +36,14 @@ func compare_rolls(scene) -> void:
 	var both := false
 	# Past the last point of the table there are no extra drops.
 	var dry: int = Catalog.COMMON_MEDIA.back()[0]
-	for n in 64:
-		var alert: int = [0,10,20,40,55,69,70,100][n%8]
+	# Run seeds 0, negative and the largest int roll like any other, at every alert boundary.
+	var pairs := []
+	for n in 64: pairs.append([n,[0,10,20,40,55,69,70,100][n%8]])
+	for n in [0,-1,-9223372036854775807-1,9223372036854775807]:
+		for alert in [-1,0,19,20,39,40,69,70,100]: pairs.append([n,alert])
+	for pair in pairs:
+		var n: int = pair[0]
+		var alert: int = pair[1]
 		var original := {}
 		for box in scene.containers: box.loot.clear()
 		seed(n)
@@ -110,7 +116,8 @@ func check_media_rates() -> void:
 	Catalog.COMMON_MEDIA = kept
 
 # A room with no common paper of its own drops one of the two first common forms in items.json. The room is
-# taken from the scene and the odds are forced to a certain drop, so only the candidate list decides.
+# taken from the scene and the odds are forced to a certain drop, so only the candidate list decides. Giving
+# every room papers is a legal table: then there is no such room and nothing to check.
 func check_empty_room_fallback(scene) -> void:
 	var kept: Array = Catalog.COMMON_MEDIA
 	Catalog.COMMON_MEDIA = [[0,10000,0],[100,0,0]]
@@ -119,7 +126,6 @@ func check_empty_room_fallback(scene) -> void:
 	for box in scene.containers:
 		if box.kind != "safe" and box.passcode.is_empty() and not scene.card_rooms.has(box.room) and Catalog.local("paper",box.room,Loot.Item.Rarity.COMMON).is_empty():
 			boxes[box.room] = box
-	check(not boxes.is_empty(),"a room with no common paper of its own still has an ordinary box")
 	for room: String in boxes:
 		var box = boxes[room]
 		box.loot.clear()

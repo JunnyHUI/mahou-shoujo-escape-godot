@@ -2,6 +2,7 @@ extends SceneTree
 
 const FloorPlan := preload("res://search_floor.gd")
 const Slots := preload("res://factory/save_slots.gd")
+const Rooms := preload("res://factory/rooms.gd")
 var failures := 0
 var current := 0
 var digest := HashingContext.new()
@@ -42,7 +43,7 @@ func check_geometry(plan: Dictionary) -> void:
 	check(halls.is_empty(),"disconnected halls")
 	for d in plan.doors:
 		var p := Vector2(d[0],d[1])
-		var room: String = "出口" if d[3]=="基地大门" else d[3]
+		var room: String = Rooms.behind(d[3])
 		doors[room] = doors.get(room,0)+1
 		var n := Vector2.RIGHT if d[2] else Vector2.DOWN
 		if not all[room].any(func(r):return r.has_point(p+n*10)): n = -n
@@ -120,7 +121,7 @@ func check_plates(floor_node):
 	for door in floor_node.active_plan.doors:
 		var plate: Rect2 = floor_node.plate_bounds(door)
 		var title: String = floor_node.plate_title(door)
-		check(title == ("出口" if door[3]=="基地大门" else door[3]), "door name "+door[3])
+		check(title == Rooms.behind(door[3]), "door name "+door[3])
 		var length := plate.size.y if door[2] else plate.size.x
 		check(length >= 6.0+4.5*title.length(), "readable plate "+title)
 		check(not placed.any(func(other):return plate.intersects(other)), "overlapping plate "+title)
