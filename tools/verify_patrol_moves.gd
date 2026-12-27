@@ -44,8 +44,11 @@ func check_melee(s, drone, box, home: Vector2) -> void:
 		p.global_position=home
 		unit.attack_wait=0.0
 		unit._physics_process(lead-.01)
+		unit.encounter._place_decoy(home+Vector2.LEFT*8)
+		check(unit._sees(unit.encounter.decoy.global_position) and unit.actor_closer_than(unit.encounter.decoy),label+"both targets visible at impact")
 		unit._physics_process(.03)
-		check(p.stamina<before,label+"hit after windup")
+		check(p.stamina<before,label+"hit after windup despite farther copy")
+		unit.encounter._dismiss_decoy()
 		unit._physics_process(cycle-lead-.08)
 		var after: float=p.stamina
 		var loss: float=unit.DRONE_HIT_DAMAGE if flying else 4.05

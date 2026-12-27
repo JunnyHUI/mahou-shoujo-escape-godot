@@ -106,7 +106,7 @@ func decoy_seconds() -> float:
 
 func spell_hint(spell: Resource) -> String:
 	if spell == DECOY and skill(&"projection"):
-		var hint := "替身持续 %d 秒，吸引巡逻敌人。" % decoy_seconds()
+		var hint := "替身持续 %d 秒。敌人同时看见你和替身时，优先追踪较近的目标。" % decoy_seconds()
 		if skill(&"projection") >= 2: hint += Skills.rank_effect(&"projection",2)
 		if skill(&"projection") >= 3: hint += Skills.rank_effect(&"projection",3)
 		return hint
@@ -186,7 +186,10 @@ func equip(spell: Resource, on: bool) -> void:
 	elif spell in OPTIONS and spell not in loadout and used_slots() + spell.slot_cost <= spell_capacity():
 		loadout.append(spell)
 
-func _init(preset := Progress.active_preset) -> void:
+func _init(preset := Progress.active_preset, draft_for: Progress = null) -> void:
+	if draft_for:
+		progress = draft_for
+		return
 	progress = Progress.new(preset)
 	var cfg := ConfigFile.new()
 	var status := cfg.load(Progress.profile_path(storage_path,preset))
@@ -196,34 +199,36 @@ func _init(preset := Progress.active_preset) -> void:
 		for id in [&"home",&"swift",&"power"]: set_skill(id,true)
 		for spell in [MUSCLE,INVISIBLE,CALM,REMOTE,BLADE,BLINK]: equip(spell,true)
 		return
-	if status == OK:
-		var p = cfg.get_value("build", "points", Vector3i.ZERO)
-		var bonus = cfg.get_value("build", "exchanged", 0)
-		if bonus is int and bonus >= 0 and bonus <= EXCHANGE_CAP:
-			exchanged = bonus
-		if p is Vector3i and p == p.clampi(0, Progress.ATTRIBUTE_CAP) and p.x+p.y+p.z <= budget():
-			points = p
-			for site: StringName in SENSITIVE_SITES:
-				var value = cfg.get_value("sensitivity", site, 0)
-				if value is int and value >= 0 and value <= SENSITIVITY_CAP:
-					sensitivity[site] = value
-			var extra = cfg.get_value("build","extra_slots",0)
-			var saved_slots: int = extra if extra is int and extra >= 0 and extra <= remaining() else 0
-			var bonus_slots = cfg.get_value("build","extra_spell_slots",0)
-			if bonus_slots is int and bonus_slots >= 0 and bonus_slots <= Progress.EXTRA_SPELL_CAP and bonus_slots * Progress.SPELL_SLOT_PRICE <= remaining() - saved_slots:
-				extra_spell_slots = bonus_slots
-			restore_slots(saved_slots)
-			var choices = cfg.get_value("build","rank_choices",{})
-			if choices is Dictionary:
-				for id in choices:
-					if (id is StringName or id is String) and choices[id] is int:
-						choose_rank(id,choices[id])
-			var selected = cfg.get_value("build","skills",[])
-			if selected is Array:
-				for id in selected:
-					if Skills.NAMES.has(id): set_skill(id,true)
-			var ids = cfg.get_value("build", "spells", [MUSCLE.id] if cfg.get_value("build", "muscle", false) else [])
-			restore_spells(ids)
+	if status == OK: _read_config(cfg)
+
+func _read_config(cfg: ConfigFile) -> void:
+	var p = cfg.get_value("build", "points", Vector3i.ZERO)
+	var bonus = cfg.get_value("build", "exchanged", 0)
+	if bonus is int and bonus >= 0 and bonus <= EXCHANGE_CAP:
+		exchanged = bonus
+	if p is Vector3i and p == p.clampi(0, Progress.ATTRIBUTE_CAP) and p.x+p.y+p.z <= budget():
+		points = p
+		for site: StringName in SENSITIVE_SITES:
+			var value = cfg.get_value("sensitivity", site, 0)
+			if value is int and value >= 0 and value <= SENSITIVITY_CAP:
+				sensitivity[site] = value
+		var extra = cfg.get_value("build","extra_slots",0)
+		var saved_slots: int = extra if extra is int and extra >= 0 and extra <= remaining() else 0
+		var bonus_slots = cfg.get_value("build","extra_spell_slots",0)
+		if bonus_slots is int and bonus_slots >= 0 and bonus_slots <= Progress.EXTRA_SPELL_CAP and bonus_slots * Progress.SPELL_SLOT_PRICE <= remaining() - saved_slots:
+			extra_spell_slots = bonus_slots
+		restore_slots(saved_slots)
+		var choices = cfg.get_value("build","rank_choices",{})
+		if choices is Dictionary:
+			for id in choices:
+				if (id is StringName or id is String) and choices[id] is int:
+					choose_rank(id,choices[id])
+		var selected = cfg.get_value("build","skills",[])
+		if selected is Array:
+			for id in selected:
+				if Skills.NAMES.has(id): set_skill(id,true)
+		var ids = cfg.get_value("build", "spells", [MUSCLE.id] if cfg.get_value("build", "muscle", false) else [])
+		if ids is Array: restore_spells(ids)
 
 static func stamina_capacity(force: int) -> int:
 	return 100 + 5 * force
@@ -303,20 +308,56 @@ func adjust_sensitivity(site: StringName, delta: int) -> void:
 	if SENSITIVE_SITES.has(site) and value >= 0 and value <= SENSITIVITY_CAP and (delta < 0 or delta <= sensitivity_remaining()):
 		sensitivity[site] = value
 
-func save() -> bool:
-	if extra_spell_slots < 0 or extra_spell_slots > Progress.EXTRA_SPELL_CAP or used_slots() > spell_capacity(): return false
-	if sensitivity_remaining() != 0 or remaining() < 0 or not Skills.valid(skills,extra_slots):
-		return false
+func can_save() -> bool:
+	return extra_spell_slots >= 0 and extra_spell_slots <= Progress.EXTRA_SPELL_CAP and used_slots() <= spell_capacity() \
+		and sensitivity_remaining() == 0 and remaining() >= 0 and Skills.valid(skills,extra_slots)
+
+func snapshot() -> Dictionary:
+	var sites := {}
+	for site in SENSITIVE_SITES: sites[site] = sensitivity.get(site,0)
+	return {
+		"points":points, "extra_slots":extra_slots, "extra_spell_slots":extra_spell_slots,
+		"skills":skills.keys(), "rank_choices":rank_choices.duplicate(), "exchanged":exchanged,
+		"spells":loadout.map(func(spell): return spell.id), "sensitivity":sites
+	}
+
+static func _config(data: Dictionary) -> ConfigFile:
 	var cfg := ConfigFile.new()
-	cfg.set_value("build", "points", points)
-	cfg.set_value("build","extra_slots",extra_slots)
-	cfg.set_value("build","extra_spell_slots",extra_spell_slots)
-	cfg.set_value("build","skills",skills.keys())
-	cfg.set_value("build","rank_choices",rank_choices)
-	cfg.set_value("build", "exchanged", exchanged)
-	cfg.set_value("build", "spells", loadout.map(func(spell): return spell.id))
-	for site: StringName in SENSITIVE_SITES:
-		cfg.set_value("sensitivity", site, sensitivity.get(site, 0))
+	for key in data:
+		if key != "sensitivity": cfg.set_value("build",key,data[key])
+	for site in data.sensitivity:
+		cfg.set_value("sensitivity",site,data.sensitivity[site])
+	return cfg
+
+# Version 0.04 preset slots name spells by file path, while snapshot() uses ids.
+# An unknown name is left as it is, so its slot is still rejected.
+static func preset_data(data: Dictionary) -> Dictionary:
+	if not data.get("spells") is Array: return data
+	var result := data.duplicate()
+	result.spells = data.spells.map(func(saved):
+		var spell := find(saved) if saved is String else null
+		return spell.id if spell else saved)
+	return result
+
+# Validate against current unlocks before replacing the editor's draft.
+func preset_draft(data: Dictionary):
+	data = preset_data(data)
+	if not data.get("sensitivity") is Dictionary: return null
+	for key in data:
+		if not key is String: return null
+	for site in data.sensitivity:
+		if not SENSITIVE_SITES.has(site): return null
+	var draft = get_script().new(progress.preset,progress)
+	draft._read_config(_config(data))
+	if draft.snapshot() != data: return null
+	return draft
+
+func preset_path() -> String:
+	return Progress.profile_path(storage_path,progress.preset).get_basename()+"_slots.cfg"
+
+func save() -> bool:
+	if not can_save(): return false
+	var cfg := _config(snapshot())
 	if cfg.save(Progress.profile_path(storage_path,progress.preset)) != OK:
 		push_warning("Could not save talent settings.")
 		return false

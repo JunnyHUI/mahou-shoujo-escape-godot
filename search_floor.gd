@@ -5,7 +5,7 @@ static var SERVICE_ROOMS := Rooms.with("service")
 static var SERVICE_SITES := _service_sites()
 const JOINT := Vector2(720,336)
 # Saves with another number describe a different map and are refused. Raise it when geometry or placement changes.
-const LAYOUT_REVISION := 22
+const LAYOUT_REVISION := 23
 const RandomLayout := preload("res://factory/random_layout.gd")
 static var plan := _with_monitoring_room()
 var active_plan := plan

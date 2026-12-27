@@ -98,6 +98,21 @@ func run() -> void:
 	e.call_box()
 	e._advance_dispatch(5.0)
 	check(not e._dispatch and e._summon_left == 0.0 and e.security.live_count() == e.security.limit(), "support: no remote box or drone eviction for ordinary backup")
+	var actor = stage.player
+	for unit in e.units:
+		if unit.kind == Patrol.Kind.BOX: unit.down_left = 1.0
+	local.begin_chase(false)
+	actor.stamina = 1.0
+	e.damage_player(local.DRONE_HIT_DAMAGE)
+	e._physics_process(0.0)
+	check(e._summon_left > 0.0 and e._recovering and not e._dispatch, "support: defeat queues pickup when all boxes are down")
+	actor.stamina = 10.0
+	actor.set_posture(actor.Posture.SITTING)
+	check(not e._recovering and e.awaiting_pickup(), "support: sitting up ends protection but preserves the order")
+	var foreign = e.units.filter(func(u): return u.kind == Patrol.Kind.BOX and not u.elite and not u.iron).front()
+	foreign.down_left = 0.0
+	e._advance_dispatch(5.0)
+	check(e._dispatch == foreign, "support: pending custody still dispatches across districts at cap")
 	unload_current_scene()
 	await process_frame
 	print("SUPPORT ",checks," checks ",errors," errors")

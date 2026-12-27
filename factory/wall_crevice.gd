@@ -83,7 +83,7 @@ func _choose_slot(actor: Actor, nudge: bool) -> int:
 		if nudge:
 			if slot != Actor.Inventory.Slot.MOUTH or inventory.mouth_enabled:
 				return slot
-		elif inventory.slot_enabled(slot) and inventory.item_at(slot) and inventory.item_at(slot).installable:
+		elif inventory.can_install(slot):
 			return slot
 	return -1
 
@@ -102,9 +102,7 @@ func take(actor: Actor, nudge := false) -> bool:
 	return install_from_slot(actor, slot)
 
 func install_from_slot(actor: Actor, slot: int) -> bool:
-	if item or not actor.inventory.slot_enabled(slot):return false
-	var tool := actor.inventory.item_at(slot)
-	if not tool or not tool.installable:return false
+	if item or not actor.inventory.can_install(slot): return false
 	item = actor.inventory.remove_at(slot)
 	item.height = height
 	_after_take()
@@ -145,7 +143,7 @@ static func install_hint(inventory: Actor.Inventory) -> String:
 	var names := PackedStringArray()
 	for slot: int in Actor.PICKUP_ORDER:
 		var held := inventory.item_at(slot)
-		if inventory.slot_enabled(slot) and held and held.installable and not names.has(held.display_name):
+		if inventory.can_install(slot) and not names.has(held.display_name):
 			names.append(held.display_name)
 	if names.is_empty():
 		return "可安装　刀剪、锯条、润滑油、钥匙、钥匙卡"

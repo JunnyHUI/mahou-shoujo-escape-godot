@@ -2,11 +2,54 @@ extends "res://tools/verify_touch.gd"
 
 const Actor = preload("res://player/player.gd")
 const Kind = State.Binding.Kind
+enum Airway { FREE, GAGGED, CHOKED }
+# Shared with the breathing checks in verify_skills. Row: airway, kind, dildo variant, muzzle fit.
+const MOUTHS := {
+	"no gag": [Airway.FREE],
+	"bit": [Airway.GAGGED, Kind.BIT_GAG],
+	"cloth": [Airway.GAGGED, Kind.CLOTH_GAG],
+	"tape": [Airway.GAGGED, Kind.X_GAG],
+	"opener": [Airway.GAGGED, Kind.OPENER],
+	"ball": [Airway.GAGGED, Kind.BALL_GAG],
+	"dildo ball": [Airway.CHOKED, Kind.BALL_GAG, true],
+	"harness": [Airway.GAGGED, Kind.HARNESS_GAG],
+	"dildo harness": [Airway.CHOKED, Kind.HARNESS_GAG, true],
+	"tight muzzle": [Airway.CHOKED, Kind.HARNESS_GAG, false, 100],
+	"fitted muzzle": [Airway.CHOKED, Kind.HARNESS_GAG, false, 75],
+	"loose muzzle": [Airway.GAGGED, Kind.HARNESS_GAG, false, 50],
+	"loose muzzle over dildo": [Airway.CHOKED, Kind.HARNESS_GAG, true, 50],
+	"wad": [Airway.CHOKED, Kind.CLOTH_WAD],
+	"plug": [Airway.CHOKED, Kind.MOUTH_PLUG],
+	"open plug": [Airway.GAGGED, Kind.MOUTH_PLUG],
+	"type II suit": [Airway.CHOKED, Kind.LATEX_SUIT_II],
+	"transformed dildo ball": [Airway.FREE, Kind.BALL_GAG, true],
+}
 var cues := []
+
+static func wear_mouth(body, label: String) -> void:
+	const Binding := State.Binding
+	body.miracle_rank = 0
+	for slot in [Binding.SUIT_FRONT, &"mouth"]:
+		if body.is_worn(slot): body._remove_binding(slot)
+	var row: Array = MOUTHS[label]
+	if row.size() == 1: return
+	if row[1] == Kind.LATEX_SUIT_II:
+		body.fit_iron_suit()
+		return
+	body.equip_binding(&"mouth", row[1], row.size() > 2 and row[2])
+	if row.size() > 3:
+		body.equip_binding(Binding.MUZZLE)
+		body.set_sample_fit(Binding.MUZZLE, row[3])
+	if label == "open plug": body._remove_binding(Binding.PLUG_CORE)
+	if label.begins_with("transformed"):
+		body.miracle_rank = 1
+		body._refresh_equipment()
 
 func check_noise(fall: bool, loud: bool, label: String, simultaneous := false) -> void:
 	var p: Actor = current_scene.player
 	var encounter = current_scene.get_node("PatrolEncounter")
+	# Every loud cue spends 20 seconds. Refill so that a long matrix never reaches zero.
+	encounter._inspection_left = 120.0
 	var before: float = encounter._inspection_left
 	var children: int = encounter.get_child_count()
 	cues.clear()
@@ -352,16 +395,16 @@ func run() -> void:
 	p.body.equip_binding(&"vagina_outer")
 	check(p.body.fall_stimulus() > 0.01, "impact can cross the threshold")
 	p.noise_made.connect(func(cue, _origin): cues.append(cue))
-	for kind in [Kind.BALL_GAG, Kind.HARNESS_GAG]:
-		for variant in [false, true]:
-			p.body.equip_binding(&"mouth", kind, variant)
-			var gag := p.body.binding_at(&"mouth")
-			var label := str(kind, "/", variant)
-			check(gag.kind == kind and gag.dildo_gag == variant, label + " equipped")
-			check_noise(false, not variant, label)
-			check_noise(true, true, label + " fall")
-			if variant:
-				check_noise(true, true, label + " fall at threshold", true)
+	for label in MOUTHS:
+		wear_mouth(p.body, label)
+		var choked: bool = MOUTHS[label][0] == Airway.CHOKED
+		if MOUTHS[label].size() > 1:
+			var gag := p.body.binding_at(State.Binding.SUIT_FRONT if label == "type II suit" else &"mouth")
+			check(gag != null and gag.kind == MOUTHS[label][1] and gag.dildo_gag == (MOUTHS[label].size() > 2 and MOUTHS[label][2]), label + " equipped")
+		check_noise(false, not choked, label)
+		check_noise(true, true, label + " fall")
+		if choked: check_noise(true, true, label + " fall at threshold", true)
+	wear_mouth(p.body, "dildo harness")
 	p.body.equip_binding(&"nipples",Kind.BELL_RING)
 	check_noise(false,true,"ring overrides muffled voice")
 	check_noise(true,true,"combined impact",true)
@@ -384,7 +427,6 @@ func run() -> void:
 	check(u.mode == u.Mode.INVESTIGATE,"small boundary")
 	p.body._remove_binding(&"nipples")
 	check(p.body.take_off(&"mouth"), "remove gag")
-	check_noise(false, true, "no gag")
 	encounter._inspection_left = 120.0
 	check_quiet(p,encounter,u)
 	check_voice_position()

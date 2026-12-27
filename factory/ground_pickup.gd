@@ -236,6 +236,7 @@ func _within_reach(actor: Actor) -> bool:
 func can_press(actor: Actor) -> bool:
 	if not item or is_queued_for_deletion() or concealed() or not _within_reach(actor): return false
 	for slot in [Actor.Inventory.Slot.MOUTH, Actor.Inventory.Slot.LEFT_HAND, Actor.Inventory.Slot.FEET]:
+		if slot == Actor.Inventory.Slot.FEET and not actor.inventory.can_use_slot(slot): continue
 		if actor.reaches_item(slot, item, interaction_point(), on_support_surface()): return true
 	return false
 

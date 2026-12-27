@@ -63,7 +63,7 @@ var map_header := Control.new()
 var run_clock := Label.new()
 var _shown_seconds := -1
 var meters := HBoxContainer.new()
-var endurance := Vital.new("体力", 0, Color("#70e2c1"), 0.5)
+var endurance := Vital.new("体力", 0, Color("#70e2c1"))
 var mana := preload("res://factory/mana_meter.gd").new("魔力", 1, Color("#b7a2ff"))
 var pleasure := Vital.new("快感", 2, Color("#f8a5bb"), 0.5)
 var fall := Vital.new("摔倒积蓄", 3, Color("#ffbd77"))
@@ -74,6 +74,8 @@ var worn_count := Label.new()
 var first_worn: StringName
 var _before_suit: StringName
 var equipment_meta := Label.new()
+var contact_hint := Label.new()
+var _shown_contact := Vector3i.ZERO
 var equipment_marks := Gear.new()
 var reach_hint := Label.new()
 var reach_tint := Style.Mint
@@ -260,7 +262,12 @@ func _ready() -> void:
 	_text(equipment_meta,"",16,Style.Print)
 	equipment_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	equipment_meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_stack.add_child(equipment_meta)
+	var subheading := HBoxContainer.new()
+	title_stack.add_child(subheading)
+	subheading.add_child(equipment_meta)
+	_text(contact_hint, "", 15, Style.Mint)
+	contact_hint.hide()
+	subheading.add_child(contact_hint)
 	var facts := HBoxContainer.new()
 	title_stack.add_child(facts)
 	facts.add_child(equipment_marks)
@@ -633,6 +640,7 @@ func _sync_equipment_label() -> void:
 	equipment_meta.visible = not equipment_meta.text.is_empty()
 	equipment_meta.tooltip_text = sheet.full_names_by_point[sheet.selected] if selected_item else equipment_meta.text
 	_fit_equipment_title()
+	_sync_contact(selected_item, actor.environment_at(sheet.selected) if selected_item else Vector2i.ZERO)
 	var show_reach: bool = selected_item != null and not sheet.backdrop.is_visible_in_tree() and actor.escape.has_reach_hint(sheet.selected)
 	reach_hint.visible = show_reach
 	if show_reach:
@@ -658,6 +666,18 @@ func _draw_reach() -> void:
 func _refresh_actions() -> void:
 	if not sheet.backdrop.visible and not practice.shade.visible:
 		sheet._refresh_selected()
+
+func _sync_contact(binding: Binding, bonus: Vector2i) -> void:
+	var tags := PackedStringArray()
+	if binding:
+		if bonus.x and binding.allows(Binding.Method.STRUGGLE):
+			tags.append(tr("力量 +%d") % bonus.x)
+		if bonus.y:
+			tags.append(tr("滑脱灵巧 +%d") % bonus.y)
+		if binding.wet_left > 0.0: tags.append("湿紧")
+	contact_hint.text = " · ".join(tags)
+	contact_hint.add_theme_color_override("font_color", Style.Gold if bonus.x and not bonus.y else Style.Mint)
+	contact_hint.visible = not tags.is_empty()
 
 func _draw_map_header() -> void:
 	var bar := Rect2(-12, 0, map_header.size.x + 24, map_header.size.y)
@@ -784,7 +804,7 @@ func _draw_equipment_header() -> void:
 	Style.spark(gear_surface,Vector2(guide,0),4,Style.Gold)
 
 func _sync_endurance() -> void:
-	endurance.display(actor.stamina, actor.stamina_limit, actor.exhausted)
+	endurance.display_stamina(actor)
 
 func _sync_pleasure(_change := 0.0) -> void:
 	pleasure.display(actor.pleasure.value, actor.pleasure.maximum)
@@ -810,7 +830,13 @@ func _process(_delta: float) -> void:
 	# Temporary dexterity changes can move the limit even with no new jumps.
 	_sync_fall()
 	var dexterity: int = actor.dexterity_at(sheet.selected)
-	var binding = actor.body.binding_at(sheet.selected)
+	var binding: Binding = actor.body.binding_at(sheet.selected)
+	var bonus: Vector2i = actor.environment_at(sheet.selected) if binding else Vector2i.ZERO
+	var contact := Vector3i(bonus.x, bonus.y, int(binding != null and binding.wet_left > 0.0))
+	if contact != _shown_contact or sheet.selected != _shown_slot:
+		_shown_contact = contact
+		_sync_contact(binding, bonus)
+	dexterity += bonus.y
 	if binding: dexterity = binding.action_dexterity(dexterity)
 	if dexterity != _shown_dexterity:
 		_sync_equipment_label()
@@ -818,7 +844,7 @@ func _process(_delta: float) -> void:
 	if not sheet.backdrop.visible and not practice.shade.visible:
 		var fixture = hud.factory.nearby_crevice()
 		var installed = fixture.item if fixture else null
-		var state := [actor.locked, actor.busy_for_spell(), actor.exhausted, dexterity, actor.current_strength, actor.escape.target, actor.casting, sheet.selected]
+		var state := [actor.locked, actor.busy_for_spell(), actor.recovery_stage(), dexterity, actor.current_strength, contact, actor.escape.target, actor.casting, sheet.selected]
 		if installed:
 			state.append_array([actor.position, actor.marker.rotation, actor.posture])
 		if observed_item != installed or state != last_tool_state:

@@ -44,6 +44,9 @@ static func pool(rarity: int) -> Array:
 	var listed: Array = _table.get("star_pool", []).map(func(id): return StringName(id))
 	return _read_only(listed.filter(func(id): return _rows[id].rarity == rarity))
 
+static func rarity(id: StringName) -> int:
+	return int(_rows[id].rarity)
+
 # A room's own tools or papers of one rarity, in the room's order.
 static func local(kind: String, room: String, rarity: int) -> Array:
 	return _read_only(_lists.get(room, {}).get(kind, []).filter(func(id): return _rows[id].rarity == rarity))

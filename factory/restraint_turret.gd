@@ -133,7 +133,7 @@ func _update_behavior(delta: float) -> void:
 		disengage()
 		return
 	var lure: Node2D = encounter.decoy
-	var use_lure := lure != null and _sees(lure.global_position)
+	var use_lure := sees_preferred_decoy()
 	if (not use_lure and not sees_actor()) or (encounter.alert.tier < 3 and not _in_player_view()):
 		if spotted_for > 0.0: disengage()
 		return

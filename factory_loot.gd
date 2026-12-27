@@ -159,7 +159,38 @@ static func exit_safe(bins:Array)->Fixture:
 		if box.room==Rooms.MONITOR and box.kind=="safe" and box.passcode.is_empty(): return box
 	return null
 
-static func populate(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->void:
+# Independent chances for a common document and a common recording, respectively.
+static func common_media_rates(alert:int)->Vector2:
+	if alert<20: return Vector2(0.10,0.15).lerp(Vector2(0.08,0.12),maxi(0,alert)/20.0)
+	if alert<40: return Vector2(0.08,0.12).lerp(Vector2(0.05,0.08),(alert-20)/20.0)
+	return Vector2(0.05,0.08)*maxi(0,70-alert)/30.0
+
+static func _add_common_media(bins:Array,gates:Dictionary,alert:int,run_seed:int)->void:
+	var chances:=common_media_rates(alert)
+	if chances==Vector2.ZERO: return
+	# Keep the world RNG untouched and the rolls aligned across alert levels.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=run_seed ^ 0x4d45444941
+	for box:Fixture in bins:
+		if box.kind=="safe" or gates.has(box.room): continue
+		var paper:=rng.randf()<chances.x
+		var tape:=rng.randf()<chances.y
+		var form_index:=rng.randi()
+		var skill_index:=rng.randi_range(0,Skills.COMMON.size()-1)
+		if paper:
+			var forms:=Catalog.local("paper",box.room,Item.Rarity.COMMON)
+			# A room with no common paper of its own takes one of the two first common forms.
+			if forms.is_empty(): forms=Catalog.ids("paper").filter(func(id):return Catalog.rarity(id)==Item.Rarity.COMMON).slice(0,2)
+			box.loot.append(Catalog.make(forms[form_index%forms.size()]))
+		if tape:
+			box.loot.append(Catalog.recording(Skills.COMMON[skill_index],Item.Rarity.COMMON))
+
+static func populate(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false, run_seed:=0)->void:
+	_supplied_stock(bins,gates,debug_card,lucky,initial_alert,hardcore)
+	_add_common_media(bins.filter(func(box):return box.passcode.is_empty()),gates,initial_alert,run_seed)
+
+# Everything except the independent common media.
+static func _supplied_stock(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->void:
 	var shuffled:=_base_stock(bins,gates,debug_card,lucky,initial_alert,hardcore)
 	for i in floori(shuffled.size()/float(BINS_PER_EXTRA_SUPPLY)):
 		var target:Fixture=shuffled.pick_random()

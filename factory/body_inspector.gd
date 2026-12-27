@@ -10,6 +10,7 @@ const Gear := preload("res://factory/gear_marks.gd")
 const RestraintMeter := preload("res://factory/restraint_meter.gd")
 @export var body: Body
 @onready var actor: Actor = body.get_parent()
+@onready var encounter = actor.get_node_or_null("../PatrolEncounter")
 const Device := preload("res://factory/input_device.gd")
 const Preview := preload("res://factory/action_preview.gd")
 @onready var device: Device = $"../../../InputDevice"
@@ -84,6 +85,11 @@ static func equipment_model(kind: Binding.Kind, item: Binding, strapped := false
 		return preload("res://items/models/gear/wand_strapped.glb")
 	if item and item.is_chest_rope:
 		return preload("res://items/models/gear/chest_rope.glb")
+	# Reuse stock previews until dedicated models are supplied.
+	match kind:
+		Binding.Kind.K9_FRONT: kind = Binding.Kind.ARMBINDER
+		Binding.Kind.K9_HIND: kind = Binding.Kind.BELT
+		Binding.Kind.K9_TAIL: kind = Binding.Kind.VIBRATION_EGG
 	return load(ModelPaths[kind])
 
 var studio := preload("res://factory/exhibit_view.gd").new()
@@ -91,6 +97,7 @@ var preview_lock := TextureRect.new()
 var site_preview := Control.new()
 var displayed_strength := -1
 var displayed_dexterity := -1
+var displayed_recovery := -1
 var sheet := PanelContainer.new()
 var regions: Array[VBoxContainer] = []
 var region_buttons: Array[Button] = []
@@ -412,7 +419,10 @@ func _ready() -> void:
 	actor.pleasure.changed.connect(_condition_changed)
 	actor.stamina_changed.connect(func() -> void:
 		if is_visible_in_tree():
-			_refresh_energy()
+			if backdrop.visible and displayed_recovery != actor.recovery_stage():
+				_refresh_selected()
+			else:
+				_refresh_energy()
 	)
 	points[selected].set_pressed_no_signal(true)
 	_show_region(part_region[selected])
@@ -1070,6 +1080,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		elif kind == Binding.Kind.CLOTH_WAD:
 			notes.text += "\n体力恢复 −40% · 口部施法基础成功率 50%"
 		elif kind == Binding.Kind.MUZZLE:
+			if not item or body.muzzle_state() < Binding.State.LOOSE: notes.text += tr("\n体力恢复 −40%")
 			notes.text += "\n取下口球时，口套一同脱落。"
 		elif kind == Binding.Kind.HARNESS_GAG:
 			notes.text += "\n眼罩主动滑脱效果减半"
@@ -1129,6 +1140,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 			notes.text += "\n每 %s 体力牵扯一次 · 基础快感 +%s" % [gear.stamina_interval, gear.base_pleasure]
 	if selected in [&"mouth", Binding.MUZZLE] and body.is_worn(Binding.MUZZLE):
 		notes.text += "\n" + body.muzzle_hint()
+	if Binding.K9Plus.is_plus(item): notes.text = Binding.K9Plus.hint(actor,selected,item)
 	notes.text = notes.text.strip_edges()
 	notes.visible = not notes.text.is_empty()
 	tracks.visible = item != null
@@ -1140,6 +1152,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 			slip_meter.display(item)
 	slip_meter.visible = item != null and item.has_slip_track
 	displayed_strength = stats.x + stats.z
+	displayed_recovery = actor.recovery_stage()
 	strength_readout.display(stats.x, stats.y, stats.z)
 	displayed_dexterity = stats.w
 	var dex := item.action_dexterity(displayed_dexterity) if item else displayed_dexterity
@@ -1190,7 +1203,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		var continuous := not casting and actor.escape.method in [Binding.Method.STRUGGLE, Binding.Method.SLIP]
 		cancel.text = ("停止挣扎" if actor.escape.method == Binding.Method.STRUGGLE else "停止滑脱") if continuous else "取消"
 		finish_bar.value = actor.cast_progress if casting else actor.escape.progress
-	var threshold := roundi(100 * Binding.slip_threshold(dex))
+	var threshold := roundi(100 * item.effective_slip_threshold(dex)) if item else 0
 	slip.tooltip_text = "任一耐久 ≤ %d%% 可滑脱" % threshold
 	if slip_factor == 0.0:
 		slip.tooltip_text = SHOULDER_HINT
@@ -1202,6 +1215,14 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 		slip.tooltip_text = "需先松开加固带"
 	if item and item.kind == Binding.Kind.HIGH_HEELS and item.locked_at(selected):
 		slip.tooltip_text = "开锁后可滑脱"
+	if Binding.K9Plus.ready(item):
+		struggle.tooltip_text = notes.text
+		slip.tooltip_text = notes.text
+	if item and item.wet_left > 0.0:
+		if untie.visible: untie.tooltip_text = "湿紧 · 解开耗时 +25%"
+		if slip.visible: slip.tooltip_text = tr("湿紧 · ") + slip.tooltip_text
+	if item and slip.visible and stats.w > actor.dexterity_at(selected):
+		slip.tooltip_text += tr("\n环境借力 · 灵巧 +%d") % (stats.w - actor.dexterity_at(selected))
 	_action_faces()
 	_refresh_energy()
 
@@ -1266,8 +1287,10 @@ func describe_action(preview: Preview, button: Button) -> void:
 	preview.present(button.icon, button.accessibility_name, "", explanation, "" if button.disabled else hint, hint if button.disabled else "")
 
 func _action_block(button: Button) -> String:
-	if actor.busy_for_spell(): return "动作进行中"
-	if actor.exhausted: return "力竭，先休息一下"
+	var required := Actor.Recovery.ACTIVE if button == unlock_spell else Actor.Recovery.ACTION
+	var recovery := actor.recovery_block(required)
+	if not recovery.is_empty(): return recovery
+	if actor.busy_for_action(required): return "动作进行中"
 	return button.tooltip_text if not button.tooltip_text.is_empty() else "当前无法" + button.accessibility_name
 
 func _draw_tool(button: Button, source: int) -> void:
@@ -1435,6 +1458,8 @@ func _physics_process(delta: float) -> void:
 			_end_field_read()
 			_refresh_selected()
 	elif backdrop.visible:
+		# Keep the player on the same clock as the approaching escort.
+		if actor.exhausted and encounter and encounter.awaiting_pickup(): return
 		if actor.advance_condition(delta):
 			actor.recover_stamina(delta)
 	elif actor.casting_equipment_spell():

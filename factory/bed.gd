@@ -5,6 +5,8 @@ const Footprint := preload("res://player/footprint.gd")
 const Height := preload("res://items/item.gd").Height
 const TRANSFER_SECONDS := [1.0, 1.5, 2.0, 3.0]
 const CORNER_HEIGHT := Height.MEDIUM
+const SUPINE_RECOVERY := 1.75
+const ESCAPE_COST := 0.70
 const HALF_EPSILON := 0.00001
 
 var custom_art: Texture2D
@@ -92,7 +94,7 @@ func constrain_travel(actor: CharacterBody2D, start: Vector2, end: Vector2) -> V
 			else:
 				next = mid
 		var required: int = actor.Posture.SITTING if on_surface else actor.Posture.STANDING
-		if pose != required:
+		if pose != required or actor.recovery_stage() < actor.Recovery.ACTIVE:
 			return safe
 		transferring = true
 		retreat = safe
@@ -111,7 +113,7 @@ func cancel_transfer(actor: CharacterBody2D) -> void:
 		elapsed = 0.0
 
 func advance(actor: CharacterBody2D, delta: float, intent: Vector2) -> void:
-	if intent.dot(travel_direction) < -0.15:
+	if intent.dot(travel_direction) < -0.15 or actor.recovery_stage() < actor.Recovery.ACTIVE:
 		cancel_transfer(actor)
 		return
 	elapsed += delta

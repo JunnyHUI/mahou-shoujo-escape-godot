@@ -81,7 +81,7 @@ func run():
 				if it.supply_id in Catalog.ids("tool") or it.get_script()==Catalog.template(&"capsule").get_script() or it.key_for==&"restraint": totals[0]+=1
 			box.loot.clear()
 		seed(i)
-		Loot.populate(stage.containers,stage.card_rooms,false,i%2==1,i%101,i%3==0)
+		Loot._supplied_stock(stage.containers,stage.card_rooms,false,i%2==1,i%101,i%3==0)
 		var count := 0
 		var extras := 0
 		for box in stage.containers:

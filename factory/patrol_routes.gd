@@ -37,8 +37,8 @@ static func posts(floor_plan: Node2D) -> Array:
 		routes.append({"kind": kind, "points": points, "entries": entries})
 	return routes
 
-# Hunt stops are independent of the home circuits. Only the room order is
-# precomputed; moving furniture and doors still use the live navigation grid.
+# Regular patrols and searches share these stops. Home circuits still place
+# the units and serve as a fallback on layouts without room tours.
 const Layout := preload("res://factory/random_layout.gd")
 const READER_DEPTH := 55.0
 const VISIT_GAP := 6.0
@@ -114,6 +114,10 @@ func pick_hunt(unit: Patrol, units: Array) -> int:
 	var taken := {}
 	var busy := _traffic(unit,units,taken)
 	var previous := Vector2.INF if unit.hunt_route < 0 else hunts[unit.hunt_route][unit.hunt_stop]
+	# A report redirects the responding sector, without revealing the player's live position.
+	var origin: Vector2 = unit.encounter.search_origin if unit.encounter._hunt_active else Vector2.INF
+	if origin.is_finite() and not unit.encounter.can_support(unit, unit.encounter.support_zone(origin)):
+		origin = Vector2.INF
 	var best := -1
 	var best_rank := INF
 	var score := INF
@@ -124,6 +128,7 @@ func pick_hunt(unit: Patrol, units: Array) -> int:
 		var rank := 2 * int(busy.get(first,0)) + int(taken.has(i))
 		if first == previous: rank += 4 * units.size()
 		var cost := unit.global_position.distance_to(first) * rng.randf_range(0.65,1.35)
+		if origin.is_finite(): cost += 2.0 * first.distance_to(origin)
 		if rank < best_rank or (rank == best_rank and cost < score):
 			best = i
 			best_rank = rank

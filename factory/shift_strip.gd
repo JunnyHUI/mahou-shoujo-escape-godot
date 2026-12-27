@@ -44,15 +44,22 @@ func display(encounter, debug: bool, found: int, total: int) -> void:
 	_urgent = not debug and seconds <= 30
 	_visit_title = "模式" if debug else ("巡逻" if seconds > 0 else "状态")
 	_suspended = seconds != encounter.HUNT_ACTIVE and encounter.security.active(encounter.Security.Command.INSPECTION)
-	if _suspended:
+	if encounter.field.unit:
+		_visit_title = "状态"
+		_visit = encounter.assignment_label(encounter.field.unit)
+		_urgent = false
+	elif encounter.field.fighting:
+		_visit_title = "状态"
+		_visit = "战斗中"
+	elif seconds == encounter.HUNT_ACTIVE:
+		_visit = "警戒中"
+	elif _suspended:
 		_visit_title = "巡逻暂停"
 		_hand = Vector2.UP.rotated(-TAU * (ceili(encounter.security.remaining) % 60) / 60.0)
 		_visit = "%02d:%02d" % [floori(ceili(encounter.security.remaining)/60.0),ceili(encounter.security.remaining)%60]
 		_urgent = false
 	elif debug:
 		_visit = "调试模式"
-	elif seconds == encounter.HUNT_ACTIVE:
-		_visit = "追捕中"
 	elif seconds == encounter.FITTING_ACTIVE:
 		_visit = "收押中"
 	elif seconds == encounter.INSPECTION_ACTIVE:

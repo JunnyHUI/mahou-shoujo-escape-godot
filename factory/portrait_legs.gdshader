@@ -58,32 +58,52 @@ vec4 cuff_finish(vec4 base, vec4 navy) {
 	return base;
 }
 
-// Each band of the atlas includes spare rows for minification at HUD scale.
-vec4 cuff_pixel(float x, float row, vec2 dx, vec2 dy, bool use_pair) {
-	vec2 uv = vec2(x * 0.5, row / 2400.0);
-	vec2 full = vec2(2.0, 1.0);
-	vec4 base = use_pair ? SAMPLE_PLATE(metal_plates, uv * full, dx * full, dy * full) : SAMPLE_PLATE(ankle_cuffs, uv, dx, dy);
-	// Only the three ankle plates use the cuff grade. Knee bands have their own slots.
+// The outer margins of the leg columns are empty. Check the same row
+// and mip as the actual sample: a good top-left texel cannot verify a strip.
+#define STRIP_OK(tex, at, gx, gy) (SAMPLE_PLATE(tex, at, gx, gy).a < 0.15)
+
+vec4 cuff_pixel(float x, float row, vec2 dx, vec2 dy, bool navy_knee, vec4 under) {
+	float y = row / 2400.0;
 	bool ankle = (row >= 312.0 && row < 960.0) || (row >= 1472.0 && row < 1744.0) || row >= 2128.0;
-	if (ankle && cuff_level >= 3) {
-		vec4 navy = use_pair ? SAMPLE_PLATE(foot_plate, uv * full, dx * full, dy * full)
-			: SAMPLE_PLATE(ankle_cuffs, uv + vec2(0.5, 0.0), dx, dy);
-		return cuff_finish(base, navy);
+	bool dyed = ankle && cuff_level >= 3;
+	bool combined = textureSize(ankle_cuffs, 0) == ivec2(1324, 2400)
+		&& STRIP_OK(ankle_cuffs, vec2(0.025, y), dx, dy)
+		&& (!(navy_knee || dyed) || STRIP_OK(ankle_cuffs, vec2(0.525, y), dx, dy));
+	vec4 base;
+	vec4 navy = vec4(0.0);
+	if (combined) {
+		base = SAMPLE_PLATE(ankle_cuffs, vec2(x * 0.5, y), dx, dy);
+		if (navy_knee || dyed) navy = SAMPLE_PLATE(ankle_cuffs, vec2(x * 0.5 + 0.5, y), dx, dy);
+	} else {
+		// Only the open leather pose binds the independent red and navy sheets.
+		if (cuff_pose != 1 || textureSize(metal_plates, 0) != ivec2(662, 2400)
+				|| textureSize(foot_plate, 0) != ivec2(662, 2400)) return under;
+		vec2 gx = dx * vec2(2.0, 1.0);
+		vec2 gy = dy * vec2(2.0, 1.0);
+		if (!STRIP_OK(metal_plates, vec2(0.05, y), gx, gy)) return under;
+		base = SAMPLE_PLATE(metal_plates, vec2(x, y), gx, gy);
+		if (navy_knee || dyed) {
+			if (!STRIP_OK(foot_plate, vec2(0.05, y), gx, gy)) return under;
+			navy = SAMPLE_PLATE(foot_plate, vec2(x, y), gx, gy);
+		}
 	}
-	return base;
+	if (navy_knee) return navy * tint;
+	return (dyed ? cuff_finish(base, navy) : base) * tint;
 }
 
 // One column per grade, with spread knees and the shoe insert below the standing pose.
-vec4 rope_pixel(float x, float row, int band, vec2 dx, vec2 dy) {
+vec4 rope_pixel(float x, float row, int band, vec2 dx, vec2 dy, vec4 under) {
 	float column = (navy_slots & band) != 0 ? 2.0 : ((advanced_slots & band) != 0 ? 1.0 : 0.0);
 	vec2 uv = vec2((x + column) / 3.0, row / 1792.0);
-	return SAMPLE_PLATE(rope_legs, uv, dx, dy);
+	if (!STRIP_OK(rope_legs, vec2((column + 0.025) / 3.0, uv.y), dx, dy)) return under;
+	return SAMPLE_PLATE(rope_legs, uv, dx, dy) * tint;
 }
 
 void fragment() {
 #include "res://factory/portrait_guard.gdshaderinc"
 	float height = float(textureSize(TEXTURE, 0).y);
-	float leg_height = float(textureSize(equipped_legs, 0).y);
+	// A missing belt texture must not move the cutoff for other equipment.
+	const float leg_height = 1226.0;
 	vec2 gear_uv = UV;
 	if (suit_footprint) {
 		// The suit's feet are wider and shifted on the same 662 x 2410 canvas.
@@ -92,12 +112,7 @@ void fragment() {
 		gear_uv.y += 10.5 / height;
 	}
 	float row = gear_uv.y * height;
-	// Placeholders can be larger than one pixel. The cuff margin must be clear.
-	bool cuffs_ready = cuff_pose > 0 && cuff_pose <= 5 && textureSize(ankle_cuffs, 0) == ivec2(1324, 2400)
-		&& CLEAR_MARGIN(ankle_cuffs);
-	bool use_pair = !cuffs_ready && cuff_pose == 1 && textureSize(metal_plates, 0) == ivec2(662, 2400)
-		&& textureSize(foot_plate, 0) == ivec2(662, 2400) && CLEAR_MARGIN(metal_plates) && CLEAR_MARGIN(foot_plate);
-	bool rope_ready = textureSize(rope_legs, 0) == ivec2(1986, 1792) && CLEAR_MARGIN(rope_legs);
+	bool rope_ready = textureSize(rope_legs, 0) == ivec2(1986, 1792);
 	// Match the two mesh rows of UpperRope.front_frame without double-blending hair.
 	if (lining_weight > 0.0) {
 		// Fade the alternate lengths of loose hair beside the outer silhouette.
@@ -135,12 +150,15 @@ void fragment() {
 			// Spread, spread in heels, short without visible chain, single connector.
 			int band = cuff_pose == 5 ? int(wearing_heels) : cuff_pose - 4;
 			metal_uv.y += float(band) * 0.25;
-			if (textureSize(metal_plates, 0) == ivec2(662, 1280) && CLEAR_MARGIN(metal_plates)) {
+			if (textureSize(metal_plates, 0) == ivec2(662, 1280) && STRIP_OK(metal_plates, vec2(0.05, metal_uv.y), metal_dx, metal_dy)) {
 				COLOR = SAMPLE_PLATE(metal_plates, metal_uv, metal_dx, metal_dy) * tint;
-			} else if (textureSize(heel_plates, 0) == ivec2(1986, 1984) && CLEAR_MARGIN(heel_plates)) {
+			} else if (textureSize(heel_plates, 0) == ivec2(1986, 1984)) {
 				// Older shoe sheets also carry the same strips in their third column.
 				vec2 scale = vec2(1.0 / 3.0, 1280.0 / atlas_height);
-				COLOR = SAMPLE_PLATE(heel_plates, (metal_uv + vec2(2.0, 0.0)) * scale, metal_dx * scale, metal_dy * scale) * tint;
+				vec2 metal_patch = (metal_uv + vec2(2.0, 0.0)) * scale;
+				if (STRIP_OK(heel_plates, vec2(2.05 / 3.0, metal_patch.y), metal_dx * scale, metal_dy * scale)) {
+					COLOR = SAMPLE_PLATE(heel_plates, metal_patch, metal_dx * scale, metal_dy * scale) * tint;
+				}
 			}
 		} else if (((cuff_pose == 4 || cuff_pose == 5) && row >= 1768.0) ||
 			(slot == 7 && (worn_slots & (1 << 7)) != 0 && (rope_slots & (1 << 7)) == 0)) {
@@ -148,7 +166,7 @@ void fragment() {
 			vec2 foot_scale = vec2(1.0, height / foot_height);
 			vec2 foot_uv = vec2(gear_uv.x, (row - (height - foot_height)) / foot_height);
 			if ((foot_height == 658.0 || foot_height == 106.0 || foot_height == 1226.0)
-				&& textureSize(foot_plate, 0).x == 662 && CLEAR_MARGIN(foot_plate)) {
+				&& textureSize(foot_plate, 0).x == 662 && STRIP_OK(foot_plate, vec2(0.025, foot_uv.y), gear_dx * foot_scale, gear_dy * foot_scale)) {
 				COLOR = SAMPLE_PLATE(foot_plate, foot_uv, gear_dx * foot_scale, gear_dy * foot_scale) * tint;
 			}
 		} else if (spread_legs() && row >= CUTS[1]) {
@@ -161,33 +179,34 @@ void fragment() {
 				atlas_y = row - 1560.0 + ((advanced_slots & below_knee) != 0 ? 1232.0 : 992.0);
 			}
 			int band_slot = row < 1576.0 ? above_knee : below_knee;
+			vec4 spread;
 			if (row < 1768.0 && rope_ready && (rope_slots & band_slot) != 0) {
 				float knee_y = row < 1576.0 ? row - 1456.0 + 1280.0 : row - 1560.0 + 1456.0;
-				COLOR = rope_pixel(gear_uv.x, knee_y, band_slot, rope_dx, rope_dy) * tint;
-			} else if (row < 1768.0 && use_pair && (navy_slots & band_slot) != 0) {
-				COLOR = SAMPLE_PLATE(foot_plate, vec2(gear_uv.x, atlas_y / 2400.0), gear_dx, gear_dy) * tint;
-			} else if (row < 1768.0 && cuffs_ready && (navy_slots & band_slot) != 0) {
-				COLOR = SAMPLE_PLATE(ankle_cuffs, vec2((gear_uv.x + 1.0) * 0.5, atlas_y / float(textureSize(ankle_cuffs, 0).y)), cuff_dx, cuff_dy) * tint;
-			} else if (cuffs_ready || use_pair) {
-				vec4 cuff = cuff_pixel(gear_uv.x, atlas_y, cuff_dx, cuff_dy, use_pair) * tint;
-				// The open stance starts on bare thigh before the upper knee strap.
-				COLOR = mix(COLOR, cuff, smoothstep(CUTS[1], CUTS[1] + 44.0, row));
+				spread = rope_pixel(gear_uv.x, knee_y, band_slot, rope_dx, rope_dy, COLOR);
+			} else {
+				bool navy_knee = row < 1768.0 && (navy_slots & band_slot) != 0;
+				spread = cuff_pixel(gear_uv.x, atlas_y, cuff_dx, cuff_dy, navy_knee, COLOR);
 			}
-		} else if (cuffs_ready && cuff_pose == 2 && slot == 5) {
-			COLOR = cuff_pixel(gear_uv.x, row - 1960.0 + 1472.0, cuff_dx, cuff_dy, false) * tint;
-		} else if (cuffs_ready && cuff_pose == 3 && row >= CUTS[4] && row < 2192.0) {
-			COLOR = cuff_pixel(gear_uv.x, row - 1960.0 + 2128.0, cuff_dx, cuff_dy, false) * tint;
+			// Blend the two stocking tones before the first rope turn at row 1509.
+			COLOR = mix(COLOR, spread, smoothstep(CUTS[1], 1508.0, row));
+		} else if ((cuff_pose == 2 && slot == 5) || (cuff_pose == 3 && row >= CUTS[4] && row < 2192.0)) {
+			float end_row = cuff_pose == 2 ? CUTS[5] : 2192.0;
+			float plate_y = row - 1960.0 + (cuff_pose == 2 ? 1472.0 : 2128.0);
+			float weight = smoothstep(0.0, 16.0, min(row - CUTS[4], end_row - row));
+			COLOR = mix(COLOR, cuff_pixel(gear_uv.x, plate_y, cuff_dx, cuff_dy, false, COLOR), weight);
 		} else if ((rope_slots & (1 << slot)) != 0) {
-			if (rope_ready) COLOR = rope_pixel(gear_uv.x, row - 1168.0, 1 << slot, rope_dx, rope_dy) * tint;
-		} else if ((worn_slots & (1 << slot)) != 0 && textureSize(equipped_legs, 0) == ivec2(1986, 1226) && CLEAR_MARGIN(equipped_legs)) {
+			if (rope_ready) COLOR = rope_pixel(gear_uv.x, row - 1168.0, 1 << slot, rope_dx, rope_dy, COLOR);
+		} else if ((worn_slots & (1 << slot)) != 0 && textureSize(equipped_legs, 0) == ivec2(1986, 1226)) {
 			float column = (navy_slots & (1 << slot)) != 0 ? 2.0 : ((advanced_slots & (1 << slot)) != 0 ? 1.0 : 0.0);
 			vec2 plate_uv = vec2((gear_uv.x + column) / 3.0, leg_y);
-			COLOR = SAMPLE_PLATE(equipped_legs, plate_uv, gear_dx * leg_scale, gear_dy * leg_scale) * tint;
+			if (STRIP_OK(equipped_legs, vec2((column + 0.025) / 3.0, leg_y), gear_dx * leg_scale, gear_dy * leg_scale)) {
+				COLOR = SAMPLE_PLATE(equipped_legs, plate_uv, gear_dx * leg_scale, gear_dy * leg_scale) * tint;
+			}
 		}
 	}
 	// The silver spread plate already replaces the leather hardware on the shoes.
 	float seam = cuff_pose == 1 ? 1948.0 : (cuff_pose == 5 ? 2180.0 : 2168.0);
-	if (wearing_heels && textureSize(heel_plates, 0) == ivec2(1986, 1984) && CLEAR_MARGIN(heel_plates) && row >= seam) {
+	if (wearing_heels && textureSize(heel_plates, 0) == ivec2(1986, 1984) && row >= seam) {
 		const int sole = 1 << 6;
 		int band = cuff_pose == 1 || cuff_pose == 5 ? 0 : 1;
 		if ((worn_slots & sole) != 0 && (rope_slots & sole) == 0) {
@@ -196,6 +215,9 @@ void fragment() {
 		vec2 heel_uv = vec2(gear_uv.x / 3.0, (row - 1936.0 + 496.0 * float(band)) / atlas_height);
 		vec2 heel_dx = gear_dx * vec2(1.0 / 3.0, height / atlas_height);
 		vec2 heel_dy = gear_dy * vec2(1.0 / 3.0, height / atlas_height);
+		bool navy_shoe = (band == 0 && cuff_level >= 3) || (band >= 2 && (navy_slots & sole) != 0);
+		bool shoes_ok = STRIP_OK(heel_plates, vec2(0.05 / 3.0, heel_uv.y), heel_dx, heel_dy)
+			&& (!navy_shoe || STRIP_OK(heel_plates, vec2(1.05 / 3.0, heel_uv.y), heel_dx, heel_dy));
 		vec4 shoe = SAMPLE_PLATE(heel_plates, heel_uv, heel_dx, heel_dy);
 		// Spread shoes redraw the cuffs. Closed shoes carry only the sole strap.
 		if (band == 0 && cuff_level >= 3) {
@@ -203,9 +225,10 @@ void fragment() {
 		} else if (band >= 2 && (navy_slots & sole) != 0) {
 			shoe = SAMPLE_PLATE(heel_plates, heel_uv + vec2(1.0 / 3.0, 0.0), heel_dx, heel_dy);
 		}
+		shoe = shoes_ok ? shoe * tint : COLOR;
 		if (rope_ready && (rope_slots & sole) != 0 && row >= 2216.0 && row < 2312.0) {
-			shoe = rope_pixel(gear_uv.x, row - 2200.0 + 1664.0, sole, rope_dx, rope_dy);
+			shoe = rope_pixel(gear_uv.x, row - 2200.0 + 1664.0, sole, rope_dx, rope_dy, shoe);
 		}
-		COLOR = mix(COLOR, shoe * tint, cuff_pose == 5 ? 1.0 : smoothstep(seam, seam + 22.0, row));
+		COLOR = mix(COLOR, shoe, cuff_pose == 5 ? 1.0 : smoothstep(seam, seam + 22.0, row));
 	}
 }

@@ -17,6 +17,7 @@ const WallVent := preload("res://factory/wall_vent.gd")
 const SlideDoor := preload("res://factory/door.gd")
 const HingedDoor := preload("res://factory/hinged_door.gd")
 const ESCORT_SPEED := 72.0
+const IRON_ESCORT_ALERT := 90
 const IRON_ESCORT_INSET := 0.10
 const DOOR_STANDOFF := 35.0
 const Turret := preload("res://factory/restraint_turret.gd")
@@ -43,6 +44,8 @@ func _check_iron() -> void:
 		_awaken()
 
 var hunt_routes := Routes.new()
+var search_origin := Vector2.INF
+var field := preload("res://factory/field_inspection.gd").new(self)
 var _grids: Dictionary[Vector2, Patrol.Paths.Grid] = {}
 var _path_exclusions: Array[RID] = []
 var _building: Array[Patrol.Paths.Grid] = []
@@ -68,16 +71,19 @@ var _reserve: Array[Patrol] = []
 var _dispatch: Patrol
 var _dispatch_origin: Variant
 var _summon_left := 0.0
+var _summon_for_custody := false
 var _inspection_left := 0.0
 var _quiet_seconds := 0.0
 var _noise_cooldown := 0.0
 var _noise_epoch := 0
 var _passed_last_check := false
+var _missing_reported := false
 var _hunt_active := false:
 	set(value):
-		if _hunt_active and not value:
-			for unit: Patrol in units: unit.finish_hunt()
+		if _hunt_active == value: return
+		for unit: Patrol in units: unit.finish_hunt()
 		_hunt_active = value
+		visit_changed.emit()
 var _tool_vents: Array[WallVent] = []
 var _visitor: Patrol
 # Zero means the visit is due but no box is available yet.
@@ -86,9 +92,9 @@ const HUNT_ACTIVE := -2
 const FITTING_ACTIVE := -3
 var inspection_seconds: int:
 	get:
+		if _carrier and _stage == Transfer.FITTING: return FITTING_ACTIVE
 		if _hunt_active: return HUNT_ACTIVE
 		if security.active(Security.Command.INSPECTION): return ceili(security.remaining)
-		if _carrier and _stage == Transfer.FITTING: return FITTING_ACTIVE
 		return INSPECTION_ACTIVE if _visitor else ceili(_inspection_left)
 enum Visit { ARRIVING, SEARCHING, APPROACH, SCANNING, REPORT, LEAVING }
 const VisitLabels := ["巡逻途中", "搜查房间", "靠近目标", "检查中", "检查结束", "正在离开"]
@@ -167,6 +173,7 @@ func _ready() -> void:
 	actor.voluntary_action.connect(_on_voluntary_action)
 	actor.noise_made.connect(_on_noise_made)
 	actor.collar_ping.connect(_on_collar_ping)
+	field.bind(actor)
 
 func _inspection_waiting() -> bool:
 	return _factory_shift and not _visitor and not security.active(Security.Command.INSPECTION)
@@ -190,8 +197,7 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	var loud := cue in [Actor.NoiseCue.FALL, Actor.NoiseCue.VENT, Actor.NoiseCue.ALARM, Actor.NoiseCue.BELL_LARGE]
 	var quiet := cue == Actor.NoiseCue.CLIMAX and actor.pleasure.voice == Actor.Pleasure.Voice.QUIET
 	if cue == Actor.NoiseCue.CLIMAX and not quiet:
-		var gag := actor.body.effective_gag()
-		loud = gag == null or not gag.deep_gag
+		loud = actor.body.effective_gag() == null or not actor.body.breathless
 	var radius := (7.0 if loud else 4.0) * Patrol.UNITS_PER_METRE
 	if quiet or cue in [Actor.NoiseCue.BELL_SMALL, Actor.NoiseCue.CONTAINER_SMALL]: radius = Actor.Bells.SMALL_RADIUS
 	if cue == Actor.NoiseCue.MONITOR: radius = Actor.Bells.MONITOR_RADIUS
@@ -207,7 +213,7 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 func _investigate_at(origin: Vector2, fronts: Array[SoundZones.Front], ordinary := true) -> void:
 	# Audible evidence crosses district lines. Only radio calls are local.
 	for unit: Patrol in units:
-		if unit == _dispatch or (unit == _visitor and _visit != Visit.SEARCHING):
+		if unit == field.unit or unit == _dispatch or (unit == _visitor and _visit != Visit.SEARCHING):
 			continue
 		for front in fronts:
 			if front.contains(unit.global_position):
@@ -397,6 +403,14 @@ func _remember_loadout() -> void:
 	_last_locks = actor.body.inspection_locks()
 	_last_loadout = actor.body.inspection_snapshot()
 
+func remember_field_changes() -> void:
+	# A street check cannot pardon missing gear or an opened lock from the last room check.
+	var locks := actor.body.inspection_locks()
+	for slot in locks:
+		if locks[slot] or not _last_locks.has(slot): _last_locks[slot] = locks[slot]
+	_last_loadout.merge(actor.body.inspection_snapshot(),true)
+	_last_count = Actor.Body.inspection_total(_last_loadout)
+
 func _custody_rules() -> Alert:
 	if not Terms.rank("repeat"): return alert
 	var rules:=Alert.new()
@@ -405,10 +419,13 @@ func _custody_rules() -> Alert:
 	return rules
 
 func apply_custody() -> void:
-	_custody_rules().apply_uniform(actor.body,rng,true)
+	var rules := _custody_rules()
+	if Terms.rank("k9_mode"): Alert.K9.prepare_custody(actor.body,rules,rng,false)
+	rules.apply_uniform(actor.body, rng, true)
 	_record_custody()
 
 func _record_custody(reapply := true) -> void:
+	_missing_reported = false
 	if reapply and Terms.rank("repeat"): _custody_rules().finish_order(actor.body,rng,&"footwear" in _fitting_slots)
 	_passed_last_check = false
 	_remember_loadout()
@@ -428,6 +445,7 @@ func dispatch_nearby(at: Vector2, radius: float) -> void:
 			unit.investigate(at)
 
 func trigger_alarm(at: Vector2, points := 10, cause := "", patrol_radius := 0.0) -> void:
+	field.alarm(at)
 	_interrupt_quiet()
 	var notice := change_alert(points)
 	var response := security.alarm(at)
@@ -461,6 +479,7 @@ func _interrupt_quiet() -> void:
 	_noise_epoch += 1
 
 func _exposed() -> bool:
+	if field.unit: return true
 	if _carrier or _dispatch or _summon_left > 0.0 or units.any(_chasing_actor): return true
 	for turret in turrets:
 		if turret.is_locked() and not turret.pursuing_decoy: return true
@@ -544,7 +563,7 @@ func renew_vault_cards(cards: Dictionary) -> void:
 func _withdraw_reserves() -> void:
 	while _reserve.size() > alert.security_stage:
 		var unit: Patrol = _reserve.back()
-		if unit == _carrier or unit == _visitor or unit == _dispatch or unit.mode == Patrol.Mode.CHASE: break
+		if unit == _carrier or on_assignment(unit) or unit.mode == Patrol.Mode.CHASE: break
 		# A carrier stays on its circuit until the player can recover its cargo.
 		if not unit.cargo.is_empty(): break
 		_reserve.pop_back()
@@ -617,9 +636,10 @@ func _entry_point(kind: Patrol.Kind, post: int, view: Rect2, zone := -1) -> Vect
 	return best
 
 func on_assignment(unit: Patrol) -> bool:
-	return unit == _dispatch or unit == _visitor
+	return unit == _dispatch or unit == _visitor or unit == field.unit
 
 func assignment_label(unit: Patrol = null) -> String:
+	if unit and unit == field.unit: return "就地处置" if field.charged else "靠近检查"
 	if unit and unit == _dispatch: return "前往收押"
 	return VisitLabels[_visit]
 
@@ -628,6 +648,7 @@ func collect_in_passage(ground: GroundPickup) -> void:
 	var distance := INF
 	var at := ground.global_position
 	for unit: Patrol in units:
+		if unit == field.unit: continue
 		if unit.collecting():
 			if unit.pickup_target == ground: return
 			continue
@@ -642,6 +663,7 @@ func _nearest_box(point: Vector2, for_inspection := false, zone := -1) -> Patrol
 	var nearest: Patrol
 	for unit: Patrol in units:
 		if unit.iron or unit.kind != Patrol.Kind.BOX or unit.health <= 0 or unit.down_left > 0 or unit.is_queued_for_deletion(): continue
+		if unit == field.unit: continue
 		if for_inspection and unit.mode == Patrol.Mode.CHASE: continue
 		if not can_support(unit, zone): continue
 		if not nearest or unit.global_position.distance_squared_to(point) < nearest.global_position.distance_squared_to(point):
@@ -650,6 +672,9 @@ func _nearest_box(point: Vector2, for_inspection := false, zone := -1) -> Patrol
 
 func call_box() -> void:
 	if _carrier: return
+	# A voluntary action ends combat protection, not an outstanding pickup order.
+	if _summon_left <= 0.0 or _recovering:
+		_summon_for_custody = _recovering and actor.exhausted
 	# A new defeat can supersede a drone's earlier request for backup.
 	if _dispatch or _summon_left > 0.0:
 		if actor.exhausted and actor.invisible_left <= 0.0:
@@ -662,7 +687,7 @@ func call_box() -> void:
 
 func _dispatch_zone() -> int:
 	# A mandatory escort must still work when every local box is disabled.
-	if _recovering and actor.exhausted: return -1
+	if _summon_for_custody and actor.exhausted and actor.invisible_left <= 0.0: return -1
 	return support_zone(_dispatch_origin if _dispatch_origin != null else cell.global_position)
 
 func _assign_box() -> bool:
@@ -685,6 +710,8 @@ func _release_dispatch() -> void:
 
 func _advance_dispatch(delta: float) -> void:
 	if _summon_left > 0.0:
+		if not actor.exhausted or actor.invisible_left > 0.0:
+			_summon_for_custody = false
 		_summon_left = maxf(0.0,_summon_left-delta)
 		if _summon_left > 0.0: return
 		if not _assign_box():
@@ -720,11 +747,14 @@ func _say(unit: Patrol, words: String, seconds := 2.0, warning := false) -> void
 	actor.action_reported.emit(unit.title + " · " + words, &"enemy" if warning else &"machine")
 
 func _check_result(passed: bool) -> String:
+	_missing_reported = false
 	var points := (-8 if _passed_last_check else -5) if passed else 3
 	_passed_last_check = passed
 	return change_alert(points)
 
 func _inspection_result(check_decoy := false) -> void:
+	if not check_decoy and Terms.rank("k9_mode"):
+		preload("res://mods/k9/equipment.gd").retire_snapshot(self)
 	var count := _decoy_count if check_decoy else actor.body.restraint_total()
 	var locks := _decoy_locks if check_decoy else actor.body.inspection_locks()
 	var reasons := PackedStringArray()
@@ -744,7 +774,10 @@ func _inspection_result(check_decoy := false) -> void:
 		reasons.append(tr("拘束具缺失"))
 	if check_decoy:
 		var failed := not reasons.is_empty()
-		if not failed: _hunt_active = false
+		if not failed and not units.any(_chasing_actor):
+			_hunt_active = false
+			field.search_left = 0.0
+			search_origin = Vector2.INF
 		var notice := _check_result(not failed)
 		# The copy retains the equipment visible at cast time. Never modify the caster.
 		actor.action_reported.emit("巡逻检查了替身，" + ("、".join(reasons) if failed else "一切正常") + " · " + notice, &"enemy" if failed else &"machine")
@@ -837,10 +870,10 @@ func _search_room(delta: float) -> void:
 	_visitor.rotation = _visitor.global_position.angle_to_point(focus) + sin(sweep * TAU / SEARCH_SECONDS) * 1.2
 	if sweep >= SEARCH_SECONDS:
 		_passed_last_check = false
-		if _hunt_active:
+		if _hunt_active or field.unit or _missing_reported:
 			_visit_phase(Visit.LEAVING)
 			return
-		_hunt_active = true
+		_missing_reported = true
 		var delta_text := change_alert(10)
 		_radio.say(_visitor, "未发现目标，已上报。", 2.2, true)
 		actor.action_reported.emit("未发现目标 · " + delta_text, &"enemy")
@@ -850,7 +883,7 @@ func _advance_inspection(delta: float) -> void:
 	if not _scheduled_patrols or security.active(Security.Command.INSPECTION): return
 	if not _visitor:
 		_inspection_left = maxf(0.0,_inspection_left-delta)
-		if _inspection_left > 0.0: return
+		if _inspection_left > 0.0 or field.unit: return
 		_visitor = _nearest_box(decoy.global_position if decoy and not _hunt_active else cell.global_position, true)
 		if not _visitor: return
 		_visitor.disengage()
@@ -861,8 +894,11 @@ func _advance_inspection(delta: float) -> void:
 		_cancel_visit()
 		return
 	var copy := is_instance_valid(decoy) and (not _hunt_active or _room_door(decoy.global_position) == cell)
+	var nearer_actor := copy and _visitor.actor_closer_than(decoy)
+	if nearer_actor: copy = false
 	# Let ordinary spotting handle the sighting, including its reaction time.
-	if _hunt_active and not copy and can_engage() and _visitor.sees_actor():
+	var at_home := _room_door(actor.global_position) == cell
+	if not at_home and can_engage() and (nearer_actor or (_hunt_active and not copy and _visitor.sees_actor())):
 		_finish_inspection()
 		return
 	# The visitor owns its movement during a room search. Resume the search
@@ -880,7 +916,7 @@ func _advance_inspection(delta: float) -> void:
 	var near_door := absf(local.x) <= SlideDoor.HALF and absf(local.y) <= DOOR_STANDOFF
 	if near_door and cell.is_gripped():
 		_open_passage(cell, _visitor)
-	var present := copy or (not _hunt_active and _room_door(actor.global_position) == cell and actor.invisible_left <= 0.0)
+	var present := copy or (at_home and actor.invisible_left <= 0.0)
 	var target := decoy.global_position if copy else actor.global_position
 	var distance := _visitor.global_position.distance_to(target)
 	var can_break_off := _visit == Visit.LEAVING or (_visit == Visit.ARRIVING and not present)
@@ -999,6 +1035,7 @@ func _advance_decoy(delta: float) -> void:
 	decoy.update_projection(decoy_left,center)
 
 func _place_decoy(at := Vector2.INF) -> void:
+	for guard in units: guard.decoy_checked = false
 	if not decoy:
 		decoy = DecoyProjection.new()
 		add_child(decoy)
@@ -1011,6 +1048,7 @@ func _place_decoy(at := Vector2.INF) -> void:
 	decoy.update_projection(decoy_left, actor.global_position)
 
 func _visibility_changed(active: bool) -> void:
+	if active: field.evade()
 	if active and _dispatch: _release_dispatch()
 	actor.modulate.a = 0.35 if active else 1.0
 	for unit: Patrol in units:
@@ -1025,6 +1063,9 @@ func _visibility_changed(active: bool) -> void:
 func can_engage() -> bool:
 	# Only a combat defeat grants recovery protection. Exhaustion alone limits movement.
 	return not _recovering and _pending_defeat.is_empty()
+
+func awaiting_pickup() -> bool:
+	return not _pending_defeat.is_empty() or _dispatch != null or _summon_left > 0.0
 
 func interrupt_custody(unit: Patrol) -> void:
 	# Release the assignment before switching modes, or it still owns the box's movement.
@@ -1103,6 +1144,7 @@ func intercept_wave(start: Vector2, end: Vector2, delta: float) -> Vector2:
 func _physics_process(delta: float) -> void:
 	special_wait = maxf(0.0,special_wait-delta)
 	support.advance(delta)
+	field.advance(delta)
 	if _reserve.size() > alert.security_stage: _withdraw_reserves()
 	if _factory_shift:
 		_check_iron()
@@ -1187,6 +1229,12 @@ func set_doors(doors: Dictionary) -> void:
 		if not _doors_by_room.has(room):
 			_doors_by_room[room] = []
 		_doors_by_room[room].append(door)
+
+func investigation_point(guard: Patrol, origin: Vector2) -> Vector2:
+	# Keep the actual sound source for hearing and saves. Only the assigned visitor goes inside.
+	if _factory_shift and guard != _visitor and _room_door(origin) == cell and _room_door(guard.global_position) != cell:
+		return cell.to_global(Vector2(_passage_x(cell), -_inside_side(cell) * 40.0))
+	return origin
 
 func _room_door(point: Vector2, other := Vector2.INF, leaving := false) -> Node2D:
 	if not _doors_by_room.is_empty():
@@ -1415,7 +1463,20 @@ func _recharge_for_custody() -> void:
 	# Arrival uses the new alert after capture. Earlier top-ups must not prefill it.
 	actor.recharge_motors(false, maxi(50, alert.value))
 
+func finish_iron_grip() -> void:
+	if try_iron_escort(true): return
+	# A completed grip is a capture even at full stamina. Skip the exhaustion-only dispatch.
+	var box := _nearest_box(actor.global_position)
+	if not box and security.make_space_for_box():
+		box = _spawn(Patrol.Kind.BOX)
+		box.reinforcement = true
+	if box:
+		_start_escort(box)
+	else:
+		iron_unit.release()
+
 func try_iron_escort(direct_hit := false) -> bool:
+	if alert.value < IRON_ESCORT_ALERT: return false
 	if not iron_unit or iron_unit.health <= 0 or iron_unit.down_left > 0 or iron_unit.is_queued_for_deletion():
 		return false
 	if not direct_hit:
@@ -1430,6 +1491,7 @@ func try_iron_escort(direct_hit := false) -> bool:
 	return true
 
 func _start_escort(unit: Patrol, pickup := Vector2.INF) -> void:
+	field.reset()
 	# A direct escort supersedes the box request queued by stamina depletion.
 	_pending_defeat.clear()
 	_recovering = true
@@ -1546,13 +1608,16 @@ func _advance_escort(delta: float) -> void:
 					_dismiss_decoy()
 			# Arrival commits the capture exactly once, before choosing the new tier's gear.
 			_stage = Transfer.FITTING
-			_hunt_active = false
+			field.reset()
 			var notice := change_alert(10)
 			actor.action_reported.emit("已被捕获 · " + notice, &"enemy")
 			actor.body.refill_beads()
 			_recharge_for_custody()
-			if _carrier.iron: actor.body.fit_iron_suit()
-			_fitting_slots = _custody_rules().uniform_slots(actor.body,rng,true)
+			if Terms.rank("k9_mode"):
+				_fitting_slots = Alert.K9.custody_slots(actor.body,_custody_rules(),rng,_carrier.iron)
+			else:
+				if _carrier.iron: actor.body.fit_iron_suit()
+				_fitting_slots = _custody_rules().uniform_slots(actor.body, rng, true)
 			_handover_left = FIT_INTERVAL
 
 		Transfer.LEAVE_CELL:

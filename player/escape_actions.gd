@@ -51,6 +51,7 @@ var bead_steps := 0
 var duration: float:
 	get:
 		var seconds: float = TOOL_SECONDS[body.impairment_at(slot)] if _tool else _base_duration
+		if target and method == Binding.Method.UNTIE: seconds *= target.untie_time_factor()
 		return seconds * actor.attribute_time_factor(actor.personal_strength_at(slot)) * (actor.tool_time_factor(_tool) if _tool else 1.0)
 
 func _init(player: CharacterBody2D, parts: Body) -> void:
@@ -84,6 +85,7 @@ func can_untie(point: StringName) -> bool:
 
 func reachable_fastening(point: StringName) -> Binding:
 	var item := body.binding_at(point)
+	if item and item.kind == Binding.Kind.K9_TAIL and body.hand_capacity == 0: return null
 	if body.miracle_rank or body.arm_grade > 1 or not item or not item.has_hand_fastening or not hand_reaches(point):
 		return null
 	return item
@@ -97,6 +99,7 @@ func foot_in_reach(point: StringName) -> bool:
 	return actor.posture == actor.Posture.SUPINE and actor.build.points.y >= (10 if point == &"ankle" else 5)
 
 func hand_reaches(point: StringName) -> bool:
+	if Body.K9.no_hands(body): return false
 	if point == body.Binding.WAND or not body.is_worn(point) or body.egg_blocked(point) or body.covered_for_tools(point):
 		return false
 	if body.arm_grade <= 1:
@@ -112,7 +115,7 @@ func hand_reaches(point: StringName) -> bool:
 
 func toes_reach(point: StringName) -> bool:
 	return (body.toe_rank > 0 and body.hand_point(point) and body.is_worn(point)
-		and not body.covered_for_tools(point) and body.can_hold_with_toes
+		and not body.covered_for_tools(point) and actor.inventory.can_use_slot(Inventory.Slot.FEET, true)
 		and not body.covered_by_suit(&"toes") and foot_in_reach(&"toes"))
 
 func toe_assists(point: StringName) -> bool:
@@ -126,7 +129,7 @@ func has_reach_hint(point: StringName) -> bool:
 	return hand_reaches(point) or toes_reach(point)
 
 func tool_at(point: StringName, source: int) -> Item:
-	if actor.locked or target:
+	if actor.locked or target or actor.recovery_stage() < actor.Recovery.ACTION:
 		return null
 	var binding := body.binding_at(Binding.SUIT_FRONT if body.suit_hand(point) else point)
 	return _reachable_tool(point, source, binding) if binding else null
@@ -159,19 +162,29 @@ func tool_sources(point: StringName) -> Dictionary[int, Item]:
 			sources[source] = tool
 	return sources
 
+func _action_dexterity(point: StringName, way: Binding.Method) -> int:
+	return actor.slip_dexterity_at(point) if way == Binding.Method.SLIP else actor.dexterity_at(point)
+
+# Linked wear still uses the neighboring piece's own unassisted slip gate.
+func _resolution_dexterity(point: StringName) -> int:
+	return _action_dexterity(point, method) if point == slot else actor.dexterity_at(point)
+
 func _body_action(point: StringName, item: Binding, way: Binding.Method, allow_current := false) -> Action:
 	var busy := target != null and not (allow_current and target == item and point == slot)
 	if actor.locked or busy or not item:
 		return Action.UNAVAILABLE
+	# Only gate the start. A funded attempt can spend its remaining stamina.
+	if not allow_current and actor.recovery_stage() < actor.Recovery.ACTION:
+		return Action.UNAVAILABLE
 	if point == Binding.BEADS and way == Binding.Method.STRUGGLE and bead_margin()<0:
 		return Action.UNAVAILABLE
 	if point == Binding.BEADS and way == Binding.Method.STRUGGLE:
-		return Action.TIMER if body.beads_accessible() and not actor.exhausted else Action.UNAVAILABLE
+		return Action.TIMER if body.beads_accessible() else Action.UNAVAILABLE
 	if way == Binding.Method.UNTIE:
 		return Action.TIMER if can_untie(point) else Action.UNAVAILABLE
 	if way == Binding.Method.STRUGGLE and item.struggle_damage_limit(actor.struggle_strength_at(point)) <= 0.0:
 		return Action.UNAVAILABLE
-	if way not in [Binding.Method.STRUGGLE, Binding.Method.SLIP] or not body.allows_active(item, way, actor.dexterity_at(point)) or actor.exhausted:
+	if way not in [Binding.Method.STRUGGLE, Binding.Method.SLIP] or not body.allows_active(item, way, _action_dexterity(point, way)):
 		return Action.UNAVAILABLE
 	if item.state(way) >= Binding.State.LOOSE:
 		return Action.CHANNEL
@@ -182,6 +195,7 @@ func _tool_for(point: StringName, source: int, way: Binding.Method) -> Item:
 	return tool if tool and tool.use_method == way else null
 
 func can_choose_qte_method(point: StringName, way: Binding.Method) -> bool:
+	if actor.recovery_stage() < actor.Recovery.ACTION: return false
 	return _body_action(point, body.binding_at(point), way, balance != null or slip_round != null) != Action.UNAVAILABLE
 
 func can_start(point: StringName, way: Binding.Method, source := -1) -> bool:
@@ -240,7 +254,7 @@ func start(point: StringName, way: Binding.Method, source := -1) -> bool:
 			balance.hold_factor = actor.attribute_time_factor(actor.personal_strength_at(slot))
 			qte_started.emit()
 		Action.SLIP:
-			bind_slip(Slip.new(item, item.action_dexterity(actor.dexterity_at(point))))
+			bind_slip(Slip.new(item, item.action_dexterity(actor.slip_dexterity_at(point))))
 			slip_round.hold_factor = actor.attribute_time_factor(slip_round.dexterity)
 			qte_started.emit()
 		Action.CHANNEL:
@@ -330,18 +344,25 @@ func _pull_one_bead() -> bool:
 	progress = 1.-float(left)/bead_steps
 	return body.pull_beads(target.durability-left*10.)
 
+func effort_factor() -> float:
+	var factor := 1.0 + Terms.factor("effort")
+	if actor.bed and actor.bed.on_surface:
+		factor *= actor.bed.ESCAPE_COST
+	return factor
+
 func advance(delta: float) -> void:
 	if not target or delta <= 0.0:
 		return
-	if actor.locked or body.covered_by_suit(slot) or body.binding_at(slot) != target or ((target.gear or balance) and not body.allows_active(target, method, actor.dexterity_at(slot))):
+	if actor.locked or body.covered_by_suit(slot) or body.binding_at(slot) != target or ((target.gear or balance) and not body.allows_active(target, method, _action_dexterity(slot, method))):
 		cancel()
 		return
 	if method==Binding.Method.STRUGGLE and actor.spell_cooldowns.has("terms_fatigue"): delta *= 1.0-Terms.factor("arms")
 	if slip_round:
-		if not body.allows_active(target, Binding.Method.SLIP, actor.dexterity_at(slot)):
+		var assisted_dex: int = actor.slip_dexterity_at(slot)
+		if not body.allows_active(target, Binding.Method.SLIP, assisted_dex):
 			cancel()
 			return
-		var dex := target.action_dexterity(actor.dexterity_at(slot))
+		var dex := target.action_dexterity(assisted_dex)
 		if slip_round.dexterity != dex:
 			slip_round.set_dexterity(dex)
 		if slip_round.finished():
@@ -350,7 +371,8 @@ func advance(delta: float) -> void:
 		slip_round.refresh_stage()
 		slip_round.hold_factor = actor.attribute_time_factor(slip_round.dexterity)
 		if slip_round.needs_frame():
-			_pay_qte(slip_round.advance(delta, actor.stamina_budget()/(1.0+Terms.factor("effort"))))
+			var factor := effort_factor()
+			_pay_qte(slip_round.advance(delta, actor.stamina_budget() / factor), factor)
 		return
 	if balance:
 		var force: int = actor.struggle_strength_at(slot)
@@ -363,7 +385,8 @@ func advance(delta: float) -> void:
 		balance.hold_factor = actor.attribute_time_factor(actor.personal_strength_at(slot))
 		if balance.held[0] or balance.held[1]:
 			_use_muscle()
-		_pay_qte(balance.advance(delta, actor.stamina_budget()/(1.0+Terms.factor("effort"))))
+		var factor := effort_factor()
+		_pay_qte(balance.advance(delta, actor.stamina_budget() / factor), factor)
 		if not balance:
 			return
 		if actor.stamina <= 0.0:
@@ -407,12 +430,12 @@ func advance(delta: float) -> void:
 		return
 	var item := target
 	var point := slot
-	var time_factor: float = actor.attribute_time_factor(target.action_dexterity(actor.dexterity_at(point))) if method == Binding.Method.SLIP else actor.attribute_time_factor(actor.personal_strength_at(slot))
-	var drain := FINISH_DRAIN*(1.0+Terms.factor("effort"))
+	var time_factor: float = actor.attribute_time_factor(target.action_dexterity(actor.slip_dexterity_at(point))) if method == Binding.Method.SLIP else actor.attribute_time_factor(actor.personal_strength_at(slot))
+	var drain := FINISH_DRAIN * effort_factor()
 	var funded := minf(delta, actor.stamina_budget() / drain)
 	if funded > 0.0:
 		_use_muscle()
-	var used := body.advance_loose_escape(point, method, actor.struggle_strength_at, actor.dexterity_at,
+	var used := body.advance_loose_escape(point, method, actor.struggle_strength_at, _resolution_dexterity,
 			funded / time_factor, _channel_oiled, not _channel_started)
 	_channel_started = target == item and used > 0.0
 	actor.spend_stamina(used * time_factor * drain)
@@ -459,7 +482,7 @@ func _spend_tool(source: int, tool: Item) -> void:
 		tool.use_once()
 		installation.tool_used()
 	else:
-		actor.inventory.use_held(source)
+		actor.inventory.use_held(source, source == Inventory.Slot.FEET)
 
 func _finish_tool() -> void:
 	var tool := _tool
@@ -493,12 +516,12 @@ func _resolve_struggle_zone() -> void:
 		game.phase = Balance.Phase.FINISHED
 
 func _resolve_escape(point: StringName, way: Binding.Method, result: Balance = null, grade := Slip.Grade.CLEAN) -> bool:
-	return body.resolve_escape(point, way, actor.struggle_strength_at, actor.dexterity_at, result, grade)
+	return body.resolve_escape(point, way, actor.struggle_strength_at, _resolution_dexterity, result, grade)
 
-func _pay_qte(cost: float) -> void:
+func _pay_qte(cost: float, factor := 1.0 + Terms.factor("effort")) -> void:
 	# Resource changes from this payment are emitted synchronously, including interruptions.
 	paying_qte_stamina = true
-	var paid: float = actor.spend_stamina(cost*(1.0+Terms.factor("effort")))
+	var paid: float = actor.spend_stamina(cost * factor)
 	paying_qte_stamina = false
 	if paid > 0.0:
 		qte_stamina_spent.emit(paid)

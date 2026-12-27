@@ -30,7 +30,7 @@ var _aim_screen := Vector2.INF
 var _aim_finger := -1
 const INFO_RANGE := 20.0
 enum Detail { BED, WALL, DOOR, OPEN_DOOR, LOCKER, OPEN_LOCKER, KNOB, CREVICE, READER, DRONE, BOX, RACK, CRATE }
-const BED_INFO := ["单人床", "", Detail.BED]
+const BED_INFO := ["单人床", "仰躺时体力恢复 +75%\n床上挣扎、滑脱体力消耗 −30%", Detail.BED]
 const WALL_INFO := ["牢房墙壁", "", Detail.WALL]
 const DOOR_DETAILS := [
 	"双面把手",
@@ -347,7 +347,7 @@ func _held_capsule() -> ShockCapsule:
 	return bag.item_at(slot) as ShockCapsule
 
 func _throw_allowed(at: Vector2) -> bool:
-	if player.locked or player.escape.target or player.restraint_controls or player.posture_target >= 0 or player.transfer_destination >= 0 or bed.transferring or hold_target or aimed_spell:
+	if player.busy_for_action() or player.restraint_controls or player.transfer_destination >= 0 or hold_target or aimed_spell:
 		return false
 	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at,false,true) and $RoomSight.clear_between(player.global_position,at)
 
@@ -423,6 +423,8 @@ func _cast_at(at: Vector2) -> void:
 
 func _throw_capsule(at: Vector2) -> bool:
 	var item := _held_capsule()
+	if player.recovery_stage() < Actor.Recovery.ACTION:
+		return _blocked(player.recovery_block(Actor.Recovery.ACTION))
 	if not item or not _throw_allowed(at):
 		var far: bool = player.global_position.distance_to(at) > ShockCapsule.THROW_REACH[player.body.arm_grade]
 		player.report_action("超出投掷范围" if far else "无法向这里投掷", &"blocked", item)
@@ -573,7 +575,8 @@ func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> P
 # Stage-specific candidates share input, visibility and active interaction priority.
 func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
 	_sync_nearby_items()
-	var nearest: Node2D = nearest_pickup(pointer_world, precise)
+	var stage := player.recovery_stage()
+	var nearest: Node2D = nearest_pickup(pointer_world, precise) if stage >= Actor.Recovery.ACTION else null
 	var origin := player.global_position if pointer_world == Vector2.INF else pointer_world
 	var distance := origin.distance_squared_to(nearest.global_position) if nearest else INF
 	# Keep a reachable pile selectable next to an empty socket or a mana spring.
@@ -584,6 +587,7 @@ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
 	# Resolve the smaller hit area first. Keep the exposed rim of the spring usable.
 	if pointer_world != Vector2.INF and nearest is GroundPickup:
 		return nearest
+	if stage < Actor.Recovery.CRAWL: return null
 	for spring in _near_springs:
 		var reach := origin.distance_squared_to(spring.global_position)
 		if reach >= distance:
@@ -597,7 +601,7 @@ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
 			distance = reach
 	if nearest:
 		return nearest
-	return _nearest_openable(pointer_world, precise)
+	return _nearest_openable(pointer_world, precise) if stage >= Actor.Recovery.ACTION else null
 
 func _nearest_openable(pointer_world: Vector2, precise: bool) -> Openable:
 	var nearest: Openable
@@ -834,6 +838,10 @@ func _blocked(reason: String) -> bool:
 	player.action_reported.emit(reason, &"blocked")
 	return false
 
+func _interaction_recovery(target: Node2D) -> Actor.Recovery:
+	if target is ManaSpring: return Actor.Recovery.REST if channel == target else Actor.Recovery.CRAWL
+	return Actor.Recovery.ACTION
+
 func try_interact(target: Node2D, source: StringName, nudge := false, finger := -1) -> bool:
 	if player.locked or player.restraint_controls or bed.transferring or player.posture_target >= 0 or _hold_slot >= 0:
 		if source == &"move_to_pointer": return false
@@ -841,6 +849,8 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger := 
 	if not is_instance_valid(target):
 		# A click on bare ground steers the player.
 		if source == &"move_to_pointer": return false
+		var stage := player.recovery_stage()
+		if stage < Actor.Recovery.ACTION: return _blocked(player.recovery_block(Actor.Recovery.CRAWL if stage == Actor.Recovery.REST else Actor.Recovery.ACTION))
 		return _blocked("附近没有交互目标")
 	player.clear_bolt_press()
 	if nudge and not target is Pickup:
@@ -856,6 +866,10 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger := 
 		player.action_resolved.emit(true)
 		player.action_reported.emit("你松开了%s" % _handle_name(gripped), &"release")
 		return true
+	var required := _interaction_recovery(target)
+	if player.recovery_stage() < required:
+		if source == &"move_to_pointer": return false
+		return _blocked(player.recovery_block(required))
 	if target is ManaSpring:
 		if not _spring_in_reach(target):
 			return false
@@ -940,6 +954,7 @@ func _interrupt_actions() -> void:
 
 func _advance_hold(delta: float) -> void:
 	if (not is_instance_valid(hold_target) or bed.transferring or player.posture_target >= 0
+			or player.recovery_stage() < _interaction_recovery(hold_target)
 			or (_hold_finger < 0 and _hold_source != &"" and not Input.is_action_pressed(_hold_source))
 			or interaction_slot(hold_target, _nudging) != _hold_slot
 			or (not _nudging and _relocates(hold_target, _hold_slot) != _hold_relocates)
@@ -1056,6 +1071,7 @@ func _unlock_fixture(target: Openable) -> bool:
 
 func begin_door_pick(target: Openable, slot: int, saved := {}) -> void:
 	if not target.passcode.is_empty(): return
+	if saved.is_empty(): $PatrolEncounter.field.resist()
 	var tool := player.inventory.item_at(slot)
 	var message := _interaction_line(target,slot,_interaction_cue(target,slot,false),true)
 	var part: StringName = Actor.INVENTORY_PROFILES[Actor.Inventory.PART_BY_SLOT[slot]]
@@ -1315,7 +1331,7 @@ func _physics_process(delta: float) -> void:
 	if _approach_left > 0.0:
 		_advance_approach(delta)
 	if channel:
-		if player.locked or player.restraint_controls or not _spring_in_reach(channel):
+		if player.locked or player.restraint_controls or player.recovery_stage() < Actor.Recovery.CRAWL or not _spring_in_reach(channel):
 			_stop_absorption()
 		else:
 			channel.absorb(player, delta)
@@ -1348,7 +1364,7 @@ func _advance_approach(delta: float) -> void:
 		_approach_left = 0.0
 		return
 	if _approach_left > INTERACT_WINDOW:
-		if not _moving_to_interact() or player.exhausted:
+		if not _moving_to_interact() or not player.can_travel():
 			_approach_left = 0.0
 			return
 		if player.step.active:

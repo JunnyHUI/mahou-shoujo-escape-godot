@@ -21,6 +21,86 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		push_error("Issue regression: " + label)
 
+func check_recovery(stage) -> void:
+	var p = stage.player
+	var pose = p.Posture
+	var recovery = p.Recovery
+	var method = p.escape.Binding.Method
+	var origin: Vector2 = p.global_position
+	var heading: float = p.marker.rotation
+	var points: Vector3i = p.build.points
+	var mana: float = p.mana
+	p.strength = 5
+	p.body.equip_binding(&"ankle", -1, false, false, false, false, 0.5)
+	var hand = p.Inventory.Slot.LEFT_HAND
+	var knife = stage.Loot.tool(4)
+	check(p.inventory.receive(knife, hand, knife.height), "recovery: equip knife")
+	p.stamina = 1.0
+	check(p.recovery_stage() == recovery.FULL and p.can_request_posture(pose.CROUCHING) and p.escape.can_start(&"ankle", method.STRUGGLE), "recovery: low stamina alone does not restrict actions")
+	p.stamina = 0.0
+	p.apply_fitted_posture(pose.SITTING, origin)
+	check(p.can_request_posture(pose.SUPINE), "recovery: lying down always available")
+	p.marker.rotation = 0.0
+	p.set_touch_axis(Vector2.RIGHT, false)
+	p._update_motion(1.0 / 60.0)
+	p.set_touch_axis(Vector2.ZERO, false)
+	check(p.marker.rotation > 0 and p.global_position.is_equal_approx(origin) and not p.step.active, "recovery: zero stamina permits turning only")
+	p.apply_fitted_posture(pose.SUPINE, origin)
+	p.stamina = 9.99
+	check(p.recovery_stage() == recovery.REST and not p.can_request_posture(pose.SITTING), "recovery: cannot sit below ten")
+	p.stamina = 10.0
+	check(p.recovery_stage() == recovery.CRAWL and p.can_request_posture(pose.SITTING), "recovery: ten points permits sitting regardless of capacity")
+	for posture in [pose.SUPINE, pose.SITTING]:
+		p.apply_fitted_posture(posture, origin)
+		p.marker.rotation = 0.0
+		p._physics_process(1.0 / 60.0)
+		p.stamina = 10.0
+		p.recover_stamina(0.1)
+		var expected: float = p.stamina
+		p.stamina = 10.0
+		p.set_touch_axis(Vector2.UP, false)
+		for tick in 12: p._update_motion(1.0 / 60.0)
+		p.set_touch_axis(Vector2.ZERO, false)
+		check(p.global_position.y < origin.y and is_equal_approx(p.stamina, expected), "recovery: moving in pose %d restores half the resting amount" % posture)
+		p._interrupt_movement()
+	check(not p.can_request_posture(pose.STANDING), "recovery: sitting does not allow standing too early")
+	p.apply_fitted_posture(pose.STANDING, origin)
+	p.marker.rotation = heading
+	p.stamina = p.stamina_limit * 0.2 - 0.01
+	check(not p.escape.can_start(&"ankle", method.STRUGGLE) and not p.escape.can_start(&"ankle", method.SLIP) and not p.escape.start(&"ankle", method.CUT, hand), "recovery: no escape or tools below 20 percent")
+	p.stamina = p.stamina_limit * 0.2
+	check(p.recovery_stage() == recovery.ACTION and p.escape.can_start(&"ankle", method.STRUGGLE) and p.escape.can_start(&"ankle", method.SLIP), "recovery: escape actions at 20 percent")
+	check(p.escape.start(&"ankle", method.CUT, hand), "recovery: tool starts at 20 percent")
+	p.escape.cancel()
+	p.inventory.remove_at(hand)
+	var punch = p.techniques.Move.PUNCH
+	check(p.uses_standing_hop(), "recovery: ankles together use the bound gait")
+	p.stamina = p.stamina_limit * 0.35 - 0.01
+	check(not p.can_request_posture(pose.CROUCHING) and not p.techniques.ready_for(punch), "recovery: no crouch or attacks below 35 percent")
+	check(p.cast_spell(p.BOLT) == p.Spell.Result.INTERRUPTED and p.mana == mana, "recovery: no mana spent below 35 percent")
+	p.set_touch_axis(Vector2.UP, false)
+	p._update_motion(1.0 / 60.0)
+	check(p.windup_elapsed == 0.0 and not p.step.active, "recovery: jump blocked below 35 percent")
+	p.stamina = p.stamina_limit * 0.35
+	p._update_motion(1.0 / 60.0)
+	p.set_touch_axis(Vector2.ZERO, false)
+	check(p.windup_elapsed > 0.0, "recovery: jump can start at 35 percent")
+	p._interrupt_movement()
+	check(p.recovery_stage() == recovery.ACTIVE and p.can_request_posture(pose.CROUCHING) and p.techniques.ready_for(punch), "recovery: crouch and attacks at 35 percent")
+	check(p.cast_spell(p.BOLT) == p.Spell.Result.STARTED, "recovery: spells at 35 percent")
+	p.cancel_cast()
+	p.mana = mana
+	p.land_in_place()
+	check(p.posture == pose.STANDING and p.recovery_stage() == recovery.ACTION, "recovery: paying for a jump drops a stage without forcing a fall")
+	p.stamina = p.stamina_limit * 0.5
+	check(p.exhausted and p.recovery_stage() == recovery.ACTIVE, "recovery: exactly half is still recovering")
+	p.stamina += 0.01
+	check(not p.exhausted and p.recovery_stage() == recovery.FULL, "recovery: full control above half")
+	p.stamina = 0.0
+	check(p.recovery_stage() == recovery.REST and not p.escape.can_start(&"ankle", method.STRUGGLE), "recovery: second depletion restarts recovery")
+	p.strength = points.x
+	p.stamina = p.stamina_limit
+
 func check_actions(stage) -> void:
 	var p = stage.player
 	var hud = stage.get_node("Overlay/Location")
@@ -35,17 +115,8 @@ func check_actions(stage) -> void:
 	p.home_rank = 0
 	p.build.points = original
 	p.posture = p.Posture.STANDING
-	p.body.equip_binding(&"ankle")
-	var method = p.escape.Binding.Method.STRUGGLE
-	check(p.escape.can_start(&"ankle", method), "rested action available")
-	p.stamina = 0
-	p.stamina = p.stamina_limit * 0.5
-	check(not p.can_request_posture(p.Posture.CROUCHING) and not p.escape.can_start(&"ankle", method), "exhausted half threshold")
-	p.posture = p.Posture.SITTING
-	check(p.can_request_posture(p.Posture.SUPINE), "free posture available")
-	p.posture = p.Posture.STANDING
-	p.stamina = p.stamina_limit
-	check(p.can_request_posture(p.Posture.CROUCHING) and p.escape.can_start(&"ankle", method), "actions return after rest")
+	check_recovery(stage)
+	check(p.can_request_posture(p.Posture.CROUCHING) and p.escape.can_start(&"ankle", p.escape.Binding.Method.STRUGGLE), "actions return after rest")
 	var source := LowScrew.new()
 	p.screw_sources.assign([source])
 	var panel = hud.console

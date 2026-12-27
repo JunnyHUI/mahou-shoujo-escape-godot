@@ -558,6 +558,7 @@ func _legacy_transfer(s,p,b) -> void:
 	check(mouth.is_finite() and not boss.lanes.mouth(mouth).is_finite() and mouth.distance_to(p.global_position)<=boss.attack_radius,"plan pickup from accessible lane entrance")
 	boss.global_position = edge-inward*15
 	boss.begin_chase(false)
+	patrol.alert.value = 90
 	p.stamina = 10
 	var offset: Vector2 = p.global_position-boss.global_position
 	check(offset.length()>boss.BOX_REACH and boss.lanes.mouth(p.global_position).is_finite() and boss.has_line_to(p.global_position),"target inside spur beyond normal pickup range")

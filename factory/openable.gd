@@ -69,7 +69,7 @@ func lock_tool_slot(actor: Actor) -> int:
 	var fallback := -1
 	for slot: int in Actor.PICKUP_ORDER:
 		var tool := actor.inventory.item_at(slot)
-		if not tool or not actor.inventory.slot_enabled(slot) or not tool.opens_lock(lock_kind):
+		if not tool or not actor.inventory.can_use_slot(slot) or not tool.opens_lock(lock_kind):
 			continue
 		if tool.use_method == Actor.Body.Binding.Method.PICK and not Actor.Inventory.is_hand(slot):
 			continue
@@ -102,11 +102,11 @@ func handle_toward(point: Vector2) -> Vector2:
 	return interaction_point(handle_side_toward(point))
 
 func supports_part(actor: Actor, part: StringName) -> bool:
-	if not has_handle or round_knob:
+	if not has_handle or round_knob or breached or is_gripped():
 		return false
 	var side := handle_side_toward(actor.global_position)
 	var handle := interaction_point(side)
-	return (actor.global_position - handle).dot(face_normal()) * side >= 0.0 and actor.environment_contact(part, handle, Actor.Item.Height.MEDIUM)
+	return (actor.global_position - handle).dot(face_normal()) * side > 0.0 and actor.environment_contact(part, handle, Actor.Item.Height.MEDIUM)
 
 # Map doors have fixed frames. The envelope includes the handle on either side.
 func map_pointer_bounds() -> Rect2:
@@ -218,6 +218,12 @@ func _draw_handle(contact: Vector2, rotation_angle: float, handle_size: Vector2)
 	draw_set_transform(contact, rotation_angle)
 	var rect := Rect2(-handle_size * Vector2(0.5, 0.16), handle_size)
 	draw_texture_rect(visual_handle if visual_handle else HandleArt, rect, false, Color.WHITE if _holder else Color("#ffdfb9"))
+	if visual_handle and not round_knob:
+		# Two exposed metal shoulders on the outside of the pull.
+		for x in [rect.position.x, rect.end.x - 1.05]:
+			draw_rect(Rect2(x, rect.position.y, 1.05, 1.55), Color("#253543"))
+			draw_rect(Rect2(x + 0.15, rect.position.y + 0.14, 0.75, 1.0), Color("#88a5b2"))
+			draw_rect(Rect2(x + 0.15, rect.position.y + 0.14, 0.75, 0.38), Color("#ecf8f3"))
 	draw_set_transform(Vector2.ZERO)
 
 # Only a joint move may ignore the leaf's old pose. A pivot about a fixed

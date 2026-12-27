@@ -1,0 +1,149 @@
+﻿文件名,宽,高,姿势,朝向,K9装备,优先级,额外条件
+kneel_front_both_tail_locked.png,560,792,坐下或蹲下,正面,前爪+后爪+尾,1,特殊口球和两只皮革爪套均上锁
+kneel_front_both_tail_plus.png,560,792,坐下或蹲下,正面,前爪+后爪+尾,2,在穿的爪套全部为 Plus
+kneel_front_both_tail_special.png,560,792,坐下或蹲下,正面,前爪+后爪+尾,3,特殊普通口球或特殊马具口球
+kneel_front_both_tail.png,560,792,坐下或蹲下,正面,前爪+后爪+尾,4,基础图
+kneel_front_both_locked.png,560,792,坐下或蹲下,正面,前爪+后爪,1,特殊口球和两只皮革爪套均上锁
+kneel_front_both_plus.png,560,792,坐下或蹲下,正面,前爪+后爪,2,在穿的爪套全部为 Plus
+kneel_front_both_special.png,560,792,坐下或蹲下,正面,前爪+后爪,3,特殊普通口球或特殊马具口球
+kneel_front_both.png,560,792,坐下或蹲下,正面,前爪+后爪,4,基础图
+kneel_front_fore_tail_plus.png,560,792,坐下或蹲下,正面,前爪+尾,2,在穿的爪套全部为 Plus
+kneel_front_fore_tail_special.png,560,792,坐下或蹲下,正面,前爪+尾,3,特殊普通口球或特殊马具口球
+kneel_front_fore_tail.png,560,792,坐下或蹲下,正面,前爪+尾,4,基础图
+kneel_front_fore_plus.png,560,792,坐下或蹲下,正面,前爪,2,在穿的爪套全部为 Plus
+kneel_front_fore_special.png,560,792,坐下或蹲下,正面,前爪,3,特殊普通口球或特殊马具口球
+kneel_front_fore.png,560,792,坐下或蹲下,正面,前爪,4,基础图
+kneel_front_hind_tail_plus.png,560,792,坐下或蹲下,正面,后爪+尾,2,在穿的爪套全部为 Plus
+kneel_front_hind_tail_special.png,560,792,坐下或蹲下,正面,后爪+尾,3,特殊普通口球或特殊马具口球
+kneel_front_hind_tail.png,560,792,坐下或蹲下,正面,后爪+尾,4,基础图
+kneel_front_hind_plus.png,560,792,坐下或蹲下,正面,后爪,2,在穿的爪套全部为 Plus
+kneel_front_hind_special.png,560,792,坐下或蹲下,正面,后爪,3,特殊普通口球或特殊马具口球
+kneel_front_hind.png,560,792,坐下或蹲下,正面,后爪,4,基础图
+kneel_front_tail_special.png,560,792,坐下或蹲下,正面,尾,3,特殊普通口球或特殊马具口球
+kneel_front_tail.png,560,792,坐下或蹲下,正面,尾,4,基础图
+kneel_back_both_tail_locked.png,560,792,坐下或蹲下,背面,前爪+后爪+尾,1,特殊口球和两只皮革爪套均上锁
+kneel_back_both_tail_plus.png,560,792,坐下或蹲下,背面,前爪+后爪+尾,2,在穿的爪套全部为 Plus
+kneel_back_both_tail_special.png,560,792,坐下或蹲下,背面,前爪+后爪+尾,3,特殊普通口球或特殊马具口球
+kneel_back_both_tail.png,560,792,坐下或蹲下,背面,前爪+后爪+尾,4,基础图
+kneel_back_both_locked.png,560,792,坐下或蹲下,背面,前爪+后爪,1,特殊口球和两只皮革爪套均上锁
+kneel_back_both_plus.png,560,792,坐下或蹲下,背面,前爪+后爪,2,在穿的爪套全部为 Plus
+kneel_back_both_special.png,560,792,坐下或蹲下,背面,前爪+后爪,3,特殊普通口球或特殊马具口球
+kneel_back_both.png,560,792,坐下或蹲下,背面,前爪+后爪,4,基础图
+kneel_back_fore_tail_plus.png,560,792,坐下或蹲下,背面,前爪+尾,2,在穿的爪套全部为 Plus
+kneel_back_fore_tail_special.png,560,792,坐下或蹲下,背面,前爪+尾,3,特殊普通口球或特殊马具口球
+kneel_back_fore_tail.png,560,792,坐下或蹲下,背面,前爪+尾,4,基础图
+kneel_back_fore_plus.png,560,792,坐下或蹲下,背面,前爪,2,在穿的爪套全部为 Plus
+kneel_back_fore_special.png,560,792,坐下或蹲下,背面,前爪,3,特殊普通口球或特殊马具口球
+kneel_back_fore.png,560,792,坐下或蹲下,背面,前爪,4,基础图
+kneel_back_hind_tail_plus.png,560,792,坐下或蹲下,背面,后爪+尾,2,在穿的爪套全部为 Plus
+kneel_back_hind_tail_special.png,560,792,坐下或蹲下,背面,后爪+尾,3,特殊普通口球或特殊马具口球
+kneel_back_hind_tail.png,560,792,坐下或蹲下,背面,后爪+尾,4,基础图
+kneel_back_hind_plus.png,560,792,坐下或蹲下,背面,后爪,2,在穿的爪套全部为 Plus
+kneel_back_hind_special.png,560,792,坐下或蹲下,背面,后爪,3,特殊普通口球或特殊马具口球
+kneel_back_hind.png,560,792,坐下或蹲下,背面,后爪,4,基础图
+kneel_back_tail_special.png,560,792,坐下或蹲下,背面,尾,3,特殊普通口球或特殊马具口球
+kneel_back_tail.png,560,792,坐下或蹲下,背面,尾,4,基础图
+crawl_front_both_tail_locked.png,866,488,爬行,正面,前爪+后爪+尾,1,特殊口球和两只皮革爪套均上锁
+crawl_front_both_tail_plus.png,866,488,爬行,正面,前爪+后爪+尾,2,在穿的爪套全部为 Plus
+crawl_front_both_tail_special.png,866,488,爬行,正面,前爪+后爪+尾,3,特殊普通口球或特殊马具口球
+crawl_front_both_tail.png,866,488,爬行,正面,前爪+后爪+尾,4,基础图
+crawl_front_both_locked.png,866,488,爬行,正面,前爪+后爪,1,特殊口球和两只皮革爪套均上锁
+crawl_front_both_plus.png,866,488,爬行,正面,前爪+后爪,2,在穿的爪套全部为 Plus
+crawl_front_both_special.png,866,488,爬行,正面,前爪+后爪,3,特殊普通口球或特殊马具口球
+crawl_front_both.png,866,488,爬行,正面,前爪+后爪,4,基础图
+crawl_front_fore_tail_plus.png,866,488,爬行,正面,前爪+尾,2,在穿的爪套全部为 Plus
+crawl_front_fore_tail_special.png,866,488,爬行,正面,前爪+尾,3,特殊普通口球或特殊马具口球
+crawl_front_fore_tail.png,866,488,爬行,正面,前爪+尾,4,基础图
+crawl_front_fore_plus.png,866,488,爬行,正面,前爪,2,在穿的爪套全部为 Plus
+crawl_front_fore_special.png,866,488,爬行,正面,前爪,3,特殊普通口球或特殊马具口球
+crawl_front_fore.png,866,488,爬行,正面,前爪,4,基础图
+crawl_front_hind_tail_plus.png,866,488,爬行,正面,后爪+尾,2,在穿的爪套全部为 Plus
+crawl_front_hind_tail_special.png,866,488,爬行,正面,后爪+尾,3,特殊普通口球或特殊马具口球
+crawl_front_hind_tail.png,866,488,爬行,正面,后爪+尾,4,基础图
+crawl_front_hind_plus.png,866,488,爬行,正面,后爪,2,在穿的爪套全部为 Plus
+crawl_front_hind_special.png,866,488,爬行,正面,后爪,3,特殊普通口球或特殊马具口球
+crawl_front_hind.png,866,488,爬行,正面,后爪,4,基础图
+crawl_front_tail_special.png,866,488,爬行,正面,尾,3,特殊普通口球或特殊马具口球
+crawl_front_tail.png,866,488,爬行,正面,尾,4,基础图
+crawl_back_both_tail_locked.png,866,488,爬行,背面,前爪+后爪+尾,1,特殊口球和两只皮革爪套均上锁
+crawl_back_both_tail_plus.png,866,488,爬行,背面,前爪+后爪+尾,2,在穿的爪套全部为 Plus
+crawl_back_both_tail_special.png,866,488,爬行,背面,前爪+后爪+尾,3,特殊普通口球或特殊马具口球
+crawl_back_both_tail.png,866,488,爬行,背面,前爪+后爪+尾,4,基础图
+crawl_back_both_locked.png,866,488,爬行,背面,前爪+后爪,1,特殊口球和两只皮革爪套均上锁
+crawl_back_both_plus.png,866,488,爬行,背面,前爪+后爪,2,在穿的爪套全部为 Plus
+crawl_back_both_special.png,866,488,爬行,背面,前爪+后爪,3,特殊普通口球或特殊马具口球
+crawl_back_both.png,866,488,爬行,背面,前爪+后爪,4,基础图
+crawl_back_fore_tail_plus.png,866,488,爬行,背面,前爪+尾,2,在穿的爪套全部为 Plus
+crawl_back_fore_tail_special.png,866,488,爬行,背面,前爪+尾,3,特殊普通口球或特殊马具口球
+crawl_back_fore_tail.png,866,488,爬行,背面,前爪+尾,4,基础图
+crawl_back_fore_plus.png,866,488,爬行,背面,前爪,2,在穿的爪套全部为 Plus
+crawl_back_fore_special.png,866,488,爬行,背面,前爪,3,特殊普通口球或特殊马具口球
+crawl_back_fore.png,866,488,爬行,背面,前爪,4,基础图
+crawl_back_hind_tail_plus.png,866,488,爬行,背面,后爪+尾,2,在穿的爪套全部为 Plus
+crawl_back_hind_tail_special.png,866,488,爬行,背面,后爪+尾,3,特殊普通口球或特殊马具口球
+crawl_back_hind_tail.png,866,488,爬行,背面,后爪+尾,4,基础图
+crawl_back_hind_plus.png,866,488,爬行,背面,后爪,2,在穿的爪套全部为 Plus
+crawl_back_hind_special.png,866,488,爬行,背面,后爪,3,特殊普通口球或特殊马具口球
+crawl_back_hind.png,866,488,爬行,背面,后爪,4,基础图
+crawl_back_tail_special.png,866,488,爬行,背面,尾,3,特殊普通口球或特殊马具口球
+crawl_back_tail.png,866,488,爬行,背面,尾,4,基础图
+prone_front_both_tail_locked.png,866,488,趴下,正面,前爪+后爪+尾,1,特殊口球和两只皮革爪套均上锁
+prone_front_both_tail_plus.png,866,488,趴下,正面,前爪+后爪+尾,2,在穿的爪套全部为 Plus
+prone_front_both_tail_special.png,866,488,趴下,正面,前爪+后爪+尾,3,特殊普通口球或特殊马具口球
+prone_front_both_tail.png,866,488,趴下,正面,前爪+后爪+尾,4,基础图
+prone_front_both_locked.png,866,488,趴下,正面,前爪+后爪,1,特殊口球和两只皮革爪套均上锁
+prone_front_both_plus.png,866,488,趴下,正面,前爪+后爪,2,在穿的爪套全部为 Plus
+prone_front_both_special.png,866,488,趴下,正面,前爪+后爪,3,特殊普通口球或特殊马具口球
+prone_front_both.png,866,488,趴下,正面,前爪+后爪,4,基础图
+prone_front_fore_tail_plus.png,866,488,趴下,正面,前爪+尾,2,在穿的爪套全部为 Plus
+prone_front_fore_tail_special.png,866,488,趴下,正面,前爪+尾,3,特殊普通口球或特殊马具口球
+prone_front_fore_tail.png,866,488,趴下,正面,前爪+尾,4,基础图
+prone_front_fore_plus.png,866,488,趴下,正面,前爪,2,在穿的爪套全部为 Plus
+prone_front_fore_special.png,866,488,趴下,正面,前爪,3,特殊普通口球或特殊马具口球
+prone_front_fore.png,866,488,趴下,正面,前爪,4,基础图
+prone_front_hind_tail_plus.png,866,488,趴下,正面,后爪+尾,2,在穿的爪套全部为 Plus
+prone_front_hind_tail_special.png,866,488,趴下,正面,后爪+尾,3,特殊普通口球或特殊马具口球
+prone_front_hind_tail.png,866,488,趴下,正面,后爪+尾,4,基础图
+prone_front_hind_plus.png,866,488,趴下,正面,后爪,2,在穿的爪套全部为 Plus
+prone_front_hind_special.png,866,488,趴下,正面,后爪,3,特殊普通口球或特殊马具口球
+prone_front_hind.png,866,488,趴下,正面,后爪,4,基础图
+prone_front_tail_special.png,866,488,趴下,正面,尾,3,特殊普通口球或特殊马具口球
+prone_front_tail.png,866,488,趴下,正面,尾,4,基础图
+prone_back_both_tail_locked.png,866,488,趴下,背面,前爪+后爪+尾,1,特殊口球和两只皮革爪套均上锁
+prone_back_both_tail_plus.png,866,488,趴下,背面,前爪+后爪+尾,2,在穿的爪套全部为 Plus
+prone_back_both_tail_special.png,866,488,趴下,背面,前爪+后爪+尾,3,特殊普通口球或特殊马具口球
+prone_back_both_tail.png,866,488,趴下,背面,前爪+后爪+尾,4,基础图
+prone_back_both_locked.png,866,488,趴下,背面,前爪+后爪,1,特殊口球和两只皮革爪套均上锁
+prone_back_both_plus.png,866,488,趴下,背面,前爪+后爪,2,在穿的爪套全部为 Plus
+prone_back_both_special.png,866,488,趴下,背面,前爪+后爪,3,特殊普通口球或特殊马具口球
+prone_back_both.png,866,488,趴下,背面,前爪+后爪,4,基础图
+prone_back_fore_tail_plus.png,866,488,趴下,背面,前爪+尾,2,在穿的爪套全部为 Plus
+prone_back_fore_tail_special.png,866,488,趴下,背面,前爪+尾,3,特殊普通口球或特殊马具口球
+prone_back_fore_tail.png,866,488,趴下,背面,前爪+尾,4,基础图
+prone_back_fore_plus.png,866,488,趴下,背面,前爪,2,在穿的爪套全部为 Plus
+prone_back_fore_special.png,866,488,趴下,背面,前爪,3,特殊普通口球或特殊马具口球
+prone_back_fore.png,866,488,趴下,背面,前爪,4,基础图
+prone_back_hind_tail_plus.png,866,488,趴下,背面,后爪+尾,2,在穿的爪套全部为 Plus
+prone_back_hind_tail_special.png,866,488,趴下,背面,后爪+尾,3,特殊普通口球或特殊马具口球
+prone_back_hind_tail.png,866,488,趴下,背面,后爪+尾,4,基础图
+prone_back_hind_plus.png,866,488,趴下,背面,后爪,2,在穿的爪套全部为 Plus
+prone_back_hind_special.png,866,488,趴下,背面,后爪,3,特殊普通口球或特殊马具口球
+prone_back_hind.png,866,488,趴下,背面,后爪,4,基础图
+prone_back_tail_special.png,866,488,趴下,背面,尾,3,特殊普通口球或特殊马具口球
+prone_back_tail.png,866,488,趴下,背面,尾,4,基础图
+stand_front_fore_tail_plus.png,560,792,站立,正面,前爪+尾,2,在穿的爪套全部为 Plus
+stand_front_fore_tail_special.png,560,792,站立,正面,前爪+尾,3,特殊普通口球或特殊马具口球
+stand_front_fore_tail.png,560,792,站立,正面,前爪+尾,4,基础图
+stand_front_fore_plus.png,560,792,站立,正面,前爪,2,在穿的爪套全部为 Plus
+stand_front_fore_special.png,560,792,站立,正面,前爪,3,特殊普通口球或特殊马具口球
+stand_front_fore.png,560,792,站立,正面,前爪,4,基础图
+stand_front_tail_special.png,560,792,站立,正面,尾,3,特殊普通口球或特殊马具口球
+stand_front_tail.png,560,792,站立,正面,尾,4,基础图
+stand_back_fore_tail_plus.png,560,792,站立,背面,前爪+尾,2,在穿的爪套全部为 Plus
+stand_back_fore_tail_special.png,560,792,站立,背面,前爪+尾,3,特殊普通口球或特殊马具口球
+stand_back_fore_tail.png,560,792,站立,背面,前爪+尾,4,基础图
+stand_back_fore_plus.png,560,792,站立,背面,前爪,2,在穿的爪套全部为 Plus
+stand_back_fore_special.png,560,792,站立,背面,前爪,3,特殊普通口球或特殊马具口球
+stand_back_fore.png,560,792,站立,背面,前爪,4,基础图
+stand_back_tail_special.png,560,792,站立,背面,尾,3,特殊普通口球或特殊马具口球
+stand_back_tail.png,560,792,站立,背面,尾,4,基础图

@@ -9,3 +9,6 @@ __pycache__/
 *.keystore
 *.pfx
 *.log
+# K9 RC1 artwork is distributed separately from the source.
+/mods/k9/art/*.png
+/mods/k9/art/*.png.import

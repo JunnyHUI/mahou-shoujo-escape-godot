@@ -239,25 +239,29 @@ func grab() -> void:
 	controls.attach(self)
 	world.miracle.say("caught")
 
-func _fit() -> void:
+func _fit(allow_k9 := true) -> bool:
 	var body := actor.body
 	var rng: RandomNumberGenerator = encounter.rng
 	var grade := clampi(2+int(upgrade>=2)+int(upgrade>=4),2,4)
-	var point: StringName = encounter.alert.add_random(body,rng,false,upgrade>=3,grade)
+	var point: StringName = encounter.alert.add_random(body, rng, false, upgrade >= 3, grade, allow_k9)
 	var piece = body.binding_at(point) if point else null
+	if piece and not piece.k9_spec.is_empty(): return true
 	if piece and upgrade:
 		piece.set_fit(minf(piece.MAX_TIGHTEN_RATIO,encounter.alert.fit+.2))
 		body.durability_changed.emit()
+	return false
 
 func _cycle() -> void:
 	actor.preserve_arm_cast()
 	capture = mini(100,capture+[15,10,15,10,10][cycle])
 	match cycle:
 		1:
-			_fit()
-			_fit()
+			var fitted_paw := _fit()
+			_fit(not fitted_paw)
 		2:
-			if actor.body.can_wear_armbinder():
+			if encounter.alert.value < 100 and Actor.Body.K9.hind(actor.body) and not Actor.Body.K9.front(actor.body):
+				_fit()
+			elif actor.body.can_wear_armbinder():
 				var kind := Actor.Body.Binding.Kind.REINFORCED_ARMBINDER if upgrade>=2 else Actor.Body.Binding.Kind.ARMBINDER
 				if actor.body.primary_family == Actor.Body.Binding.Family.ROPE:
 					kind = encounter.alert.choose_sleeve(actor.body,kind,encounter.rng,3)
@@ -613,7 +617,7 @@ func _update_behavior(delta: float) -> void:
 		controls.advance(delta)
 		if act == Act.HOLD and left<=0:
 			if capture>=100:
-				encounter._start_escort(self)
+				encounter.finish_iron_grip()
 			else: _cycle()
 		return
 	if act == Act.CHARGE:

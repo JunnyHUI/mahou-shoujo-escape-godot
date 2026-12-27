@@ -45,6 +45,16 @@ func _handle_local(side := 1) -> Vector2:
 func interaction_point(side := 1) -> Vector2:
 	return to_global(_handle_local(side))
 
+func supports_part(actor: Actor, part: StringName) -> bool:
+	# An enemy may open the panel without clearing the lock flag.
+	if has_lock:
+		return is_closed() and super(actor, part)
+	# Pressing toward a rail stop braces the bar. The opposite push moves it.
+	var push := _handle_local().x - to_local(actor.global_position).x
+	if (is_closed() and push < -0.001) or (is_equal_approx(slide, TRAVEL) and push > 0.001):
+		return super(actor, part)
+	return false
+
 func contains_pointer(point: Vector2) -> bool:
 	return points_at_handle(point)
 
