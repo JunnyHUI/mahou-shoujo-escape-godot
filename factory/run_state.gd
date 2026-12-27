@@ -202,7 +202,7 @@ static func prepare(stage) -> void:
 	p.build.restore_slots(data.build.get("extra_slots",0))
 	p.build.restore_spells(data.build.spells)
 
-# Saves from 0.03-fix3 and fix4 have no scene seed. Their scenery continued the stream that had just stocked the boxes.
+# Saves written by 0.04 have no scene seed. Their scenery continued the stream that had just stocked the boxes.
 # Return the seed that puts the shared generator at that point, so the run can be saved again with a scene seed.
 # This only works while the replayed stock matches. The first change to odds, weights or item lists must delete it,
 # _seed_for and the replay in factory.gd, and refuse saves without a scene seed.
@@ -854,8 +854,6 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	# of the actor's current equipment and any cached counts.
 	data.timers._last_count = Body.inspection_total(data.loadout)
 	_put(e,SHIFT,data.timers)
-	if not data.timers.has("_summon_for_custody"):
-		e._summon_for_custody = e._recovering and e._summon_left > 0.0
 	var rope := _upper_rope(data)
 	for slot in data.loadout:
 		var item := _binding(data.loadout[slot],rope)

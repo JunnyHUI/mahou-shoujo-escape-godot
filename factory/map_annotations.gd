@@ -2,6 +2,7 @@ extends Node2D
 
 # Coordinates are fixed observations, never live positions of hidden objects.
 const Plan := preload("res://search_floor.gd")
+const Rooms := preload("res://factory/rooms.gd")
 const Field := preload("res://factory/playfield.gd")
 const Terms := preload("res://factory/terms.gd")
 const Item := preload("res://items/item.gd")
@@ -24,7 +25,7 @@ class Pin extends Node2D:
 	var room := ""
 	var born := 0
 	func label() -> String:
-		if door: return {"东侧出口":"东侧大门","出口":"基地大门"}.get(room,room)
+		if door: return Rooms.gate_of(room)
 		return NAMES[category]
 
 var stage
