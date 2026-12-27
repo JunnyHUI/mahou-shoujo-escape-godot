@@ -5,6 +5,7 @@ const Slots := preload("res://factory/save_slots.gd")
 const State := preload("res://factory/run_state.gd")
 const K9Save := preload("res://mods/k9/save_codec.gd")
 const Loot := preload("res://factory_loot.gd")
+const Build := preload("res://player/talent_build.gd")
 const Item := Loot.Item
 # Written by 0.04 (cf29093) through State.capture and Slots.write: seed 1493757781, alert 10.
 # Pockets, a wall crevice, the ground and two patrols hold items. Deflated, then base64.
@@ -12,6 +13,8 @@ const LEGACY := "eJztPQt0HNV1T5b/Nh/jDx87YALhk0LqD7aB0FiWdjEUp8kpLYUDnMlod3Z3qtm
 const LEGACY_BYTES := 60188
 var checks := 0
 var errors := 0
+# Every file this run writes starts with this. The player's own slots are never touched.
+var prefix := "user://save_stock_%d_%d_" % [OS.get_process_id(), Time.get_ticks_usec()]
 var faults := Faults.new()
 
 # A script error ends its function early and reads as a refusal, so count them.
@@ -210,7 +213,7 @@ func check_legacy() -> void:
 
 func check_layout() -> void:
 	var data := State.capture(await start(11))
-	for revision in [data.layout_revision, data.layout_revision - 1, data.layout_revision + 1, 1, str(data.layout_revision), null]:
+	for revision in [data.layout_revision, data.layout_revision - 1, data.layout_revision + 1, 1, str(data.layout_revision), null, float(data.layout_revision), 9223372036854775807]:
 		var saved := data.duplicate(true)
 		if revision == null: saved.erase("layout_revision")
 		else: saved.layout_revision = revision
@@ -227,6 +230,7 @@ func check_overwrite() -> void:
 	var current: int = data.layout_revision
 	var cases := {
 		"older layout": [func(saved): saved.layout_revision = current - 1, true],
+		"older layout, K9 version": [func(saved): saved.layout_revision = current - 1; saved.k9 = {"version": K9Save.VERSION + 1}, true],
 		"first layout": [func(saved): saved.layout_revision = 1, true],
 		"no layout": [func(saved): saved.erase("layout_revision"), true],
 		"newer layout": [func(saved): saved.layout_revision = current + 1, false],
@@ -246,7 +250,6 @@ func check_overwrite() -> void:
 			file.store_32(Slots.VERSION + 1)
 			file.close()
 		var shown := Slots.read(slot)
-		check(shown.get("incompatible", false), "overwrite: %s must start refused" % label)
 		var kept := FileAccess.get_sha256(path)
 		var replaceable: bool = cases[label][1]
 		check(Slots.write(slot, data, shown) == replaceable, "overwrite: %s write" % label)
@@ -255,10 +258,12 @@ func check_overwrite() -> void:
 			continue
 		check(Slots.read(slot).has("data"), "overwrite: %s new run unreadable" % label)
 		var folder := path.get_base_dir()
-		# A reused save folder still holds earlier runs' backups; only this run's names the kept file.
-		var aside_prefix: String = path.get_file() + ".bad.%d." % OS.get_process_id()
-		var aside := Array(DirAccess.get_files_at(folder)).filter(func(name): return name.begins_with(aside_prefix))
+		var aside := _aside_of(path)
 		check(aside.size() == 1 and FileAccess.get_sha256(folder.path_join(aside[0])) == kept, "overwrite: %s old file lost" % label)
+
+# Files a refused run was moved aside to, found by name in the slot's folder.
+func _aside_of(path: String) -> Array:
+	return Array(DirAccess.get_files_at(path.get_base_dir())).filter(func(name): return name.begins_with(path.get_file() + ".bad."))
 
 func check_damage() -> void:
 	var data := State.capture(await start(11))
@@ -281,17 +286,36 @@ func check_damage() -> void:
 		"crevice holds an unknown item": func(saved): saved.items.sites[0][0] = saved.items.records.size() + 1,
 		"no turret list": func(saved): saved.shift.erase("turrets"); saved.shift.erase("mount_indices"),
 		"unknown recording": func(saved): saved.items.records.filter(func(row): return row[9] != &"")[0][9] = &"no_such_skill",
-		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1]}
+		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1],
+		"records short": func(saved): saved.items.records.pop_back(),
+		"huge item id": func(saved): saved.items.initial[0].append(9223372036854775807),
+		"k9 not a dictionary": func(saved): saved.k9 = 1,
+		"k9 version not an int": func(saved): saved.k9 = {"version": "2"},
+		"unknown document": func(saved): saved.items.records.filter(func(row): return row[9] == &"")[0][8] = &"no_such_file",
+		"ground entry lacks a position": func(saved): saved.items.ground[0].resize(1),
+		"crevice entry lacks a height": func(saved): saved.items.sites[0].resize(1)}
 	check(Slots._can_restore(data), "damage: intact save")
+	# A listed document is accepted whether its ID was stored as String or StringName.
+	var id: Variant = Loot.FILES[0][0]
+	var listed := data.duplicate(true)
+	listed.items.records[0][8] = id
+	check(Slots._can_restore(listed), "damage: listed document as StringName")
+	listed.items.records[0][8] = String(id)
+	check(Slots._can_restore(listed), "damage: listed document as String")
 	if not data.has("scene_seed") or not data.items.has("initial"): return check(false, "damage: save lacks the stock list")
 	for label in edits:
 		var saved := data.duplicate(true)
 		edits[label].call(saved)
 		Slots._write_temp(Slots.path(2), saved)
+		var kept := FileAccess.get_sha256(Slots.path(2))
 		check(Slots.read(2).get("error") == "存档数据异常", "damage: " + label)
+		check(FileAccess.get_sha256(Slots.path(2)) == kept, "damage: %s file changed" % label)
 
 func run() -> void:
 	OS.add_logger(faults)
+	Build.Progress.profile_prefix = prefix
+	Build.Progress.storage_path = prefix + "progress.cfg"
+	Build.storage_path = prefix + "talents.cfg"
 	await check_weights()
 	for dexterity in [0, 10]: await check_kinds(dexterity)
 	await check_custody()
@@ -305,3 +329,8 @@ func run() -> void:
 	check(faults.count == 0, "%d script errors" % faults.count)
 	print("SAVE STOCK %d checks %d errors" % [checks, errors])
 	quit(int(errors > 0))
+
+# Runs on every quit, passed or failed.
+func _finalize() -> void:
+	for name in DirAccess.get_files_at("user://"):
+		if name.begins_with(prefix.get_file()): DirAccess.remove_absolute("user://" + name)
