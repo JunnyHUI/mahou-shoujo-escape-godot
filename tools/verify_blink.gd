@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Catalog := preload("res://items/catalog.gd")
+const Remote := preload("res://items/remote.gd")
 const Loot := preload("res://factory_loot.gd")
 const Slots := preload("res://factory/save_slots.gd")
 const Progress := preload("res://player/escape_progress.gd")
@@ -107,7 +108,7 @@ func run():
 	inv.move_pocket_item(2,4,1)
 	p._advance_cooldowns(12)
 	check(not p.dodge_attack() and not p.carries_orb,"no pocket passive")
-	inv.receive(Loot.Remote.new(true),2,1)
+	inv.receive(Remote.new(true),2,1)
 	inv.receive(Catalog.make(&"needle"),0,1)
 	check(inv.item_at(0).is_needle,"rare needle carried but not redeemed")
 	var profile = Progress.new()
@@ -145,7 +146,7 @@ func run():
 		var remotes := 0
 		for box in stage.containers:
 			for item in box.loot:
-				if item is Loot.Remote: remotes+=1
+				if item is Remote: remotes+=1
 				if not item.relic: continue
 				check(not seen.has(item.relic),"relic cap")
 				seen[item.relic]=true

@@ -80,7 +80,7 @@ func _shutdown():
 	unit.take_hit(999,false)
 	check(stage.get_node("GroundItems").get_child_count()==count+1 and stage.get_node("GroundItems").get_child(-1).item.is_shard,"security: repeat drone drops only a shard")
 	check(unit.repair_left==240 and unit.repair_count==1,"security: second repair adds three minutes")
-	unit.cargo.append(stage.Loot.master_key())
+	unit.cargo.append(Catalog.make(&"master_key"))
 	s.advance(239.9)
 	check(unit.health==0 and unit.boot_left==0,"security: second repair waits full time")
 	s.advance(0.11)

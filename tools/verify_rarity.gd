@@ -8,6 +8,9 @@ const Inventory := Progress.Inventory
 const Slots := preload("res://factory/save_slots.gd")
 const Catalog := preload("res://factory/guide_catalog.gd")
 const ItemCatalog := preload("res://items/catalog.gd")
+const Skills := preload("res://player/skills.gd")
+const Vaults := preload("res://factory/vaults.gd")
+const Remote := preload("res://items/remote.gd")
 const State := preload("res://factory/run_state.gd")
 var failures := 0
 var costs := 0
@@ -25,45 +28,45 @@ func key_stacks() -> void:
 	var left := Inventory.Slot.LEFT_HAND
 	var right := Inventory.Slot.RIGHT_HAND
 	var low := Item.Height.LOW
-	var rooms := Loot.key_for("A",&"room_A")
-	check(bag.receive(rooms,left,low) and bag.receive(Loot.key_for("B",&"room_B"),left,low),"stack distinct room keys")
+	var rooms := ItemCatalog.key_for("A",&"room_A")
+	check(bag.receive(rooms,left,low) and bag.receive(ItemCatalog.key_for("B",&"room_B"),left,low),"stack distinct room keys")
 	check(rooms.opens_lock(&"room_A") and rooms.opens_lock(&"room_B") and not rooms.opens_lock(&"room_C"),"match individual room codes")
 	bag.use_held(left)
 	check(rooms.quantity==2 and rooms.stack_name()=="房间钥匙" and rooms.stack_summary()=="A钥匙、B钥匙","reusable key list")
-	var safe := Loot.key_for("S",&"safe_S")
-	check(not Inventory.can_stack(rooms,safe) and not Inventory.can_stack(rooms,Loot.restraint_key()),"separate key groups")
+	var safe := ItemCatalog.key_for("S",&"safe_S")
+	check(not Inventory.can_stack(rooms,safe) and not Inventory.can_stack(rooms,ItemCatalog.make(&"binding_key")),"separate key groups")
 	var cards := Inventory.new()
-	var pin := Loot.Vaults.card("监控室", 34)
-	var access := Loot.access_card("A",&"access_A")
-	var other := Loot.Vaults.card("档案室", 34)
-	var exit := Loot.access_card("B",&"access_B")
+	var pin := Vaults.card("监控室", 34)
+	var access := ItemCatalog.access_card("A",&"access_A")
+	var other := Vaults.card("档案室", 34)
+	var exit := ItemCatalog.access_card("B",&"access_B")
 	for card in [pin, access, other, exit]:
 		check(cards.receive(card,left,low),"mixed card pickup")
-	check(pin.quantity==4 and not cards.receive(Loot.access_card("C",&"access_C"),left,low),"card cap")
+	check(pin.quantity==4 and not cards.receive(ItemCatalog.access_card("C",&"access_C"),left,low),"card cap")
 	check(not Inventory.can_stack(rooms,access) and not pin.opens_lock(other.key_for),"no card/key merge or PIN bypass")
 	check(pin.stack_summary().contains(other.inspection_note) and pin.stack_summary().contains(pin.inspection_note),"both PINs visible")
 	check(Progress.Cargo.new(cards,exit.key_for).held_card,"exit card behind PIN")
 	var returned := cards.recall_vault_cards()
 	check(returned.get(pin.key_for)==pin and returned.get(other.key_for)==other and pin.quantity==1,"recall original PINs")
 	check(cards.item_at(left)==access and access.quantity==2 and access.opens_lock(exit.key_for),"remaining access cards")
-	check(bag.receive(safe,right,low) and bag.receive(Loot.key_for("T",&"safe_T"),right,low) and safe.opens_lock(&"safe_T"),"safe key stack")
+	check(bag.receive(safe,right,low) and bag.receive(ItemCatalog.key_for("T",&"safe_T"),right,low) and safe.opens_lock(&"safe_T"),"safe key stack")
 	for master in [false,true]:
 		bag = Inventory.new()
-		var create := Loot.master_key if master else Loot.restraint_key
+		var create := ItemCatalog.make.bind(&"master_key") if master else ItemCatalog.make.bind(&"binding_key")
 		for i in 6:
 			check(bag.receive(create.call(),left,low),"receive key %d" % i)
 		var stack := bag.item_at(left)
 		var extra: Item = create.call()
 		check(stack.quantity==6 and not bag.receive(extra,left,low) and bag.receive(extra,right,low),"seventh key requires another slot")
-		check(not Inventory.can_stack(extra,Loot.restraint_key() if master else Loot.master_key()),"master key separate")
+		check(not Inventory.can_stack(extra,ItemCatalog.make(&"binding_key") if master else ItemCatalog.make(&"master_key")),"master key separate")
 		for remaining in range(5,0,-1):
 			bag.use_held(left)
 			check(stack.quantity==remaining and stack.stack_members.size()==remaining-1 and stack.usable(),"consume one key")
 		bag.use_held(left)
 		check(not bag.item_at(left) and bag.item_at(right)==extra,"remove spent key stack only")
 	bag = Inventory.new()
-	var drop := Loot.restraint_key()
-	check(bag.receive(drop,left,low) and bag.receive(Loot.restraint_key(),left,low),"dropped pair")
+	var drop := ItemCatalog.make(&"binding_key")
+	check(bag.receive(drop,left,low) and bag.receive(ItemCatalog.make(&"binding_key"),left,low),"dropped pair")
 	var box := Loot.Fixture.new()
 	Loot.redistribute({box:[]},[drop],[],RandomNumberGenerator.new())
 	check(box.loot.size()==2 and drop.quantity==1,"custody preserves both enemy drops")
@@ -73,35 +76,35 @@ func inventory() -> void:
 	var bag := Inventory.new()
 	var slot := Inventory.Slot.LEFT_HAND
 	var low := Item.Height.LOW
-	var tape := Loot.recording(&"kick",2)
+	var tape := ItemCatalog.recording(&"kick",2)
 	check(bag.receive(tape,slot,low),"receive recording")
-	check(bag.receive(Loot.recording(&"punch",2),slot,low),"same rarity, different skill")
-	check(not bag.receive(Loot.recording(&"kick",1),slot,low),"other level")
-	check(not bag.receive(Loot.document(2),slot,low),"document in recording stack")
+	check(bag.receive(ItemCatalog.recording(&"punch",2),slot,low),"same rarity, different skill")
+	check(not bag.receive(ItemCatalog.recording(&"kick",1),slot,low),"other level")
+	check(not bag.receive(ItemCatalog.make(ItemCatalog.ids("paper")[2]),slot,low),"document in recording stack")
 	check(tape.quantity==2 and tape.stack_members.size()==1 and tape.documents().is_empty(),"recording identity")
 	check(tape.stack_name()=="录像带" and tape.stack_summary().split("\n").size()==2,"mixed recording label")
-	var pair := Loot.recording(&"punch",2)
-	bag._merge_stack(pair,Loot.recording(&"kick",2))
+	var pair := ItemCatalog.recording(&"punch",2)
+	bag._merge_stack(pair,ItemCatalog.recording(&"kick",2))
 	check(not bag.receive(pair,slot,low) and tape.quantity==2 and pair.quantity==2,"two pairs cannot merge")
 	bag.move_pocket_item(slot,Inventory.Slot.size(),low)
 	bag.pocket_used.connect(func():costs+=1)
 	bag.can_access_pocket = func(cost): return cost==0
-	check(bag.receive(Loot.recording(&"kick",2),slot,low,low,5) and costs==0 and tape.quantity==2,"no mana fallback")
-	check(bag.receive(Loot.recording(&"kick",2),slot,low) and costs==1 and tape.quantity==3,"pocket stacking")
+	check(bag.receive(ItemCatalog.recording(&"kick",2),slot,low,low,5) and costs==0 and tape.quantity==2,"no mana fallback")
+	check(bag.receive(ItemCatalog.recording(&"kick",2),slot,low) and costs==1 and tape.quantity==3,"pocket stacking")
 	check(tape.stack_summary().contains("×2") and tape.stack_members.size()==2,"repeated skill count")
 	check(bag.receive(pair,slot,low) and costs==1 and bag.item_at(slot).quantity==3,"full pocket skipped")
-	check(not bag.receive(Loot.recording(&"kick",2),slot,low) and costs==1,"fourth tape rejected")
+	check(not bag.receive(ItemCatalog.recording(&"kick",2),slot,low) and costs==1,"fourth tape rejected")
 	for tier in range(1,4):
 		var trial := Inventory.new()
-		var ids: Array = [Loot.Skills.COMMON,Loot.Skills.UNCOMMON,Loot.Skills.RARE][tier-1]
-		for i in 3: check(trial.receive(Loot.recording(ids[i],tier),slot,low),"mixed tapes at grade %d" % tier)
-		var fourth := Loot.recording(ids[0],tier)
+		var ids: Array = [Skills.COMMON,Skills.UNCOMMON,Skills.RARE][tier-1]
+		for i in 3: check(trial.receive(ItemCatalog.recording(ids[i],tier),slot,low),"mixed tapes at grade %d" % tier)
+		var fourth := ItemCatalog.recording(ids[0],tier)
 		check(not trial.receive(fourth,slot,low) and trial.receive(fourth,Inventory.Slot.RIGHT_HAND,low),"fourth tape needs a free slot")
 		var rewards := Progress.Cargo.new(trial,&"exit")
 		check(rewards.recordings=={ids[0]:2,ids[1]:1,ids[2]:1} and rewards.score==0,"individual recording rewards")
 	var other := Inventory.Slot.RIGHT_HAND
 	for i in [0,2,4]:
-		check(bag.receive(Loot.document(i),other,low),"mixed documents")
+		check(bag.receive(ItemCatalog.make(ItemCatalog.ids("paper")[i]),other,low),"mixed documents")
 	var cargo := Progress.Cargo.new(bag,&"access_基地大门")
 	check(cargo.tiers==[1,1,1] and cargo.score==6 and cargo.count==3,"only files pay")
 	var categories := {}
@@ -142,9 +145,9 @@ func presentation() -> void:
 	var seen := {}
 	var list := ItemList.new()
 	for grade in range(1,4):
-		var skill = [Loot.Skills.COMMON,Loot.Skills.UNCOMMON,Loot.Skills.RARE][grade-1][0]
-		var tape := Loot.recording(skill,1)
-		var file := Loot.document(2*(grade-1))
+		var skill = [Skills.COMMON,Skills.UNCOMMON,Skills.RARE][grade-1][0]
+		var tape := ItemCatalog.recording(skill,1)
+		var file := ItemCatalog.make(ItemCatalog.ids("paper")[2*(grade-1)])
 		for item: Item in [tape,file]:
 			check(item.rarity==grade and item.icon and not seen.has(item.icon),"distinct document and recording art per grade")
 			seen[item.icon]=true
@@ -157,9 +160,9 @@ func presentation() -> void:
 				line.free()
 	list.free()
 	for pair in [[1,6],[2,7],[3,5]]:
-		check(Loot.tool(pair[0]).icon!=Loot.tool(pair[1]).icon,"distinct tool variants")
-	var stack := Loot.document(0)
-	var rare := Loot.document(4)
+		check(ItemCatalog.make(ItemCatalog.ids("tool")[pair[0]]).icon!=ItemCatalog.make(ItemCatalog.ids("tool")[pair[1]]).icon,"distinct tool variants")
+	var stack := ItemCatalog.make(ItemCatalog.ids("paper")[0])
+	var rare := ItemCatalog.make(ItemCatalog.ids("paper")[4])
 	stack.stack_members.append(rare)
 	check(Style.stack_face(stack)==rare and stack.rarity==Item.Rarity.COMMON,"show top grade without changing score")
 	stack.stack_members.clear()
@@ -168,14 +171,14 @@ func presentation() -> void:
 func themes() -> void:
 	var spring := ItemCatalog.supply(&"spring")
 	check(spring.rarity==Item.Rarity.UNCOMMON and spring.use_method==Item.Binding.Method.PICK and spring.maximum_uses==4 and spring.use_time_factor==3.0,"uncommon lockpick spring")
-	check(spring.icon!=Loot.Wire.icon and spring.inspect_model!=Loot.Wire.inspect_model,"spring has unique art")
+	check(spring.icon!=ItemCatalog.template(&"wire").icon and spring.inspect_model!=ItemCatalog.template(&"wire").inspect_model,"spring has unique art")
 	var found := false
 	seed(177)
 	for roll in 100:
 		found = found or Loot._reward("零件库",Item.Rarity.UNCOMMON,99).supply_id==&"spring"
 	check(found,"spring in parts store")
-	for i in Loot.FILES.size():
-		var paper := Loot.document(i)
+	for id in ItemCatalog.ids("paper"):
+		var paper := ItemCatalog.make(id)
 		check(paper.inspect_model!=null and "档案室" in paper.stock_rooms,"file catalog "+paper.display_name)
 	for room in Loot.ROOM_STOCK:
 		for tier in [1,2,3]:
@@ -186,8 +189,8 @@ func themes() -> void:
 			check(tool.tier==tier and room in tool.stock_rooms,"local tool "+room+str(tier))
 	var box := Loot.Fixture.new()
 	box.room="档案室"
-	var first := Loot.document(0)
-	var second := Loot.document(2)
+	var first := ItemCatalog.make(ItemCatalog.ids("paper")[0])
+	var second := ItemCatalog.make(ItemCatalog.ids("paper")[2])
 	first.stack_members.append(second)
 	first.quantity=2
 	Loot.redistribute({box:[first,second]},[],[first],RandomNumberGenerator.new())
@@ -210,10 +213,10 @@ func themes() -> void:
 
 func sweep(stage) -> void:
 	var expected := {}
-	for id in Loot.Skills.COMMON: expected[id] = Item.Rarity.COMMON
-	for id in Loot.Skills.UNCOMMON: expected[id] = Item.Rarity.UNCOMMON
-	for id in Loot.Skills.RARE: expected[id] = Item.Rarity.RARE
-	check(expected.size()==Loot.RECORDINGS.size() and expected.has_all(Loot.RECORDINGS.keys()),"all skills assigned a recording rarity")
+	for id in Skills.COMMON: expected[id] = Item.Rarity.COMMON
+	for id in Skills.UNCOMMON: expected[id] = Item.Rarity.UNCOMMON
+	for id in Skills.RARE: expected[id] = Item.Rarity.RARE
+	check(expected.size()==ItemCatalog.RECORDINGS.size() and expected.has_all(ItemCatalog.RECORDINGS.keys()),"all skills assigned a recording rarity")
 	var totals := [[0,0,0],[0,0,0],[0,0,0]]
 	var empty_archives := 0
 	var videos := {}
@@ -242,7 +245,7 @@ func sweep(stage) -> void:
 		for box in ordinary:
 			var seen := false
 			for extra in box.loot.slice(lengths[box]):
-				if extra is Loot.Remote:
+				if extra is Remote:
 					check(not seen,"remote boxes must differ")
 					seen=true
 					devices[extra.rarity-1]+=1
@@ -302,11 +305,11 @@ func run() -> void:
 	current_scene = stage
 	await physics_frame
 	var bag = stage.player.inventory
-	var tape := Loot.recording(&"kick",2)
+	var tape := ItemCatalog.recording(&"kick",2)
 	bag.pockets[0] = tape
-	bag._merge_stack(tape,Loot.recording(&"kick",2))
-	bag._merge_stack(tape,Loot.recording(&"punch",2))
-	var sensed = stage.perception._summarize([tape,Loot.recording(&"kick",3)])
+	bag._merge_stack(tape,ItemCatalog.recording(&"kick",2))
+	bag._merge_stack(tape,ItemCatalog.recording(&"punch",2))
+	var sensed = stage.perception._summarize([tape,ItemCatalog.recording(&"kick",3)])
 	check(sensed.items.size()==3 and sensed.items[0].count==2,"sensed recording groups")
 	var row = preload("res://container_contents.gd").item_row(tape.inventory_label(),tape.icon,tape.rarity)
 	check(row.get_child(-1).text=="罕见","recording badge")

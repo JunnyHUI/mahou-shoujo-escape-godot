@@ -3,6 +3,8 @@ extends RefCounted
 const Loot := preload("res://factory_loot.gd")
 const Ground := preload("res://factory/ground_pickup.gd")
 const Catalog := preload("res://items/catalog.gd")
+const Remote := preload("res://items/remote.gd")
+const Vaults := preload("res://factory/vaults.gd")
 const Item := preload("res://items/item.gd")
 const ShockCapsule := preload("res://items/shock_capsule.gd")
 
@@ -77,14 +79,14 @@ func capture(stage) -> Dictionary:
 			data.records.back().append({"relic":item.relic})
 		elif item.is_garter:
 			data.records.back().append({"garter":true})
-		elif item is Loot.Remote:
+		elif item is Remote:
 			data.records.back().append({"remote":item.ready_at,"rarity":item.rarity})
 		i += 1
 	return data
 
 func _extra(record: Array, vault_seed: int) -> Item:
-	if record.size() > 10 and record[10].has("relic"): return Catalog.make(Catalog.RELICS.find_key(record[10].relic))
-	if record.size() > 10 and record[10].has("shard"): return Catalog.make(Catalog.SHARDS.find_key(record[10].shard))
+	if record.size() > 10 and record[10].has("relic"): return Catalog.relic(record[10].relic)
+	if record.size() > 10 and record[10].has("shard"): return Catalog.shard(record[10].shard)
 	if record.size() > 10 and record[10].get("needle",false): return Catalog.make(&"needle")
 	if record.size() > 10 and record[10].get("prepared_needle",false): return Catalog.prepared_needle()
 	if record.size() > 10 and record[10].has("tool"):
@@ -94,7 +96,7 @@ func _extra(record: Array, vault_seed: int) -> Item:
 		ring.tier = clampi(record[5],2,4)
 		return ring
 	if record.size() > 10 and record[10].has("remote"):
-		return Loot.Remote.new(record[10].rarity == Item.Rarity.RARE)
+		return Remote.new(record[10].rarity == Item.Rarity.RARE)
 	if record.size() >= 10:
 		if record[9]: return Catalog.recording(record[9],record[5])
 		if record[8] and StringName(record[8]) in Catalog.ids("paper"): return Catalog.make(record[8])
@@ -102,7 +104,7 @@ func _extra(record: Array, vault_seed: int) -> Item:
 		return Catalog.make(&"capsule")
 	var code: StringName = record[4]
 	if String(code).begins_with("pin_"):
-		return Loot.Vaults.card(String(code).trim_prefix("pin_"),vault_seed)
+		return Vaults.card(String(code).trim_prefix("pin_"),vault_seed)
 	var item: Item
 	if code == &"":
 		item = Catalog.make(&"master_key")
@@ -128,7 +130,7 @@ func restore(stage, data: Dictionary) -> void:
 	for i in data.records.size():
 		var item := pool[i+1]
 		var row: Array = data.records[i]
-		if item is Loot.Remote and row.size() > 10:
+		if item is Remote and row.size() > 10:
 			item.ready_at = row[10].remote
 		Loot.restore_wear(item,row[0],stage.player.build.points.y,row.size()>10 and row[10].get("last_pick",false))
 		if i+1 in knives:

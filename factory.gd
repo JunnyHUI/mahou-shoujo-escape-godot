@@ -23,6 +23,7 @@ const CabinetTrack:=preload("res://cabinet_track.gd")
 const FIXTURE_SCALE:=Actor.RIM_RADIUS*2.0/(.55*40.0)
 const TableLayout:=preload("res://factory/table_layout.gd")
 const Loot:=preload("res://factory_loot.gd")
+const Remote:=preload("res://items/remote.gd")
 const MapPanel:=preload("res://map_view.gd")
 const Progress:=preload("res://player/escape_progress.gd")
 const RunState := preload("res://factory/run_state.gd")
@@ -457,7 +458,7 @@ func _drop_enemy_loot(unit:Patrol)->void:
 		unit.cargo.append(Loot.enemy_key(drop_rng))
 		unit.bonus_claimed=true
 	if unit.kind in [Patrol.Kind.DRONE,Patrol.Kind.BOX]:
-		unit.cargo.append(Catalog.make(Catalog.SHARDS.find_key(Actor.Item.Rarity.RARE if unit.kind==Patrol.Kind.BOX else Actor.Item.Rarity.UNCOMMON)))
+		unit.cargo.append(Catalog.shard(Actor.Item.Rarity.RARE if unit.kind==Patrol.Kind.BOX else Actor.Item.Rarity.UNCOMMON))
 	_drop_cargo(unit)
 
 func _scatter_items(items:Array,origin:Vector2)->void:
@@ -1519,23 +1520,23 @@ func _advance_duct() -> void:
 func _can_view_contents(box:Fixture)->bool:
 	return box and box.contents_in_front(player) and perception.target_anchor(box,box.survey_bounds())!=Vector2.INF
 
-func _remote_target()->Loot.Remote:
+func _remote_target()->Remote:
 	if escaped or get_tree().paused or not is_processing_unhandled_input() or player.restraint_controls or player.busy_for_spell() or aimed_spell or hold_target or player.transfer_destination>=0:
 		return null
 	var bag:=player.inventory
 	var selected:=bag.item_at(bag.selected)
-	if selected is Loot.Remote: return selected
+	if selected is Remote: return selected
 	_sync_nearby_items()
 	var nearest:GroundPickup
 	for pickup in _near_pickups:
-		if not pickup is GroundPickup or not pickup.item is Loot.Remote or not pickup.can_press(player): continue
+		if not pickup is GroundPickup or not pickup.item is Remote or not pickup.can_press(player): continue
 		if pickup==_chosen_pickup: return pickup.item
 		if not nearest or player.global_position.distance_squared_to(pickup.global_position)<player.global_position.distance_squared_to(nearest.global_position):
 			nearest=pickup
 	if nearest: return nearest.item
 	for slot in Actor.Inventory.Slot.values():
 		var held:=bag.item_at(slot)
-		if held is Loot.Remote: return held
+		if held is Remote: return held
 	return null
 
 func _sync_remote()->void:

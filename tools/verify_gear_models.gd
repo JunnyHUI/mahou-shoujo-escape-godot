@@ -1,6 +1,8 @@
 extends SceneTree
 
 const Catalog := preload("res://items/catalog.gd")
+const Vaults := preload("res://factory/vaults.gd")
+const Remote := preload("res://items/remote.gd")
 const Book := preload("res://factory/field_guide.gd")
 const Inspector := preload("res://factory/body_inspector.gd")
 const Binding := preload("res://player/restraint.gd")
@@ -79,20 +81,20 @@ func run() -> void:
 						compared = true
 			if row%6==0: await process_frame
 	check(compared and distinct.size()>=49 and inventory.size()>=54,"complete inspection coverage")
-	const Loot = preload("res://factory_loot.gd")
+	const Item = preload("res://items/item.gd")
 	var codec = preload("res://factory/save_items.gd").new({"containers":[]})
-	var stock = [Loot.master_key(),Loot.key_for("",&"safe_test"),Loot.key_for("",&"room_test"),Loot.Capsule,Loot.Remote.new(true)]
-	for kind in [Loot.Item.Relic.ORB, Loot.Item.Relic.DAGGER]:
-		stock.append(Catalog.make(Catalog.RELICS.find_key(kind)))
-	for room in Loot.Vaults.ROOMS:
-		stock.append(Loot.Vaults.card(room,17))
-		stock.append(Loot.access_card(room,StringName("access_"+room)))
-	for i in Loot.FILES.size(): stock.append(Loot.document(i))
-	for i in Loot.TOOLS.size(): stock.append(Loot.tool(i))
+	var stock = [Catalog.make(&"master_key"),Catalog.key_for("",&"safe_test"),Catalog.key_for("",&"room_test"),Catalog.template(&"capsule"),Remote.new(true)]
+	for kind in [Item.Relic.ORB, Item.Relic.DAGGER]:
+		stock.append(Catalog.relic(kind))
+	for room in Vaults.ROOMS:
+		stock.append(Vaults.card(room,17))
+		stock.append(Catalog.access_card(room,StringName("access_"+room)))
+	for id in Catalog.ids("paper"): stock.append(Catalog.make(id))
+	for id in Catalog.ids("tool"): stock.append(Catalog.make(id))
 	var paths := {}
 	for obj in stock:
-		var record = [0,0,0,0,obj.key_for,obj.tier,obj.display_name,obj==Loot.Capsule,obj.document_id,obj.recording_id]
-		if obj is Loot.Remote: record.append({"remote":0,"rarity":obj.rarity})
+		var record = [0,0,0,0,obj.key_for,obj.tier,obj.display_name,obj==Catalog.template(&"capsule"),obj.document_id,obj.recording_id]
+		if obj is Remote: record.append({"remote":0,"rarity":obj.rarity})
 		elif obj.relic: record.append({"relic":obj.relic})
 		elif obj.supply_id in Catalog.ids("tool"): record.append({"tool":obj.supply_id})
 		var restored = codec._extra(record,17)

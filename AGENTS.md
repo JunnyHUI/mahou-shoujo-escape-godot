@@ -10,7 +10,7 @@
 
 ## 物品规则
 
-工具、资料、通用物品、固定物品、箱内概率和星辉池名单只写在 `items/items.json`，某件工具或资料在哪些房间只写在 `factory/rooms.json` 的 `tools`、`papers`。代码经 `items/catalog.gd` 造物品和查名单，经 `items/draw.gd` 抽取，产品脚本不另写名单。录像带随 `player/skills.gd`，钥匙和门卡随房间与门，遥控器在 `items/remote.gd`，这几类不写行。
+工具、资料、通用物品、固定物品、箱内概率和星辉池名单只写在 `items/items.json`，某件工具或资料在哪些房间只写在 `factory/rooms.json` 的 `tools`、`papers`。代码经 `items/catalog.gd` 造物品和查名单，经 `items/draw.gd` 抽取，产品脚本不另写名单。录像带随 `player/skills.gd`，钥匙和门卡随房间与门，遥控器在 `items/remote.gd`，这几类不写行。模组或以后新增的录像带要在 `player/skills.gd` 登记；`items/catalog.gd` 只认登记过的录像带 id，存档里带未登记的 id 会被判「存档数据异常」。
 
 加一件工具或资料：在 `items.json` 写一行，在收它的房间里列上 id，放好素材，不改 `.gd`。id 用英文，存档记它，发布后不得改名。
 

@@ -3,7 +3,6 @@ extends RefCounted
 const Skills := preload("res://player/skills.gd")
 const Catalog := preload("res://items/catalog.gd")
 # Lists come from items.json, in file or list order.
-static var TOOLS := Catalog.ids("tool")
 static var COMMON := Catalog.pool(1)
 static var UNCOMMON := Catalog.pool(2)
 const CARDS := Catalog.CARDS

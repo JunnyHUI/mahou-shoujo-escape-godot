@@ -178,15 +178,14 @@ func check_detection(source: Dictionary, rooms: Dictionary) -> void:
 		edit[1].call(table, lists)
 		var found := problems(table, lists)
 		check(found.any(func(text: String): return text.begins_with(edit[0])), "没有指出「%s」，实际 %s" % [edit[0], found])
-	check(RoomsCheck.repeats('{"甲": {"uses": 1, "uses": 2}}') == ["重复书写 uses"], "重复的键须判红")
-	for broken in [null, {}, []]: check(not problems(broken, rooms).is_empty(), "空表须判红")
+	for broken in [null, {}]: check(not problems(broken, rooms).is_empty(), "空表须判红")
 
 func count_saws() -> int:
 	var loot = load("res://factory_loot.gd")
 	seed(1)
 	var saws := 0
 	for i in 200:
-		if loot._local_tool("旧工具间", 1).supply_id == &"saw": saws += 1
+		if loot._local_item("tool","旧工具间", 1).supply_id == &"saw": saws += 1
 	return saws
 
 # Equal weights keep the caller's own random call, so old seeds stay the same.

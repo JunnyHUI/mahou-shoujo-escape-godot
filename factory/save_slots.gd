@@ -375,7 +375,7 @@ static func _can_restore(data: Dictionary) -> bool:
 				var member = items.records[id-1]
 				if not member is Array or member.size() <= 10 or not member[10] is Dictionary or member[10].get("shard") != row[10].shard or member[1] != 1: return false
 		if row[10].has("relic") and row[10].relic not in [Items.Item.Relic.ORB, Items.Item.Relic.DAGGER]: return false
-		if row[10].has("tool") and row[10].tool not in Progress.Pool.TOOLS: return false
+		if row[10].has("tool") and row[10].tool not in Items.Catalog.ids("tool"): return false
 	if not items.ground is Array or not items.sites is Array: return false
 	for spot in items.ground + items.sites:
 		if not spot is Array or spot.is_empty(): return false

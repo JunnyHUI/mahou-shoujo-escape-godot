@@ -54,12 +54,11 @@ static func _file_rows()->Array:
 	rows.make_read_only()
 	return rows
 
-# The table counts in hundredths of a percent. Stock rolls draw whole percents.
 static func _room_stock()->Dictionary:
 	var rooms:={}
 	for room:String in Rooms.with("stock"):
 		var stock:Dictionary=Rooms.info(room).stock
-		rooms[room]=Vector3i(stock.tape,stock.paper,stock.tool)/100
+		rooms[room]=Vector3i(stock.tape,stock.paper,stock.tool)/Catalog.PERCENT
 	rooms.make_read_only()
 	return rooms
 
@@ -99,7 +98,7 @@ static func stocked(key:String, dexterity:=0)->Item:
 	return item if item.uses_spent>=0 and item.remaining_uses>0 else null
 
 static func enemy_key(rng:RandomNumberGenerator)->Item:
-	return master_key() if rng.randf()<0.2 else restraint_key()
+	return Catalog.make(&"master_key" if rng.randf()<0.2 else &"binding_key")
 
 # Hundredths of a percentage point, taken from the common share.
 static func media_bonus(initial_alert:int)->Vector2i:
@@ -123,12 +122,8 @@ static func rates(box_tier:int,lucky:bool,media_alert:int,hardcore:bool,danger:i
 	return Vector2i(uncommon,rare)
 
 # Prefer local stock within the chosen rarity. Never reroll the rarity for an empty local pool.
-static func _local_tool(room:String, rarity:Item.Rarity)->Item:
-	var local:=Catalog.local("tool",room,rarity)
-	return Catalog.make(Draw.one(local,Catalog.weights(local)))
-
-static func _paperwork(room:String, rarity:Item.Rarity)->Item:
-	var local:=Catalog.local("paper",room,rarity)
+static func _local_item(kind:String, room:String, rarity:Item.Rarity)->Item:
+	var local:=Catalog.local(kind,room,rarity)
 	return Catalog.make(Draw.one(local,Catalog.weights(local)))
 
 # Map room weights into the existing reward bands before applying the alert bonus.
@@ -145,10 +140,10 @@ static func _room_roll(box:Fixture, slot:int, roll:int)->int:
 static func _reward(room:String, rarity:Item.Rarity, roll:int)->Item:
 	if roll<Catalog.VIDEO_END:
 		return Catalog.recording([Skills.COMMON,Skills.UNCOMMON,Skills.RARE][rarity-1].pick_random(),rarity)
-	if roll<Catalog.MEDIA_END: return _paperwork(room,rarity)
+	if roll<Catalog.MEDIA_END: return _local_item("paper",room,rarity)
 	var general:=Catalog.general_at(rarity,roll-Catalog.MEDIA_END)
 	if general and not Catalog.once(general): return Catalog.make(general)
-	return _local_tool(room,rarity)
+	return _local_item("tool",room,rarity)
 
 # Roll the ordinary tool first. A relic then takes its place, at most one of each per run.
 static func _box_reward(room:String, rarity:Item.Rarity, roll:int, found:Dictionary)->Item:

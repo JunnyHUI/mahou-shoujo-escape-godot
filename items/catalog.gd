@@ -19,6 +19,8 @@ const LEGACY_RECORDINGS := {&"punch":"近身打", &"kick":"飞踢"}
 const RELICS := {&"orb":Item.Relic.ORB, &"dagger":Item.Relic.DAGGER}
 const SHARDS := {&"pointed_shard":Item.Rarity.UNCOMMON, &"sharp_shard":Item.Rarity.RARE}
 const DEFAULT_WEIGHT := 1000
+# The table counts in hundredths of a percent; every draw still rolls whole percents.
+const PERCENT := 100
 
 static var _table := TableData.read("res://items/items.json")
 static var _rows := _keyed(_table.get("items", {}))
@@ -26,10 +28,9 @@ static var _art := _load_art()
 static var _lists := _room_lists()
 static var _homes := _room_homes()
 static var RECORDINGS := _recording_names()
-# The table counts in hundredths of a percent. Draws still roll whole percents.
-static var VIDEO_END: int = _table.chances.bands.tape / 100
-static var MEDIA_END: int = VIDEO_END + _table.chances.bands.paper / 100
-static var TOOL_START: int = MEDIA_END + _table.chances.bands.general / 100
+static var VIDEO_END: int = _table.chances.bands.tape / PERCENT
+static var MEDIA_END: int = VIDEO_END + _table.chances.bands.paper / PERCENT
+static var TOOL_START: int = MEDIA_END + _table.chances.bands.general / PERCENT
 # Random slots and fixed placements, per box tier then rarity.
 static var ODDS := _percent(_table.chances.rarity)
 static var PLACEMENT_WEIGHTS := _percent(_table.chances.placement)
@@ -45,13 +46,13 @@ static func pool(rarity: int) -> Array:
 
 # A room's own tools or papers of one rarity, in the room's order.
 static func local(kind: String, room: String, rarity: int) -> Array:
-	return _lists.get(room, {}).get(kind, []).filter(func(id): return _rows[id].rarity == rarity)
+	return _read_only(_lists.get(room, {}).get(kind, []).filter(func(id): return _rows[id].rarity == rarity))
 
 static func rooms_of(id: StringName) -> Array:
 	return _homes.get(id, _read_only([]))
 
 static func weights(list: Array) -> Array:
-	return list.map(func(id): return _rows[id].get("weight", DEFAULT_WEIGHT))
+	return _read_only(list.map(func(id): return _rows[id].get("weight", DEFAULT_WEIGHT)))
 
 # The general item covering this point of the general band, empty past the last share.
 static func general_at(rarity: int, offset: int) -> StringName:
@@ -59,7 +60,7 @@ static func general_at(rarity: int, offset: int) -> StringName:
 	for id: StringName in _rows:
 		var row: Dictionary = _rows[id]
 		if row.kind != "general" or row.rarity != rarity: continue
-		offset -= row.share / 100
+		offset -= row.share / PERCENT
 		if offset < 0: return id
 	return &""
 
@@ -121,6 +122,13 @@ static func make(id: StringName) -> Item:
 		item.key_for = &""
 	return item
 
+# The item the table gives a shard of this rarity, or a relic of this kind.
+static func shard(rarity: int) -> Item:
+	return make(SHARDS.find_key(rarity))
+
+static func relic(kind: int) -> Item:
+	return make(RELICS.find_key(kind))
+
 # The needle from the early-preparation gift works once.
 static func prepared_needle() -> Item:
 	var item := make(&"needle")
@@ -136,15 +144,16 @@ static func recording(skill: StringName, level: int) -> Item:
 	assert(known_recording(skill), "unknown recording " + skill)
 	var item := Item.new()
 	item.recording_id = skill
-	if RECORDINGS.has(skill): level = Skills.group(skill)+1
+	var known := RECORDINGS.has(skill)
+	if known: level = Skills.group(skill)+1
 	item.tier = level
 	item.rarity = level as Item.Rarity
-	if RECORDINGS.has(skill):
+	if known:
 		item.display_name = "%s录像带" % RECORDINGS[skill]
+		item.inspect_model = load("res://items/models/gear/video_%s.glb" % skill)
 	else:
 		item.display_name = "%s录像带·%d级" % [LEGACY_RECORDINGS[skill],level]
 	item.icon = Tapes[item.rarity-1]
-	if RECORDINGS.has(skill): item.inspect_model = load("res://items/models/gear/video_%s.glb" % skill)
 	item.installable = false
 	return item
 
@@ -218,7 +227,7 @@ static func _room_homes() -> Dictionary:
 	return homes
 
 static func _percent(rows: Array) -> Array:
-	return _read_only(rows.map(func(row): return _read_only(row.map(func(value): return value / 100))))
+	return _read_only(rows.map(func(row): return _read_only(row.map(func(value): return value / PERCENT))))
 
 static func _recording_names() -> Dictionary:
 	var names := {}

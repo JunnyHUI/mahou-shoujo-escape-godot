@@ -2,7 +2,6 @@ extends SceneTree
 
 const Catalog := preload("res://items/catalog.gd")
 const Progress := preload("res://player/escape_progress.gd")
-const Loot := preload("res://factory_loot.gd")
 const Bonus := Progress.Bonus
 const Kind := Bonus.Binding.Kind
 var errors := 0

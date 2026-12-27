@@ -95,7 +95,7 @@ func economy() -> void:
 	var p := Progress.new()
 	p.run_id = "edge"
 	var bag := Progress.Inventory.new()
-	check(Loot.Wire.maximum_uses==2 and Loot.stocked("wire/1").remaining_uses==1 and Loot.stocked("wire/3")==null,"two uses per wire")
+	check(Catalog.template(&"wire").maximum_uses==2 and Loot.stocked("wire/1").remaining_uses==1 and Loot.stocked("wire/3")==null,"two uses per wire")
 	check(Loot.stocked("picks/5").remaining_uses==1 and Loot.stocked("picks/8")==null,"six uses per pick set")
 	for key in ["wire/2","picks/6","picks/7","wire/3/last","picks/8/last"]:
 		check(Loot.stocked(key).remaining_uses==1,"legacy pick wear "+key)
@@ -115,20 +115,20 @@ func economy() -> void:
 		check(last and last.remaining_uses==1,"retain last bonus use in warehouse")
 		last.use_once()
 		check(last.remaining_uses==0,"last use is consumed")
-	check(Loot.stocked("knife/1",10).maximum_uses==6 and Loot.Wire.maximum_uses==2,"unaffected tools and shared wire")
-	var knife := Loot.tool(4)
-	check(knife.maximum_uses==6 and Loot.Knife.maximum_uses==6,"six uses per knife")
+	check(Loot.stocked("knife/1",10).maximum_uses==6 and Catalog.template(&"wire").maximum_uses==2,"unaffected tools and shared wire")
+	var knife := Catalog.make(Catalog.ids("tool")[4])
+	check(knife.maximum_uses==6 and Catalog.template(&"knife").maximum_uses==6,"six uses per knife")
 	check(Loot.stocked("knife/6").remaining_uses==1 and Loot.stocked("knife/9").remaining_uses==1 and Loot.stocked("knife/10")==null,"legacy knife wear")
-	check(Loot.tool(6).maximum_uses==6 and Loot.tool(6).effect_fraction==0.15,"six uses per leather shears")
+	check(Catalog.make(Catalog.ids("tool")[6]).maximum_uses==6 and Catalog.make(Catalog.ids("tool")[6]).effect_fraction==0.15,"six uses per leather shears")
 	check(Loot.stocked("shears/6").remaining_uses==1 and Loot.stocked("shears/7").remaining_uses==1 and Loot.stocked("shears/8")==null,"legacy shears wear")
 	knife.uses_spent = 4
-	bag.pockets.assign([knife,Loot.Capsule.duplicate()])
-	bag.thighs[0] = Loot.master_key()
-	bag.thighs[1] = Loot.restraint_key()
-	bag._contents[0] = Loot.document(0)
-	bag._contents[1] = Loot.document(2)
-	bag._contents[2] = Loot.document(4)
-	bag._contents[3] = Loot.access_card("test",&"exit")
+	bag.pockets.assign([knife,Catalog.template(&"capsule").duplicate()])
+	bag.thighs[0] = Catalog.make(&"master_key")
+	bag.thighs[1] = Catalog.make(&"binding_key")
+	bag._contents[0] = Catalog.make(Catalog.ids("paper")[0])
+	bag._contents[1] = Catalog.make(Catalog.ids("paper")[2])
+	bag._contents[2] = Catalog.make(Catalog.ids("paper")[4])
+	bag._contents[3] = Catalog.access_card("test",&"exit")
 	var cargo := Progress.Cargo.new(bag,&"exit")
 	check(cargo.tiers==[1,1,1] and cargo.supplies.size()==4 and not cargo.supplies.has("exit/0"),"all inventory locations; no access cards")
 	check(p.conversion(cargo,0)==[0,1,1] and p.conversion(cargo,100)==[1,1,1],"cap crossover")
@@ -403,7 +403,7 @@ func packing_controls() -> void:
 	menu.view = Menu.View.PACK
 	var card := Pool.stock_key(Pool.CARDS[0])
 	var stock := {"knife/4":1,"knife/0":2,"master_key/0":1,"capsule/0":2}
-	for tool in Pool.TOOLS: stock[Pool.stock_key(tool)] = 1
+	for tool in Catalog.ids("tool"): stock[Pool.stock_key(tool)] = 1
 	stock[card] = 2
 	menu.profile.archive.stock = stock.duplicate()
 	root.add_child(menu)

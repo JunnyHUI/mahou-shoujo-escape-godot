@@ -2,6 +2,8 @@ extends SceneTree
 
 # Runs carry their own stock and scene seed. Tuning odds must never change a saved run.
 const Catalog := preload("res://items/catalog.gd")
+const Vaults := preload("res://factory/vaults.gd")
+const Remote := preload("res://items/remote.gd")
 const Slots := preload("res://factory/save_slots.gd")
 const State := preload("res://factory/run_state.gd")
 const Loot := preload("res://factory_loot.gd")
@@ -94,7 +96,7 @@ func spread(stage) -> void:
 	bag._contents[bag.Slot.LEFT_HAND] = grab(stage, func(item): return item.is_room_key())
 	stage.crevices[-1].item = grab(stage, func(item): return item.supply_id in Catalog.ids("tool") and item.maximum_uses > 1)
 	stage.crevices[-1].item.uses_spent = 1
-	stage.get_node("PatrolEncounter").units[0].cargo.append(grab(stage, func(item): return item is Loot.Remote))
+	stage.get_node("PatrolEncounter").units[0].cargo.append(grab(stage, func(item): return item is Remote))
 	stage._drop_item(grab(stage, func(item): return item.recording_id != &""), true)
 
 # Every room now stocks recordings only, and in a different number of random draws.
@@ -125,15 +127,15 @@ func check_weights() -> void:
 
 # One of everything a box can hold.
 func kinds(stage) -> Array:
-	var made := range(Loot.TOOLS.size()).map(Loot.tool) + range(Loot.FILES.size()).map(Loot.document)
-	made += Loot.RECORDINGS.keys().map(func(skill): return Loot.recording(skill, 1))
-	made += [Loot.Capsule.duplicate(), Loot.Remote.new(false), Loot.Remote.new(true), Loot.garter(),
-		Catalog.make(&"orb"), Catalog.make(&"dagger"), Loot.restraint_key(), Loot.master_key(),
+	var made := Catalog.ids("tool").map(Catalog.make) + Catalog.ids("paper").map(Catalog.make)
+	made += Catalog.RECORDINGS.keys().map(func(skill): return Catalog.recording(skill, 1))
+	made += [Catalog.template(&"capsule").duplicate(), Remote.new(false), Remote.new(true), Catalog.make(&"garter"),
+		Catalog.make(&"orb"), Catalog.make(&"dagger"), Catalog.make(&"binding_key"), Catalog.make(&"master_key"),
 		Catalog.make(&"pointed_shard"), Catalog.make(&"sharp_shard"), Catalog.make(&"needle"), Catalog.prepared_needle()]
-	made += stage.card_rooms.keys().map(func(room): return Loot.access_card(room, stage.card_rooms[room]))
-	made += Loot.Vaults.ROOMS.map(func(room): return Loot.Vaults.card(room, stage.vault_seed))
+	made += stage.card_rooms.keys().map(func(room): return Catalog.access_card(room, stage.card_rooms[room]))
+	made += Vaults.ROOMS.map(func(room): return Vaults.card(room, stage.vault_seed))
 	for door in stage.openables:
-		if String(door.lock_kind).begins_with("room_") or String(door.lock_kind).begins_with("safe_"): made.append(Loot.key_for("门", door.lock_kind))
+		if String(door.lock_kind).begins_with("room_") or String(door.lock_kind).begins_with("safe_"): made.append(Catalog.key_for("门", door.lock_kind))
 	return made
 
 # A reload builds every stocked item from its record. Nothing about it may change.
@@ -144,7 +146,7 @@ func check_kinds(dexterity: int) -> void:
 	for item in fresh + used: item.apply_pick_limit(dexterity)
 	for item in used:
 		item.use_once()
-		if item is Loot.Remote: item.ready_at = 60.0
+		if item is Remote: item.ready_at = 60.0
 	var made := fresh + used
 	for i in made.size():
 		var box = stage.containers[i % stage.containers.size()]

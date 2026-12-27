@@ -582,7 +582,7 @@ func _equipment_changed() -> void:
 	# Equipment changes are announced after replacement, so a displaced garter
 	# can release its contents even if the new binding provides the same slots.
 	if body.wears_garter():
-		if not inventory.garter: inventory.garter = preload("res://factory_loot.gd").garter()
+		if not inventory.garter: inventory.garter = preload("res://items/catalog.gd").make(&"garter")
 		inventory.garter.tier = body.binding_at(&"thigh_root").level
 	var lost_garter := inventory.garter != null and not body.wears_garter()
 	if lost_garter:
