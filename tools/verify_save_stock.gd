@@ -229,7 +229,6 @@ func check_legacy() -> void:
 
 # Swap one weight in the loaded table, as an edited items.json would, then put the table and the answer back.
 func check_changed_tables() -> void:
-	# The replay picks tapes from these lists, so their names and order are part of the fingerprint.
 	for names in [Skills.COMMON, Skills.UNCOMMON, Skills.RARE]: check(str(names) in OldSaves._tables(), "changed tables: recording list %s must be fingerprinted" % str(names))
 	var kept_rows: Dictionary = Catalog._rows
 	var kept_answer: Variant = OldSaves._readable

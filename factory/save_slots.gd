@@ -366,7 +366,7 @@ static func _can_restore(data: Dictionary) -> bool:
 		return false
 	for row in items.records:
 		if not row is Array or row.size() < 8 or not _valid_ids(row[3],items.records.size()): return false
-		# A paper id is text or empty; anything else cannot be turned into a name.
+		# save_items.gd converts a non-empty paper id with StringName(), which fails on any other type.
 		if row.size() >= 10 and typeof(row[8]) not in [TYPE_NIL, TYPE_STRING, TYPE_STRING_NAME]: return false
 		if row.size() >= 10 and row[9] and not Items.Catalog.known_recording(row[9]): return false
 		if row.size() <= 10: continue
