@@ -195,7 +195,7 @@ func write_legacy() -> void:
 	file.store_buffer(Marshalls.base64_to_raw(LEGACY).decompress(LEGACY_BYTES, FileAccess.COMPRESSION_DEFLATE))
 	file.close()
 
-# A fix3 or fix4 save cannot be replayed once the tables moved: refused, and its file stays as it was.
+# A 0.04 save without a scene seed cannot be replayed once the tables moved: refused, and its file stays as it was.
 func check_refused(label: String) -> void:
 	write_legacy()
 	var hash := FileAccess.get_sha256(Slots.path(1))
@@ -231,8 +231,16 @@ func check_legacy() -> void:
 # Swap one weight in the loaded table, as an edited items.json would, then put the table and the answer back.
 func check_changed_tables() -> void:
 	for names in [Skills.COMMON, Skills.UNCOMMON, Skills.RARE]: check(str(names) in OldSaves._tables(), "changed tables: recording list %s must be fingerprinted" % str(names))
+	for row in Catalog.COMMON_MEDIA: check("media %s" % str(row) in OldSaves._tables(), "changed tables: extra drop row %s must be fingerprinted" % str(row))
 	var kept_rows: Dictionary = Catalog._rows
 	var kept_answer: Variant = OldSaves._readable
+	var kept_media: Array = Catalog.COMMON_MEDIA
+	var media: Array = kept_media.duplicate(true)
+	media[0][1] += 100
+	Catalog.COMMON_MEDIA = media
+	OldSaves._readable = null
+	check_refused("changed extra drops")
+	Catalog.COMMON_MEDIA = kept_media
 	var tilted: Dictionary = kept_rows.duplicate(true)
 	tilted[&"saw"]["weight"] = Catalog.DEFAULT_WEIGHT + 1
 	Catalog._rows = tilted
