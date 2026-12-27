@@ -99,7 +99,7 @@ var _keys: Array[StyleBoxFlat] = []
 
 func begin(player, source) -> bool:
 	if player.get_tree().paused or player.locked or player.restraint_controls or player.escape.target \
-			or player.posture_target >= 0:
+			or player.posture_target >= 0 or player.recovery_stage() < player.Recovery.CRAWL:
 		return false
 	reference_slot = source.first_available(player)
 	if reference_slot == &"": return false
@@ -519,6 +519,7 @@ func _input(event: InputEvent) -> void:
 		_refresh_releases()
 	elif event is InputEventKey and event.pressed:
 		if not event.echo and Keys.matches(event, &"reveal"): _toggle_reveal()
+		if actor.recovery_stage() < actor.Recovery.CRAWL: return
 		if Keys.matches(event, &"posture_stand"): lift = 0.0
 		if Keys.matches(event, &"posture_crouch"): lift = -1.0
 
@@ -542,15 +543,18 @@ func advance(dt: float, direction: float, vertical: float) -> void:
 			or actor.body.binding_at(reference_slot) != reference_item or actor.body.covered_by_suit(reference_slot) or not _sync_conditions():
 		_close()
 		return
-	if actor.exhausted:
+	if actor.recovery_stage() < actor.Recovery.CRAWL:
 		direction = 0.0
 		vertical = 0.0
+	elif _hopping and actor.recovery_stage() < actor.Recovery.ACTIVE:
+		direction = 0.0
 	var start := Vector2(x, lift)
 	lift = clampf(lift + vertical * dt * 1.65, -1.0, 1.0)
 	# Vertical alignment never changes the map posture or turns a scoot into a jump.
 	var scooting: bool = actor.posture in [actor.Posture.SITTING, actor.Posture.SUPINE]
 	var movement: Dictionary = actor.POSTURE_MOVEMENT[actor.posture]
 	var pace := _speed * 4.0 * (float(movement.move) if scooting else 1.0 + minf(lift,0.0)*0.5)
+	if actor.exhausted and not _hopping: pace *= actor.RECOVERY_PACE
 	if _hopping:
 		_cooldown -= dt
 		if hop <= 0.0 and _cooldown <= 0.0 and not is_zero_approx(direction):
@@ -582,7 +586,7 @@ func advance(dt: float, direction: float, vertical: float) -> void:
 		bob = sin(_stride_phase) * 2.5 * smoothstep(0.0, 1.0, _stride_weight)
 	x = clampf(x, 180.0, 920.0)
 	actor.restraint_moving = hop > 0.0 or start != Vector2(x,lift)
-	if not _hopping and x != start.x and (scooting or lift < 0.0):
+	if not _hopping and x != start.x and (scooting or lift < 0.0) and not actor.recovering_scoot():
 		var drain: float = movement.drain if scooting else actor.POSTURE_MOVEMENT[actor.Posture.CROUCHING].drain * -lift
 		actor.spend_stamina(actor.move_cost_factor * drain * absf(x - start.x) / pace, true)
 		if finished: return

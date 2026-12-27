@@ -146,8 +146,9 @@ func _blocked_reason(move: Move) -> String:
 		if actor.posture == Actor.Posture.SUPINE and move == Move.KICK: reason = "先坐起来"
 	elif actor.inventory.handle_slot >= 0:
 		reason = "先松开把手"
+	elif actor.recovery_stage() < Actor.Recovery.ACTIVE:
+		reason = actor.recovery_block(Actor.Recovery.ACTIVE)
 	elif move == Move.PUNCH and actor.techniques.gun_rank:
-		if actor.exhausted: return "体力不足"
 		if not actor.techniques.rounds and actor.mana < Firearm.MANA[actor.techniques.gun_rank]: return "魔力不足"
 	elif move == Move.PUNCH and actor.techniques.strong_wave and actor.mana < Actor.Techniques.WAVE_MANA:
 		reason = "魔力不足，关闭强化可继续出拳"
@@ -155,7 +156,7 @@ func _blocked_reason(move: Move) -> String:
 		reason = "还在冷却"
 	elif move == Move.KICK and actor.techniques.kick_left > 0.0:
 		reason = "还在冷却"
-	elif actor.exhausted or actor.stamina_budget() < (Actor.Techniques.KICK_COST if move == Move.KICK else Actor.Techniques.PUNCH_DRAIN * actor.techniques.punch_interval()):
+	elif actor.stamina_budget() < (Actor.Techniques.KICK_COST if move == Move.KICK else Actor.Techniques.PUNCH_DRAIN * actor.techniques.punch_interval()):
 		reason = "体力不足"
 	return reason
 

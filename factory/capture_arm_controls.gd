@@ -84,7 +84,8 @@ func _layout() -> void:
 	sticks.global_position = Vector2.ZERO
 
 func _blocked() -> bool:
-	return actor.locked or actor.escape.target != null or actor.restraint_controls or actor.stamina <= 0 or actor.qte_interrupt_left > 0
+	return actor.locked or actor.escape.target != null or actor.restraint_controls or actor.stamina <= 0 or actor.qte_interrupt_left > 0 \
+			or (not game and actor.recovery_stage() < actor.Recovery.ACTION)
 
 func _toggle() -> void:
 	if game: _stop()

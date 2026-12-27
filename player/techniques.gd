@@ -88,7 +88,7 @@ func allowed(move: Move) -> bool:
 	return actor.posture == actor.Posture.SITTING or (actor.body.leg_impairment <= 1 and not actor.body.feet_bound)
 
 func ready_for(move: Move, early_by := 0.0) -> bool:
-	if not allowed(move) or actor.locked or actor.exhausted or actor.posture_target >= 0:
+	if not allowed(move) or actor.locked or actor.recovery_stage() < actor.Recovery.ACTIVE or actor.posture_target >= 0:
 		return false
 	if actor.step.active and early_by <= 0.0:
 		return false

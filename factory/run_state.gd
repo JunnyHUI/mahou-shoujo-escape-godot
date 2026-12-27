@@ -38,9 +38,9 @@ const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration",
 const WEAR := ["worn_fit","navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
 const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","direct_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
 	"spotted_for","memory_left","last_seen","noise_epoch","sound_origin","_look_time","_blocked_time","hunt_route","hunt_stop","hunt_lap","hunt_anchor","attack_wait","_box_remote",
-	"down_left","down_duration","_tilt","_distance","flight_height"] + preload("res://factory/patrol.gd").DAZZLE_FIELDS
+	"down_left","down_duration","_tilt","_distance","flight_height","retaliate_left","decoy_checked"] + preload("res://factory/patrol.gd").DAZZLE_FIELDS
 const SHIFT := ["special_wait","_quiet_seconds","_noise_cooldown","_noise_epoch","_passed_last_check","_cards_issued","_dispatch_origin","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
-	"_last_count","_last_locks","_recovering"]
+	"_last_count","_last_locks","_recovering","_summon_for_custody","_missing_reported"]
 
 static func _take(obj, names: Array) -> Dictionary:
 	var result := {}
@@ -521,6 +521,7 @@ static func _matches(stage,data: Dictionary,book: Items) -> bool:
 
 static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 	var row := _take(item,WEAR)
+	if item.wet_left > 0.0: row.wet_left = item.wet_left
 	if item.charm:
 		row.charm = item.charm
 		row.charm_elapsed = item.charm_elapsed
@@ -574,7 +575,7 @@ static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
 	if not row.has("worn_fit"):
 		# Older saves only know the fit at save time.
 		item.worn_fit = Vector2(item.durability,item.slip_durability)
-	_put(item,["charm","charm_elapsed"],row)
+	_put(item,["charm","charm_elapsed","wet_left"],row)
 	if row.has("storage_gains"): item.storage_gains.assign(row.storage_gains)
 	# An unlocked shackle has already fallen off and cannot be in a worn snapshot.
 	if item.is_shackle and not item.has_hand_fastening:
@@ -594,6 +595,8 @@ static func _actor(p) -> Dictionary:
 		"balance":_take(p.balance,BALANCE),
 		"cooldowns":_take(p.techniques,TECHNIQUES),"step":_take(p.step,STEP),"motion":_take(p,MOTION),
 		"rng":[p.spell_rng.state,p.pleasure.rng.state,p.balance.rng.state]}
+	var tolerance: Dictionary = p.pleasure.tolerance_snapshot()
+	if not tolerance.is_empty(): data.effects.tolerance = tolerance
 	if p.bells.hand >= 0: data.bell_hand = p.bells.hand
 	data.wear = _bindings(p.body._worn,data,p.body.active_gear)
 	if p.zipper_hook:
@@ -655,6 +658,7 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p.sync_skill_room()
 	p.pleasure.set_block_signals(true)
 	_put(p.pleasure,EFFECTS,data.effects)
+	p.pleasure.restore_tolerance(data.effects.get("tolerance",{}))
 	p.pleasure.set_block_signals(false)
 	p._last_stamina_limit = p.stamina_limit
 	p.set_block_signals(true)
@@ -843,6 +847,7 @@ static func _shift(stage,book: Items) -> Dictionary:
 	for mount in e.turrets:
 		data.turrets.append(_take(mount, mount.SAVE_FIELDS))
 	data.destroyed = e.destroyed
+	data.field = e.field.snapshot(units)
 	if e.iron_unit: data.iron_support = e.support.snapshot(units)
 	data.security = _take(e.security,e.security.SAVE_FIELDS)
 	data.loadout = _bindings(e._last_loadout,data)
@@ -909,6 +914,8 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	# independently of the actor's current equipment and any cached counts.
 	data.timers._last_count = Body.inspection_total(data.loadout)
 	_put(e,SHIFT,data.timers)
+	if not data.timers.has("_summon_for_custody"):
+		e._summon_for_custody = e._recovering and e._summon_left > 0.0
 	var rope := _upper_rope(data)
 	for slot in data.loadout:
 		var item := _binding(data.loadout[slot],rope)
@@ -981,6 +988,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			e._dispatch = unit
 		if i == data.visitor:
 			e._visitor = unit
+	e.field.restore(data.get("field",{}),e.units)
 	if data.has("iron_support"): e.support.restore(data.iron_support,e.units)
 	if data.has("escort"):
 		# Arrival can already have committed the alert increase and confiscation.

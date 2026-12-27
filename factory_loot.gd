@@ -28,6 +28,7 @@ const SUPPLY_REVISION := 17
 const RANDOM_SUPPLY_REVISION := 18
 const RELIC_REVISION := 19
 const SPRING_REVISION := 21
+const COMMON_MEDIA_REVISION := 23
 const BINS_PER_EXTRA_SUPPLY := 2
 const Vaults := preload("res://factory/vaults.gd")
 const Skills := preload("res://player/skills.gd")
@@ -331,11 +332,15 @@ static func _local_index(room:String, specs:Array, choices:Array, themed_tools:=
 		if room in rooms: local.append(i)
 	return choices[randi_range(0,choices.size()-1)] if local.is_empty() else local.pick_random()
 
+static func _local_forms(room:String, rarity:Item.Rarity)->Array:
+	var forms:=[]
+	for i in FILES.size():
+		if 1+floori(_form(i)/2.)==rarity and room in file_rooms(i): forms.append(i)
+	return forms
+
 static func _paperwork(room:String, rarity:Item.Rarity, revision:int)->Item:
 	if revision>=ROOM_STOCK_REVISION:
-		var forms:=[]
-		for i in FILES.size():
-			if 1+floori(_form(i)/2.)==rarity and room in file_rooms(i): forms.append(i)
+		var forms:=_local_forms(room,rarity)
 		if not forms.is_empty(): return document(forms.pick_random())
 	return document(_local_index(room,FILES,range(2*rarity-2,2*rarity)))
 
@@ -377,7 +382,31 @@ static func _box_reward(room:String, rarity:Item.Rarity, roll:int, revision:int,
 	found[kind]=true
 	return relic(kind)
 
-static func populate(bins:Array, gates:Dictionary, revision:=SPRING_REVISION, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->Fixture:
+# Independent chances for a common document and a common recording, respectively.
+static func common_media_rates(alert:int)->Vector2:
+	if alert<20: return Vector2(0.10,0.15).lerp(Vector2(0.08,0.12),maxi(0,alert)/20.0)
+	if alert<40: return Vector2(0.08,0.12).lerp(Vector2(0.05,0.08),(alert-20)/20.0)
+	return Vector2(0.05,0.08)*maxi(0,70-alert)/30.0
+
+static func _add_common_media(bins:Array,gates:Dictionary,alert:int,run_seed:int)->void:
+	var chances:=common_media_rates(alert)
+	if chances==Vector2.ZERO: return
+	# Keep the world RNG untouched and the rolls aligned across alert levels.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=run_seed ^ 0x4d45444941
+	for box:Fixture in bins:
+		if box.kind=="safe" or gates.has(box.room): continue
+		var paper:=rng.randf()<chances.x
+		var tape:=rng.randf()<chances.y
+		var form_index:=rng.randi()
+		var skill_index:=rng.randi_range(0,Skills.COMMON.size()-1)
+		if paper:
+			var forms:=_local_forms(box.room,Item.Rarity.COMMON)
+			box.loot.append(document(form_index%2 if forms.is_empty() else forms[form_index%forms.size()]))
+		if tape:
+			box.loot.append(recording(Skills.COMMON[skill_index],Item.Rarity.COMMON))
+
+static func populate(bins:Array, gates:Dictionary, revision:=COMMON_MEDIA_REVISION, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false, run_seed:=0)->Fixture:
 	if revision<RARITY_REVISION:
 		return _legacy_stock(bins,gates,revision<4,debug_card)
 	var ordinary:=bins.filter(func(box):return box.passcode.is_empty())
@@ -425,6 +454,8 @@ static func populate(bins:Array, gates:Dictionary, revision:=SPRING_REVISION, de
 				available.erase(target)
 			var rarity:=roll_rarity(target.tier,randi_range(0,9999)/100.0,lucky,0,hardcore,Terms.danger+Terms.alert_points(initial_alert))
 			target.loot.append(_reward(target.room,rarity,randi_range(MEDIA_END,99),revision))
+	if revision>=COMMON_MEDIA_REVISION:
+		_add_common_media(ordinary,gates,initial_alert,run_seed)
 	return stock.exit_safe
 
 static func _fill_boxes(bins:Array,gates:Dictionary,revision:int,debug_card:bool,lucky:=false,initial_alert:=0,hardcore:=false)->Dictionary:

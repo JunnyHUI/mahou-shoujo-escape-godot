@@ -226,9 +226,12 @@ func can_equip_chest_rope() -> bool:
 	return not is_worn(Binding.SUIT_FRONT) and Binding.chest_rope_supported(_worn)
 
 var _slot_parents: Dictionary[StringName, StringName] = {}
+var slot_names: Dictionary[StringName, String] = {}
 var _worn: Dictionary[StringName, Binding] = {}
 var active_gear: Dictionary[Binding, Binding.SensitiveEquipment] = {}
 var _timed_gear: Dictionary[Binding, Binding.SensitiveEquipment] = {}
+var _rope_sites: Dictionary[StringName, Binding] = {}
+var _has_wet_ropes := false
 const Talents := preload("res://player/talent_build.gd")
 const THIGH_SITES := [&"thigh_root", &"mid_thigh", &"above_knee"]
 
@@ -372,6 +375,27 @@ func fall_stimulus() -> float:
 			total += _pulse_damage(item)
 	return total
 
+func has_wet_ropes() -> bool:
+	return _has_wet_ropes
+
+func update_wet_ropes(delta: float, touches_water: Callable) -> void:
+	var near_water := touches_water.is_valid()
+	if _rope_sites.is_empty() or (not near_water and not _has_wet_ropes): return
+	var changed := false
+	_has_wet_ropes = false
+	for point in _rope_sites:
+		var item := _rope_sites[point]
+		var was_wet := item.wet_left > 0.0
+		if near_water and not covered_for_tools(point) and not blocked_by_chastity(point) and touches_water.call(point):
+			item.wet_left = Binding.WET_SECONDS
+		elif was_wet:
+			item.wet_left -= delta
+			if item.wet_left <= 0.000001: item.wet_left = 0.0
+		var wet := item.wet_left > 0.0
+		_has_wet_ropes = _has_wet_ropes or wet
+		changed = changed or was_wet != wet
+	if changed: durability_changed.emit()
+
 var collar_charm: Binding.Charm:
 	get:
 		var neck := binding_at(&"neck")
@@ -434,8 +458,11 @@ func pierce_suit(point: StringName) -> bool:
 	binding_notice.emit(Binding.SUIT_FRONT,suit,&"punctured")
 	return true
 
+var foot_slot_available: bool:
+	get: return not K9.no_feet(self) and not wearing_heels
+
 var can_hold_with_toes: bool:
-	get: return not K9.no_feet(self) and forefoot_binding_count == 0 and not wearing_heels
+	get: return foot_slot_available and forefoot_binding_count == 0
 
 var active_effects: Array[int] = []
 var breathless: bool:
@@ -469,8 +496,12 @@ func _init() -> void:
 				if part.size() > 2:
 					for leaf in part[2]:
 						_slot_parents[leaf[0]] = part[0]
+						slot_names[leaf[0]] = leaf[1]
 				else:
 					_slot_parents[part[0]] = &""
+					slot_names[part[0]] = part[1]
+	slot_names[&"armbinder"] = "双臂"
+	slot_names[Binding.SUIT_BACK] = "背部"
 
 func has_bindings() -> bool:
 	return not _worn.is_empty()
@@ -730,7 +761,7 @@ func other_restraint_levels(point: StringName) -> int:
 			total += item.difficulty
 	return total
 
-func allows_active(item: Binding, method: Binding.Method, dexterity := 0) -> bool:
+func allows_active(item: Binding, method: Binding.Method, dexterity := 0, check_fit := true) -> bool:
 	if item.kind in [Binding.Kind.ANAL_HOOK, Binding.Kind.BEADS, Binding.Kind.INSERT_WAND, Binding.Kind.VIBRATION_EGG, Binding.Kind.K9_TAIL] and inner_cover(): return false
 	if is_worn(Binding.SUIT_FRONT) or is_worn(Binding.TAPE_OUTER):
 		var point = _worn.find_key(item)
@@ -747,7 +778,7 @@ func allows_active(item: Binding, method: Binding.Method, dexterity := 0) -> boo
 	if method == Binding.Method.SLIP:
 		if item.is_sleeve and not sleeve_allows_slip_attempt(item): return false
 		if upper_slip_factor(item) == 0.0: return false
-	return item.allows(method, dexterity)
+	return item.allows(method, dexterity, check_fit)
 
 func default_kind(slot: StringName) -> Binding.Kind:
 	return Binding.kind_for(slot, primary_family)
@@ -995,18 +1026,42 @@ func restore_missing(snapshot: Dictionary[StringName, Binding]) -> void:
 			binding_equipped.emit(snapshot[point])
 			binding_notice.emit(point, snapshot[point], &"restored")
 
+func _restore_fit(item: Binding) -> bool:
+	var fit := item.worn_fit
+	if not item.has_slip_track: fit.y = 0.0
+	# Vector2 stores the original fit at single precision. Rounding is not escape wear.
+	var loose := item.durability < fit.x and not is_equal_approx(item.durability,fit.x)
+	var slipping := item.slip_durability < fit.y and not is_equal_approx(item.slip_durability,fit.y)
+	if not loose and not slipping: return false
+	item.max_durability = maxf(item.max_durability,fit.x)
+	item.durability = maxf(item.durability,fit.x)
+	item.slip_max_durability = maxf(item.slip_max_durability,fit.y)
+	item.slip_durability = maxf(item.slip_durability,fit.y)
+	return true
+
+func retighten_site(slot: StringName) -> bool:
+	var item := binding_at(slot)
+	if not item or item.is_shackle or item.is_accessory or item.is_tape or item.zipper_open: return false
+	if slot in [Binding.SUIT_FRONT, Binding.SUIT_BACK] or covered_for_tools(slot) or blocked_by_chastity(slot): return false
+	if not _restore_fit(item): return false
+	_finish_durability_change()
+	return true
+
+func upgrade_site(slot: StringName, ceiling: int) -> bool:
+	var item := binding_at(slot)
+	if not item or not Binding.supports_advanced_belt(item.kind) or item._practice_level > 0: return false
+	if item.level >= ceiling or item.level not in [2,3] or covered_for_tools(slot) or blocked_by_chastity(slot): return false
+	# Preserve the worn instance, both escape tracks and the original fitting.
+	if item.level == 2: item.advanced = true
+	else: item.navy = true
+	equipment_changed.emit()
+	return true
+
 func retighten_tension() -> int:
 	var changed := 0
 	for item: Binding in active_gear:
 		if item.is_accessory or not active_gear[item].has_tension: continue
-		var fit := item.worn_fit
-		if not item.has_slip_track: fit.y = 0.0
-		if item.durability >= fit.x and item.slip_durability >= fit.y: continue
-		item.max_durability = maxf(item.max_durability,fit.x)
-		item.durability = maxf(item.durability,fit.x)
-		item.slip_max_durability = maxf(item.slip_max_durability,fit.y)
-		item.slip_durability = maxf(item.slip_durability,fit.y)
-		changed += 1
+		if _restore_fit(item): changed += 1
 	if changed: _finish_durability_change()
 	return changed
 
@@ -1739,8 +1794,15 @@ func _refresh_equipment() -> void:
 	upper_back_method = Contact.JACKET if wearing_jacket() else -1
 	if wearing_prayer_sleeve(): upper_back_method = Upper.Back.PRAYER
 	var bag := wearing_prayer_bag()
+	# Rebuild after fitting, moving a rope between layers, removal or load.
+	# A multi-site piece owns a single timer and the contact query covers all its sites.
+	_rope_sites.clear()
+	_has_wet_ropes = false
 	for point in _worn:
 		var item := _worn[point]
+		if item.family == Binding.Family.ROPE and (not item.gear or point == item.gear.covered[0]):
+			_rope_sites[point] = item
+			_has_wet_ropes = _has_wet_ropes or item.wet_left > 0.0
 		if item.kind == Binding.Kind.SHOULDER_STRAP: item.bag_strap = bag
 		if item.upper_rope:
 			upper_rope = item.upper_rope

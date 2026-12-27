@@ -168,6 +168,9 @@ const TYPES := {
 const SLIP_BASE_THRESHOLD := 0.50
 const SLIP_THRESHOLD_PER_DEX := 0.04
 const SLIP_PROGRESS_BONUS := 1.0
+const WET_SECONDS := 60.0
+const WET_SLIP_PENALTY := 0.08
+const WET_UNTIE_FACTOR := 1.25
 enum Charm { NONE, TIGHTEN, MANA, BREATH, GUARD, TRACK, MOTION, COST, SENSE, ALARM }
 const CHARM_TEXT := [
 	"", "自动收紧 · 每 60 秒恢复 5 耐久，最多至贴身",
@@ -380,6 +383,7 @@ var durability: float
 var slip_max_durability: float
 var slip_durability: float
 var oiled_slips := 0
+var wet_left := 0.0
 
 # Also converts absolute wear in pre-rebalance saves. X tape uses mouth rules.
 static func durability_scale(type: Kind) -> float:
@@ -520,6 +524,13 @@ func struggle_damage_limit(strength: int) -> float:
 func remaining_ratio(method: Method) -> float:
 	return remaining_for(method) / initial_for(method)
 
+func can_abrade() -> bool:
+	return is_tape or family in [Family.LEATHER, Family.ROPE] or kind in MOUTH_KINDS or kind == Kind.MUZZLE
+
+# A projecting buckle, knot or folded cuff can catch an overhanging lip.
+func has_catch_edge() -> bool:
+	return family in [Family.LEATHER, Family.ROPE] or has_lock or kind in [Kind.BALL_GAG, Kind.HARNESS_GAG, Kind.MUZZLE, Kind.HIGH_HEELS]
+
 func action_dexterity(player_dexterity: int) -> int:
 	return 0 if kind == Kind.REINFORCEMENT_BELT else player_dexterity
 
@@ -646,7 +657,13 @@ func _lower_slip_limit(loss: float) -> void:
 static func slip_threshold(dexterity: int) -> float:
 	return SLIP_BASE_THRESHOLD + SLIP_THRESHOLD_PER_DEX * maxi(0, dexterity)
 
-func allows(method: Method, dexterity := 0) -> bool:
+func effective_slip_threshold(dexterity: int) -> float:
+	return slip_threshold(action_dexterity(dexterity)) - (WET_SLIP_PENALTY if wet_left > 0.0 else 0.0)
+
+func untie_time_factor() -> float:
+	return WET_UNTIE_FACTOR if wet_left > 0.0 else 1.0
+
+func allows(method: Method, dexterity := 0, check_fit := true) -> bool:
 	if k9_spec == K9Catalog.PLUS:
 		if method in [Method.UNTIE, Method.CUT, Method.OIL]: return false
 		if method in [Method.STRUGGLE, Method.SLIP] and K9Plus.ready(self): return false
@@ -679,7 +696,7 @@ func allows(method: Method, dexterity := 0) -> bool:
 	if method == Method.SLIP:
 		if slip_floor_ratio() > 0.0 and slip_room() <= 0.000001:
 			return false
-		return minf(remaining_ratio(Method.STRUGGLE), state_ratio(Method.SLIP)) <= slip_threshold(action_dexterity(dexterity)) + 0.000000001
+		return not check_fit or minf(remaining_ratio(Method.STRUGGLE), state_ratio(Method.SLIP)) <= effective_slip_threshold(dexterity) + 0.000000001
 	return method == Method.STRUGGLE
 
 func base_effort(attribute: int) -> float:

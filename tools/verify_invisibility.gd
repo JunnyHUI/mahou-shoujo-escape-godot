@@ -104,6 +104,10 @@ func delayed_backup(e) -> void:
 	var snap = current_scene.RunState.capture(current_scene)
 	var timers: Dictionary = snap.shift.timers
 	check(timers.get("_dispatch_origin")==report,"save the call site")
+	check(timers.get("_summon_for_custody")==false,"save ordinary backup separately from mandatory pickup")
+	timers._summon_for_custody = "false"
+	check(not Slots._can_restore(snap),"reject invalid pickup flag")
+	timers.erase("_summon_for_custody")
 	timers.erase("_dispatch_origin")
 	check(Slots._can_restore(snap),"legacy save without a report")
 	timers._dispatch_origin = Vector2.INF
@@ -166,6 +170,9 @@ func dispatch_after_hit(e, center: Vector2) -> void:
 	e._physics_process(0.0)
 	check(not e.can_engage(),"defeat recovery still blocks engagement")
 	check(e._dispatch==box and p.exhausted and e._recovering,"drone defeat calls nearby box")
+	p.stamina = 10.
+	e._advance_dispatch(.01)
+	check(p.can_request_posture(p.Posture.SITTING) and e._dispatch==box and e.awaiting_pickup(), "recovering a posture keeps the dispatch")
 	p.stamina = p.stamina_limit*.5
 	e._advance_dispatch(.01)
 	check(e._dispatch==box and p.exhausted,"exact half still exhausted")
@@ -184,6 +191,8 @@ func dispatch_after_hit(e, center: Vector2) -> void:
 	e.damage_player(p.stamina+1.)
 	e._physics_process(0.)
 	p.mana = 100
+	check(p.cast_spell(Cloak)==Spell.Result.INTERRUPTED and p.mana==100 and e._dispatch==box,"exhaustion blocks immediate cloak without spending mana")
+	p.stamina = p.stamina_limit * 0.35
 	check(p.cast_spell(Cloak)==Spell.Result.STARTED,"cast while awaiting collection")
 	p._advance_cast(10)
 	check(p.invisible_left>0. and not e._dispatch,"cloak clears the order immediately")
@@ -324,6 +333,8 @@ func run() -> void:
 			break
 		if found: break
 	check(found,"open aisle for three separate circuits on seed "+str(current_scene.run_seed))
+	# The crossing fixture supplies its own opposing circuits instead of cross-room tours.
+	encounter.hunt_routes = encounter.Routes.new()
 	await crossing([encounter.units[0],encounter.units[1]],center)
 	await crossing([encounter.units[1],encounter.units[2]],center)
 	await crossing([encounter.units[0],encounter.units[1],encounter.units[3]],center)

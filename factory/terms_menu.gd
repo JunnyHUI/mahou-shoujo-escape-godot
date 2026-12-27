@@ -40,10 +40,12 @@ var review: Button
 var clear: Button
 var presets: Presets
 var preset_button: Button
-var preset_rows: Array[Dictionary] = []
-enum Edit { NONE, OVERWRITE, RENAME, DELETE }
-var edit_slot := -1
-var edit_action := Edit.NONE
+const PresetList := preload("res://factory/preset_list.gd")
+var preset_list: PresetList
+var preset_rows: Array[Dictionary]:
+	get: return preset_list.preset_rows if preset_list else []
+var edit_slot: int:
+	get: return preset_list.edit_slot if preset_list else -1
 var tabs: Array[Button] = []
 var levels: Array[Button] = []
 var group := 0
@@ -217,13 +219,14 @@ func page(index: int) -> void:
 		rows.remove_child(node)
 		node.queue_free()
 	options.clear()
-	preset_rows.clear()
-	edit_slot = -1
-	edit_action = Edit.NONE
+	preset_list = null
 	if index==PRESET_PAGE:
 		rows.custom_minimum_size.y = ListHeight
 		list.scroll_vertical = 0
-		for i in Presets.SLOTS.size(): _add_preset(i)
+		preset_list = PresetList.new()
+		place(preset_list,Rect2(0,0,LeftWidth,ListHeight),rows)
+		preset_list.setup(presets,_describe_preset)
+		preset_list.applied.connect(_apply_preset)
 		update()
 		return
 	if index==-2:
@@ -240,101 +243,18 @@ func page(index: int) -> void:
 		_add_row(keys[i],i*stride,stride,LeftWidth-(22 if keys.size()*stride>ListHeight else 0))
 	update()
 
-func _add_preset(i: int) -> void:
-	var row := Panel.new()
-	place(row,Rect2(0,i*176,LeftWidth,162),rows)
-	var title := Style.label("",25,Night.Violet)
-	title.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	place(title,Rect2(28,14,570,42),row)
-	var field := LineEdit.new()
-	field.max_length = Presets.NAME_LIMIT
-	field.placeholder_text = tr("预设 %d")%(i+1)
-	field.text_submitted.connect(func(_text): _save_preset(i))
-	place(field,Rect2(22,10,576,48),row)
-	var stats := Style.label("",20,Style.Paper)
-	place(stats,Rect2(28,62,570,36),row)
-	var names := Style.label("",18,Soft)
-	names.mouse_filter = MOUSE_FILTER_PASS
-	names.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	place(names,Rect2(28,105,570,32),row)
-	var apply := button("载入",Rect2(620,20,130,55),_apply_preset.bind(i),row)
-	var save := button("保存",Rect2(762,20,130,55),_save_preset.bind(i),row)
-	var rename := button("改名",Rect2(620,87,130,55),_edit_preset.bind(i,Edit.RENAME),row)
-	var remove := button("删除",Rect2(762,87,130,55),_edit_preset.bind(i,Edit.DELETE),row)
-	for b in [apply,save,rename,remove]: Night.action(b)
-	remove.add_theme_color_override("font_color",Color("#ffab9c"))
-	preset_rows.append({"panel":row,"title":title,"field":field,"stats":stats,"names":names,
-		"apply":apply,"save":save,"rename":rename,"remove":remove})
+func _describe_preset(row: Dictionary, data: Dictionary) -> String:
+	var danger := Terms.effective(Terms.points(data.selected)+Terms.alert_points(data.alert),data.hardcore)
+	row.stats.text = tr("警戒 %d%s　　危险值 %d　　%d 条")%[data.alert,tr(" · 硬核") if data.hardcore else "",danger,data.selected.size()]
+	var titles: Array = data.selected.keys().map(func(key): return Terms.RULES[key][1])
+	row.names.text = "、".join(titles)
+	var lines := PackedStringArray()
+	for n in range(0,titles.size(),4):
+		lines.append("、".join(titles.slice(n,n+4)))
+	row.names.tooltip_text = "\n".join(lines)
+	return "需启用 K9" if data.selected.has(Terms.K9Terms.KEY) and not Options.k9_enabled else ""
 
-func _edit_preset(i: int, action: Edit) -> void:
-	_refresh_presets(i,action)
-	if action==Edit.RENAME:
-		var field: LineEdit = preset_rows[i].field
-		field.text = presets.entries[Presets.SLOTS[i]].get("name","")
-		field.grab_focus()
-		field.select_all()
-	elif action==Edit.DELETE:
-		preset_rows[i].apply.grab_focus()
-
-func _refresh_presets(slot := -1, action := Edit.NONE) -> void:
-	edit_slot = slot
-	edit_action = action
-	for i in preset_rows.size():
-		var row := preset_rows[i]
-		var data: Dictionary = presets.entries.get(Presets.SLOTS[i],{})
-		var editing := i==slot
-		var same: bool = not data.is_empty() and data.alert==alert and data.hardcore==hardcore and data.selected==selected
-		row.panel.add_theme_stylebox_override("panel",Style.box(Color("#1c3541") if same else Color("#19233c"),Active if same else Edge,0,0,6))
-		row.title.text = data.get("name",tr("预设 %d")%(i+1))
-		row.field.visible = editing and action==Edit.RENAME
-		row.title.visible = not row.field.visible
-		row.rename.visible = not editing and not data.is_empty()
-		row.remove.visible = row.rename.visible
-		var needs_k9: bool = not data.is_empty() and data.selected.has(Terms.K9Terms.KEY) and not Options.k9_enabled
-		row.apply.disabled = data.is_empty() or (needs_k9 and not editing)
-		row.apply.text = "取消" if editing else ("需启用 K9" if needs_k9 else "载入")
-		row.save.disabled = same and not editing
-		row.save.text = ["保存","确认覆盖","确定","确认删除"][action] if editing else ("已保存" if same else "保存")
-		var tint := Color("#ffab9c") if action==Edit.DELETE else Night.Gold
-		row.save.add_theme_color_override("font_color",tint if editing else Style.Paper)
-		for b in [row.apply,row.save]: b.position.y = 53 if data.is_empty() else 20
-		row.stats.text = "空栏"
-		row.names.text = ""
-		row.names.tooltip_text = ""
-		if not data.is_empty():
-			var danger := Terms.effective(Terms.points(data.selected)+Terms.alert_points(data.alert),data.hardcore)
-			row.stats.text = tr("警戒 %d%s　　危险值 %d　　%d 条")%[data.alert,tr(" · 硬核") if data.hardcore else "",danger,data.selected.size()]
-			var titles: Array = data.selected.keys().map(func(key): return Terms.RULES[key][1])
-			row.names.text = "、".join(titles)
-			var lines := PackedStringArray()
-			for n in range(0,titles.size(),4):
-				lines.append("、".join(titles.slice(n,n+4)))
-			row.names.tooltip_text = "\n".join(lines)
-
-func _save_preset(i: int) -> void:
-	var key: String = Presets.SLOTS[i]
-	var row := preset_rows[i]
-	var saved: bool
-	match edit_action if edit_slot==i else Edit.NONE:
-		Edit.RENAME: saved = presets.rename_slot(key,row.field.text)
-		Edit.DELETE: saved = presets.delete_slot(key)
-		_:
-			if presets.entries.has(key) and edit_slot!=i:
-				_edit_preset(i,Edit.OVERWRITE)
-				return
-			saved = presets.save(key,selected,alert,hardcore)
-	if not saved:
-		row.names.text = "保存失败"
-		return
-	_refresh_presets()
-	(row.save if row.apply.disabled else row.apply).grab_focus()
-
-func _apply_preset(i: int) -> void:
-	if edit_slot==i:
-		_refresh_presets()
-		return
-	var data: Dictionary = presets.entries[Presets.SLOTS[i]]
+func _apply_preset(data: Dictionary) -> void:
 	selected = data.selected.duplicate()
 	hardcore = data.hardcore
 	set_alert(data.alert)
@@ -461,7 +381,7 @@ func _update_pack() -> void:
 func update() -> void:
 	if pack: _update_pack()
 	if preset_button: preset_button.set_pressed_no_signal(group==PRESET_PAGE)
-	if group==PRESET_PAGE: _refresh_presets()
+	if preset_list: preset_list.refresh({"selected":selected,"alert":alert,"hardcore":hardcore})
 	security_score.text="警戒加分  +%d"%Terms.alert_points(alert)
 	if preview: preview.set_pressed_no_signal(group==-2)
 	if preview_area: preview_area.present(rules,selected,opening_seed)
@@ -523,9 +443,6 @@ func _input(event: InputEvent) -> void:
 	var secondary: bool = event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT
 	if secondary or event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if edit_slot>=0:
-			var origin: Button = preset_rows[edit_slot].apply
-			_refresh_presets()
-			origin.grab_focus()
-		elif group in [-2,PRESET_PAGE]: page(last_group)
+		if preset_list and preset_list.cancel_edit(): return
+		if group in [-2,PRESET_PAGE]: page(last_group)
 		else: cancel()

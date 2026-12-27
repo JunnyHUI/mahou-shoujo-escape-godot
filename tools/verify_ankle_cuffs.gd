@@ -91,7 +91,68 @@ func _check_flat_atlases() -> void:
 		body.free()
 	view.free()
 
+func _check_spread_strips() -> void:
+	var previous := Portrait.StandingLayer.Options.pearl
+	Portrait.StandingLayer.Options.pearl = true
+	var view := SubViewport.new()
+	view.size = Vector2i(670, 2422)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	var panel := Portrait.new()
+	view.add_child(panel)
+	panel.set_process(false)
+	panel.size = view.size
+	var mat := panel.leg_material
+	for rope in [true, false]:
+		var legs := Portrait.Body.new()
+		legs.primary_family = State.Binding.Family.ROPE if rope else State.Binding.Family.LEATHER
+		for slot in [&"above_knee", &"below_knee"]:
+			legs.equip_binding(slot, State.Binding.Kind.ROPE if rope else State.Binding.Kind.BELT, false, false, rope, not rope)
+		legs.equip_binding(&"ankle", State.Binding.Kind.SHORT_ANKLE_SHACKLES)
+		panel.show_equipment(legs)
+		check(mat.get_shader_parameter("cuff_pose") == 5 and mat.get_shader_parameter("worn_slots") & 4,
+				"spread knee seam fixture " + str(rope))
+		await RenderingServer.frame_post_draw
+		var image := view.get_texture().get_image()
+		var origin := Vector2i(panel.figure.surface.get_global_transform_with_canvas().origin)
+		# The first rope turn starts at 1509. Isolate the stocking above it.
+		for x in [280, 310, 380, 420]:
+			var top := origin + Vector2i(x, 1468)
+			var level := image.get_pixelv(top).g8
+			check(level > 170 and absi(level - image.get_pixelv(top + Vector2i.UP).g8) < 5,
+					"continuous pearl thigh at spread knee " + str(x))
+		legs.free()
+	# Keep the atlas corner intact and corrupt only the spread strip, at HUD size.
+	view.size = Vector2i(142, 466)
+	panel.size = view.size
+	var body := Portrait.Body.new()
+	body.primary_family = State.Binding.Family.LEATHER
+	body.equip_binding(&"ankle", Cuffs, false, false, true)
+	body.equip_binding(&"footwear", State.Binding.Kind.HIGH_HEELS)
+	panel.show_equipment(body)
+	check(mat.get_shader_parameter("cuff_pose") == 1 and body.wearing_heels, "spread cuff and heel fixture")
+	await RenderingServer.frame_post_draw
+	var normal := view.get_texture().get_image()
+	var atlas: Texture2D = mat.get_shader_parameter("ankle_cuffs")
+	var partial := atlas.get_image()
+	partial.clear_mipmaps()
+	partial.fill_rect(Rect2i(0, 4, 1324, 512), Color.WHITE)
+	partial.generate_mipmaps()
+	mat.set_shader_parameter("ankle_cuffs", ImageTexture.create_from_image(partial))
+	await RenderingServer.frame_post_draw
+	var frame := view.get_texture().get_image()
+	var pose := panel.figure.surface.get_global_transform_with_canvas()
+	for point in [Vector2(48, 1550), Vector2(595, 1720), Vector2(48, 1890), Vector2(510, 1816)]:
+		var pixel := Vector2i(pose * point)
+		var light := normal.get_pixelv(pixel).g8
+		check((light > 165 if point.x == 510 else light < 165) and absi(frame.get_pixelv(pixel).g8 - light) < 8,
+				"partial atlas fallback preserves open stance " + str(point))
+	body.free()
+	view.free()
+	Portrait.StandingLayer.Options.pearl = previous
+
 func run() -> void:
+	if DisplayServer.get_name() != "headless": await _check_spread_strips()
 	if DisplayServer.get_name() != "headless": await _check_flat_atlases()
 	# The original crop started below the triangular tip of the right cuff.
 	var tip := Rect2i(527, 485, 31, 20)

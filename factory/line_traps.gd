@@ -223,6 +223,7 @@ func _blade() -> int:
 
 func _can_remove() -> bool:
 	if not focus or focus.kind!=0 or focus.spent or actor.locked or actor.restraint_controls or actor.escape.target or actor.transfer_destination>=0:return false
+	if actor.recovery_stage()<Actor.Recovery.ACTION:return false
 	return true
 
 func _within_reach(at:Vector2) -> bool:
@@ -255,7 +256,7 @@ func _spend_blade() -> void:
 
 func can_cut_anchor() -> bool:
 	var source = actor.tow_source
-	return is_instance_valid(source) and source.iron and not actor.locked and not actor.restraint_controls and _blade()!=-1
+	return is_instance_valid(source) and source.iron and not actor.locked and not actor.restraint_controls and actor.recovery_stage()>=Actor.Recovery.ACTION and _blade()!=-1
 
 func cut_anchor() -> void:
 	if not can_cut_anchor(): return

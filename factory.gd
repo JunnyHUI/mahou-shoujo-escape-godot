@@ -36,7 +36,7 @@ var custody_count := 0
 var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
-var layout_revision := MapFloor.CREVICE_REVISION
+var layout_revision := Loot.COMMON_MEDIA_REVISION
 var needle_home:Vector2
 var _pickup_scan := 0.0
 var prior_duct: Array
@@ -65,6 +65,8 @@ class Nearby:
 	var scenery:Array[Node2D]=[]
 	var corners:Array[Node2D]=[]
 	var screws:Array[SceneFurnishing]=[]
+	var surfaces:Array[SceneFurnishing]=[]
+	var water:Array[SceneFurnishing]=[]
 	var ducts:Array[WallVent]=[]
 	var walls:Array[Rect2]=[]
 	var readers:Array[AccessDoor.Reader]=[]
@@ -234,7 +236,7 @@ func _ready()->void:
 			if prop.kind=="safe" and not debug_factory:
 				prop.door.open_changed.connect($PatrolEncounter.safe_opened.bind(prop))
 			prop.door.lock_changed.connect(perception.survey_changed.emit)
-	var exit_safe:=Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore)
+	var exit_safe:=Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore,run_seed)
 	for box in containers:
 		for item in box.loot:item.apply_pick_limit(player.build.points.y)
 		_initial_stock[box]=box.loot.duplicate()
@@ -554,11 +556,35 @@ func _seize(entire_map:bool,keep:Array[int]=[])->Array[Actor.Item]:
 		seized.append(pickup.item)
 		if pickup is GroundPickup:pickup.set_physics_process(false)
 		pickup.finish_remote_pickup()
-	if not seized.is_empty():
-		player.cancel_transfer()
-		_cancel_hold()
-		perception.contents_changed()
+	if not seized.is_empty():_seizure_changed()
 	return seized
+
+func _seizure_changed()->void:
+	player.cancel_transfer()
+	_cancel_hold()
+	perception.contents_changed()
+
+func confiscate_one(inspector:Patrol)->Actor.Item:
+	if inspector.global_position.distance_to(player.global_position)>INSPECTION_REACH or not inspector.has_line_to(player.global_position):return null
+	var item:=player.inventory.confiscate_one(player.body.thigh_storage_site()!=&"")
+	if not item:
+		for ground:GroundPickup in $GroundItems.get_children():
+			if not ground.settled or not ground.item or ground.is_queued_for_deletion():continue
+			if ground.global_position.distance_to(player.global_position)>INSPECTION_REACH or not inspector.can_collect(ground):continue
+			if ground.item.is_needle and ground.global_position.is_equal_approx(needle_home):continue
+			item=ground.item
+			var kept:=item.detach_key(item)
+			if kept:
+				ground.item=kept
+				ground.queue_redraw()
+			else:
+				ground.set_physics_process(false)
+				ground.finish_remote_pickup()
+			break
+	if item:
+		_seizure_changed()
+		if not player.dispel_magic_knife(item):inspector.cargo.append(item)
+	return item
 
 func confiscate_items(inspector:Patrol)->int:
 	var count:=0
@@ -1004,6 +1030,37 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 func _register_contact_sources()->void:
 	player.corner_sources.append(self)
 	player.screw_sources.append(self)
+	player.surface_source = self
+
+func water_contact(part:StringName)->bool:
+	for source in _nearby().water:
+		if source.leverage(player,part)==SceneFurnishing.Surface.WATER:return true
+	return false
+
+func has_water_nearby()->bool:
+	return not _nearby().water.is_empty()
+
+func has_surface_nearby()->bool:
+	return not _nearby().surfaces.is_empty()
+
+# Both axes describe the same selected piece, never the room or the whole outfit.
+func surface_bonus(part:StringName, item:Actor.Body.Binding)->Vector2i:
+	var cell:=_nearby()
+	if cell.surfaces.is_empty() or not item:return Vector2i.ZERO
+	var result:=Vector2i.ZERO
+	for prop in cell.surfaces:
+		match prop.leverage(player,part):
+			SceneFurnishing.Surface.EDGE: result.x=maxi(result.x,2)
+			SceneFurnishing.Surface.ROUGH: result.x=maxi(result.x,3)
+			SceneFurnishing.Surface.PAD:
+				if not water_contact(part):result.y=maxi(result.y,2)
+			SceneFurnishing.Surface.LIP:
+				if item.has_catch_edge():result.y=3
+	if result.x and (not item.can_abrade() or not player.body.allows_active(item,item.Method.STRUGGLE)):result.x=0
+	# The bonus changes the fit threshold itself. Other restrictions still apply.
+	if result.y and (not item.has_slip_track or item.hook_assisted or item.action_dexterity(result.y)==0 or not player.body.allows_active(item,item.Method.SLIP,0,false)):
+		result.y=0
+	return result
 
 func supports_part(actor:Actor,part:StringName)->bool:
 	for source in _nearby().corners:
@@ -1054,6 +1111,10 @@ func _index_nearby()->void:
 		for cell in _cells_in(bounds.grow(Actor.Footprint.CONTACT_REACH)):
 			if prop.kind in SceneFurnishing.TABLES:cell.corners.append(prop)
 			elif prop.kind=="service":cell.screws.append(prop)
+		if prop.has_leverage():
+			for cell in _cells_in(prop.leverage_bounds().grow(Actor.Footprint.CONTACT_REACH)):
+				if prop.leverage_kind()==SceneFurnishing.Surface.WATER:cell.water.append(prop)
+				else:cell.surfaces.append(prop)
 	for vent in ducts:
 		for cell in _cells_in(Rect2(vent.position,Vector2.ZERO).grow(INFO_RANGE)):
 			cell.ducts.append(vent)
@@ -1183,6 +1244,11 @@ func _handle_name(fixture:Openable)->String:
 	if fixture.get_parent() is Fixture:return "柜门把手"
 	return super(fixture)
 
+func _interaction_recovery(target:Node2D)->Actor.Recovery:
+	if target is Stool:return Actor.Recovery.REST
+	if target is ThinHook:return Actor.Recovery.REST if target.can_release(player) else Actor.Recovery.CRAWL
+	return super(target)
+
 func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 	# Release the player's latch before considering a pickup at the same spot.
 	for prop in _nearby().scenery:
@@ -1191,6 +1257,7 @@ func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 		if interaction_slot(prop)==ThinHook.RELEASE_SLOT:return prop
 	var native:=super(pointer_world,precise)
 	if player.restraint_controls:return native
+	var stage:=player.recovery_stage()
 	# A spring covers a wider area than a handle or a search contact.
 	var spring:=native as ManaSpring
 	var origin:=player.global_position
@@ -1198,7 +1265,7 @@ func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 	if spring:
 		if pointer_world==Vector2.INF and player.mana_room>0.000001:
 			spring_distance=origin.distance_squared_to(spring.global_position)
-		native=_nearest_openable(pointer_world,precise)
+		native=_nearest_openable(pointer_world,precise) if stage>=Actor.Recovery.ACTION else null
 		if native and not native.get_parent() is Fixture:
 			if pointer_world!=Vector2.INF:
 				if native.points_at_handle(pointer_world):return native
@@ -1214,9 +1281,11 @@ func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 	if not native:
 		for prop in _nearby().scenery:
 			if not prop is ThinHook and not prop is Stool and not (prop is SceneFurnishing and prop.kind=="monitor-console"):continue
+			if stage<Actor.Recovery.ACTION and stage<_interaction_recovery(prop):continue
 			if pointer_world!=Vector2.INF and not prop.survey_bounds().grow(2).has_point(pointer_world):continue
 			if spring and origin.distance_squared_to(prop.interaction_point())>spring_distance:continue
 			if interaction_slot(prop)>=0:return prop
+	if stage<Actor.Recovery.ACTION:return spring
 	var best:Fixture
 	var best_item:Actor.Item
 	# A deliberate handle click still closes an open box. The action key searches it first.
@@ -1389,15 +1458,16 @@ func _listed_slot(box:Fixture,item:Actor.Item,select_contact:=false)->int:
 func _present_box_items(box:Fixture)->int:
 	var bag:=player.inventory
 	var full:=not bag.has_empty_slot()
+	var ready:=player.recovery_stage()>=Actor.Recovery.ACTION
 	# Items in the same box share contact height and reach for each stack destination.
 	var reachable:Dictionary[int,bool]={}
 	var count:=0
 	for item in box.loot:
 		var stack:=bag.stack_slot(item)
-		if not reachable.has(stack):reachable[stack]=_listed_slot(box,item)>=0
+		if not reachable.has(stack):reachable[stack]=ready and _listed_slot(box,item)>=0
 		if reachable[stack]:count+=1
 		contents_panel.show_slot(item,reachable[stack],bag,stack)
-	contents_panel.full_hint.visible=full and count==0
+	contents_panel.full_hint.visible=ready and full and count==0
 	return count
 
 func _sync_box_prompt(target:Node2D)->void:
@@ -1432,6 +1502,7 @@ func _take_listed_item(box:Fixture,item:Actor.Item)->void:
 	var bag:=player.inventory
 	var reason:=""
 	if bag.handle_slot>=0:reason="先松开把手"
+	elif player.recovery_stage()<Actor.Recovery.ACTION:reason=player.recovery_block(Actor.Recovery.ACTION)
 	elif not bag.has_empty_slot() and bag.stack_slot(item)<0:reason="道具栏已满"
 	else:
 		if _listed_slot(box,item,true)>=0:
@@ -1449,7 +1520,7 @@ func _finish_crouch_pickup(request:Dictionary)->void:
 	var slot:int=request.slot
 	var bag:=player.inventory
 	var valid:=target!=null and not target.is_queued_for_deletion() and target.is_visible_in_tree()
-	if valid and not player.locked and not player.restraint_controls and player.body.arm_grade==0 and bag.selected==request.selected and (not item or bag.can_receive(slot,item)):
+	if valid and player.recovery_stage()>=Actor.Recovery.ACTION and not player.locked and not player.restraint_controls and player.body.arm_grade==0 and bag.selected==request.selected and (not item or bag.can_receive(slot,item)):
 		if target is CabinetTrack:
 			if not target.has_lock and interaction_slot(target)==slot and $RoomSight.sees(target.interaction_point()) and super._finish_interaction(target,slot,request.source):
 				return
@@ -1540,7 +1611,7 @@ func _advance_duct() -> void:
 			_duct_arrival = null
 			_blocked_duct = null
 	if motion.is_zero_approx() or player.posture != Actor.Posture.SUPINE: return
-	if player.locked or player.restraint_controls or player.posture_target >= 0 or player.escape.target: return
+	if player.locked or player.restraint_controls or player.posture_target >= 0 or player.escape.target or player.recovery_stage()<Actor.Recovery.CRAWL: return
 	if player.inventory.handle_slot >= 0 or player.transfer_destination >= 0 or hold_target: return
 	var direction := motion.normalized()
 	if _duct_arrival and (direction.dot(_duct_arrival.normal) > -0.5 or not _duct_arrival.touching(player)):
@@ -1572,11 +1643,11 @@ func _can_view_contents(box:Fixture)->bool:
 	return box and box.contents_in_front(player) and perception.target_anchor(box,box.survey_bounds())!=Vector2.INF
 
 func _remote_target()->Loot.Remote:
-	if escaped or get_tree().paused or not is_processing_unhandled_input() or player.restraint_controls or player.busy_for_spell() or aimed_spell or hold_target or player.transfer_destination>=0:
+	if escaped or get_tree().paused or not is_processing_unhandled_input() or player.restraint_controls or player.busy_for_action() or aimed_spell or hold_target or player.transfer_destination>=0:
 		return null
 	var bag:=player.inventory
 	var selected:=bag.item_at(bag.selected)
-	if selected is Loot.Remote: return selected
+	if selected is Loot.Remote and bag.can_use_slot(bag.selected): return selected
 	_sync_nearby_items()
 	var nearest:GroundPickup
 	for pickup in _near_pickups:
@@ -1587,7 +1658,7 @@ func _remote_target()->Loot.Remote:
 	if nearest: return nearest.item
 	for slot in Actor.Inventory.Slot.values():
 		var held:=bag.item_at(slot)
-		if held is Loot.Remote: return held
+		if held is Loot.Remote and bag.can_use_slot(slot): return held
 	return null
 
 func _sync_remote()->void:

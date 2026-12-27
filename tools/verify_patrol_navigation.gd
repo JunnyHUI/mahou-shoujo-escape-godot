@@ -132,6 +132,9 @@ func check_traffic() -> void:
 	a._search_last_seen(DT)
 	check(a.position != waiting_at, "different destination still needs a detour")
 	b.global_position = right + Vector2(10,0)
+	# The synthetic circuit exercises fallback steering on layouts without room tours.
+	var tours = enc.hunt_routes
+	enc.hunt_routes = enc.Routes.new()
 	a.assign_circuit(PackedVector2Array([left,center,center+Vector2.DOWN*12,left+Vector2.DOWN*12]),0)
 	a.mode = Patrol.Mode.PATROL
 	await physics_frame
@@ -147,6 +150,7 @@ func check_traffic() -> void:
 	for tick in 50: a._physics_process(DT)
 	check(a.mode == Patrol.Mode.PATROL, "resume circuit after recoil")
 	await check_recovery(enc, a, center)
+	enc.hunt_routes = tours
 	await check_shelf(enc,a,center)
 	unload_current_scene()
 	await create_timer(0.4).timeout

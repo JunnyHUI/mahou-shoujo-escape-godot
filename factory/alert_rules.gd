@@ -584,9 +584,9 @@ func _equip_ring(body: Body, rng: RandomNumberGenerator = null) -> StringName:
 	var worn := body.binding_at(&"nipples")
 	return &"nipples" if worn and worn.kind == kind else &""
 
-func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: bool, controlled := false) -> StringName:
+func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: bool, controlled := false, preserve := false) -> StringName:
 	if tier == 0 or body.is_worn(Binding.SUIT_FRONT): return &""
-	var ring := body.can_fit_ring(_ring_kind())
+	var ring := (not preserve or not body.nipple_rings) and body.can_fit_ring(_ring_kind())
 	var accessible := controlled or not body.is_worn(Binding.CHASTITY)
 	var egg: bool = accessible and loadout.limit > 0 and body.egg_slots().size() < loadout.limit
 	var wand := accessible and tier >= 2 and not body.is_worn(Binding.WAND)
@@ -604,13 +604,9 @@ func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: boo
 	var sites := Binding.EGG_SITES.keys()
 	return body.equip_egg(sites[rng.randi_range(0,sites.size()-1)],tier,controlled)
 
-func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added:= false, projectile_grade:= 0, allow_k9 := true) -> StringName:
-	if allow_k9 and value < 100 and Body.K9.front(body) != Body.K9.hind(body):
-		return K9.fit(body,self,rng)
-	var projectile := projectile_grade != 0
-	var grade := projectile_grade if projectile else maxi(2,tier+1)
-	var controlled := not drone and not projectile
-	var straight := not drone and sleeve_kind != -1
+func _addition_pool(body: Body, rng: RandomNumberGenerator, drone: bool, projectile: bool, field := false) -> Array:
+	var controlled := not drone and not projectile and not field
+	var straight := not field and not drone and sleeve_kind != -1
 	var candidates := []
 	var pool := _limb_pool(body,rng,projectile)
 	var expanded := tier >= 2 or (tier == 1 and not projectile)
@@ -623,13 +619,13 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added:
 		var sleeve := body.binding_at(&"armbinder")
 		if not sleeve or (sleeve.kind in [Binding.Kind.ARMBINDER, Binding.Kind.JACKET] and sleeve_kind == Binding.Kind.REINFORCED_ARMBINDER):
 			candidates.append([&"armbinder", sleeve_kind])
-	var add_upper := _can_add_upper(body, false, straight)
+	var add_upper := (not field or (not body.upper_rope and not body.is_worn(&"armbinder"))) and _can_add_upper(body, false, straight)
 	if add_upper:
 		candidates.append([Upper.WRIST_SLOT, Binding.Kind.UPPER_ROPE])
 	for point in pool:
 		if Body.K9.blocks(body,point): continue
 		if body.covered_for_tools(point) or (point == &"toes" and body.wearing_heels): continue
-		if body.is_worn(point) and body.binding_at(point).kind != Binding.Kind.GARTER: continue
+		if body.is_worn(point) and (field or body.binding_at(point).kind != Binding.Kind.GARTER): continue
 		if not controlled and body.blocked_by_chastity(point): continue
 		var standard := body.default_kind(point)
 		if not _upper_site(body,point) and body.allows_kind(standard) and standard in body.sample_kinds(point):
@@ -639,6 +635,26 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added:
 				if _roll_cuff(rng): candidates.append([point, Binding.Kind.HANDCUFFS])
 			elif not add_upper:
 				candidates.append([point, standard])
+	return candidates
+
+func field_add(body: Body, rng: RandomNumberGenerator, drone: bool, preferred: Array, accessory: bool, done: Dictionary) -> StringName:
+	if accessory: return _try_accessory(body,rng,false,false,true)
+	var candidates := _addition_pool(body,rng,drone,false,true).filter(func(row): return not done.has("add:" + str(row[0])))
+	if not preferred.is_empty():
+		var matching := candidates.filter(func(row): return row[0] in preferred)
+		if not matching.is_empty(): candidates = matching
+	if candidates.is_empty(): return &""
+	var choice: Array = candidates[rng.randi_range(0,candidates.size()-1)]
+	return _fit_choice(body,rng,choice,drone,false,uniform_grade,false,false)
+
+func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added:= false, projectile_grade:= 0, allow_k9 := true) -> StringName:
+	if allow_k9 and value < 100 and Body.K9.front(body) != Body.K9.hind(body):
+		return K9.fit(body,self,rng)
+	var projectile := projectile_grade != 0
+	var grade := projectile_grade if projectile else maxi(2,tier+1)
+	var controlled := not drone and not projectile
+	var straight := not drone and sleeve_kind != -1
+	var candidates := _addition_pool(body,rng,drone,projectile)
 	if allow_k9 and K9.eligible(body,value):
 		candidates.append([K9.ENTRY,Binding.Kind.K9_FRONT])
 	if not projectile:
@@ -651,6 +667,9 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added:
 		if not sleeve or sleeve.kind not in Binding.REINFORCED_SLEEVES: return &""
 		candidates.append([Binding.SUIT_FRONT, Binding.Kind.LATEX_SUIT])
 	var choice: Array = candidates[rng.randi_range(0,candidates.size()-1)]
+	return _fit_choice(body,rng,choice,drone,lock_added,grade,controlled,straight)
+
+func _fit_choice(body: Body, rng: RandomNumberGenerator, choice: Array, drone: bool, lock_added: bool, grade: int, controlled: bool, straight: bool) -> StringName:
 	if choice[0] == K9.ENTRY: return K9.fit(body,self,rng)
 	var point: StringName = choice[0]
 	var kind: int = choice[1]

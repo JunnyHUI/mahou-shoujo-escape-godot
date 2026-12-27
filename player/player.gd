@@ -3,6 +3,7 @@ extends CharacterBody2D
 const Terms := preload("res://factory/terms.gd")
 
 enum Posture { STANDING, SITTING, SUPINE, CROUCHING }
+enum Recovery { REST, CRAWL, ACTION, ACTIVE, FULL }
 enum PhysicalCue { EXHAUSTED, UNSTEADY, STEADIED, FELL }
 enum NoiseCue { HEELS, CONTAINER, FALL, VENT, ALARM, CLIMAX, BELL_SMALL, BELL_MEDIUM, BELL_LARGE, HOOK_BREAK, MONITOR, CONTAINER_SMALL }
 signal noise_made(cue: NoiseCue, origin: Vector2)
@@ -209,8 +210,11 @@ func conjure_knife(uses := -1) -> void:
 	magic_knives.append(knife)
 	if not direct_blade(): knife_conjured.emit(knife)
 
+func busy_for_action(required := Recovery.ACTION) -> bool:
+	return locked or escape.target != null or posture_target >= 0 or (bed and bed.transferring) or recovery_stage() < required
+
 func busy_for_spell() -> bool:
-	return locked or escape.target != null or posture_target >= 0 or (bed and bed.transferring)
+	return busy_for_action(Recovery.ACTIVE)
 
 var muscle_uses := 0
 var muscle_active := false
@@ -328,7 +332,12 @@ const POSTURE_MOVEMENT := {
 }
 const BASE_STAMINA := 100.0
 const REFERENCE_STRENGTH := 5
+const CRAWL_STAMINA := 10.0
+const ACTION_FRACTION := 0.20
+const ACTIVE_FRACTION := 0.35
 const RESUME_FRACTION := 0.5
+const RECOVERY_PACE := 0.65
+const SCOOT_RECOVERY := 0.5
 const BASE_REST_RECOVERY := 3.0
 const RECOVERY_PER_STRENGTH := 0.1
 const SPRINT_MULTIPLIER := 1.5
@@ -371,6 +380,7 @@ var _arm_method := Spell.Method.NONE
 var _arm_chance := 0.0
 var zipper_hook: Node2D
 var corner_sources: Array[Node2D] = []
+var surface_source: Node2D
 var bed: Bed
 # Keep the collision exception until the player has cleared the stool on departure.
 var seat: Stool
@@ -511,6 +521,7 @@ func _ready() -> void:
 	body.binding_equipped.connect(_on_hit_or_binding)
 	_sync_relics()
 	inventory.feet_occupancy_changed.connect(gait_changed.emit)
+	inventory.foot_overflow.connect(item_to_ground.emit.bind(true))
 	inventory.thigh_load_changed.connect(body.set_thigh_load)
 	bead_audio.stream = preload("res://player/bead_pop.wav")
 	bead_audio.bus = preload("res://factory/audio_mix.gd").route(&"Motor")
@@ -547,6 +558,29 @@ func voice_tier() -> int:
 	if not _has_restraint_expression():
 		return pleasure.voice_tier()
 	return clampi(_worn_expression_tier() - 1, Pleasure.ExpressionStage.COOL, Pleasure.ExpressionStage.BREATHLESS)
+
+# Exhaustion is latched at zero. The stage follows the current cap, including
+# afterglow and equipment changes, without a second state to save or restore.
+func recovery_threshold(required: Recovery, limit := stamina_limit) -> float:
+	match required:
+		Recovery.CRAWL: return CRAWL_STAMINA
+		Recovery.ACTION: return maxf(CRAWL_STAMINA, limit * ACTION_FRACTION)
+		Recovery.ACTIVE: return limit * ACTIVE_FRACTION
+		Recovery.FULL: return limit * RESUME_FRACTION
+	return 0.0
+
+func recovery_stage() -> Recovery:
+	if not exhausted: return Recovery.FULL
+	if stamina < CRAWL_STAMINA: return Recovery.REST
+	var limit := stamina_limit
+	if stamina < recovery_threshold(Recovery.ACTION, limit): return Recovery.CRAWL
+	if stamina < recovery_threshold(Recovery.ACTIVE, limit): return Recovery.ACTION
+	return Recovery.ACTIVE
+
+func recovery_block(required: Recovery) -> String:
+	if recovery_stage() >= required: return ""
+	if required == Recovery.FULL: return "体力需超过一半"
+	return "体力需恢复至 %s 点" % String.num(ceilf(recovery_threshold(required) * 10.0) / 10.0, 1).trim_suffix(".0")
 
 func stamina_label() -> String:
 	var shown := stamina_limit if is_equal_approx(stamina, stamina_limit) else floorf(stamina)
@@ -627,7 +661,12 @@ func _equipment_changed() -> void:
 	var slot := inventory.handle_slot
 	if (_holding_round_knob and not _can_hold_knob(slot)) or (slot == Inventory.Slot.MOUTH and not mouth) or (slot == Inventory.Slot.FEET and not feet) or (Inventory.is_hand(slot) and (hands == 0 or not in_operation_area(slot, grip_contact(), false))):
 		grip_invalidated.emit()
-	for dropped in inventory.set_limits(hands, feet, mouth):
+	var foot_mode := Inventory.FootMode.FREE
+	if not body.foot_slot_available:
+		foot_mode = Inventory.FootMode.DISABLED
+	elif not feet:
+		foot_mode = Inventory.FootMode.TOES_BOUND if body.is_worn(&"toes") else Inventory.FootMode.SOLE_BOUND
+	for dropped in inventory.set_limits(hands, foot_mode, mouth):
 		item_to_ground.emit(dropped, false)
 	inventory.apply_posture(_held_heights())
 	marker.queue_redraw()
@@ -812,8 +851,10 @@ func cast_spell(spell: Spell, point: StringName = &"", fixture: Node2D = null, h
 	if spell == Talents.BURST and not location.is_finite():
 		report_action("%s · 先选择目标位置" % spell.resource_name, &"blocked", spell, "先选择目标位置")
 		return Spell.Result.NO_TARGET
-	if (spell.slot_cost > 0 and spell not in build.loadout) or busy_for_spell():
-		var reason := "未装备该法术" if spell.slot_cost > 0 and spell not in build.loadout else "动作进行中"
+	var missing := spell.slot_cost > 0 and spell not in build.loadout
+	if missing or busy_for_spell():
+		var reason := "未装备该法术" if missing else recovery_block(Recovery.ACTIVE)
+		if reason.is_empty(): reason = "动作进行中"
 		report_action("%s · %s" % [spell.resource_name, reason], &"blocked", spell, reason)
 		return Spell.Result.INTERRUPTED
 	var blocked := recast_block(spell)
@@ -999,14 +1040,14 @@ func _advance_cast(delta: float) -> void:
 
 func _can_transfer_from(source: int) -> bool:
 	return (inventory.slot_enabled(source) and source != inventory.handle_slot and inventory.item_at(source) != null
-			and not locked and posture_target < 0 and not (bed and bed.transferring))
+			and not locked and posture_target < 0 and not (bed and bed.transferring) and recovery_stage() >= Recovery.ACTION)
 
 func can_start_transfer(source: int) -> bool:
 	return transfer_destination < 0 and _can_transfer_from(source)
 
 # Negative excludes a destination, zero moves immediately, positive uses the impairment timer.
 func _destination_grade(source: int, destination: int) -> int:
-	if source == destination or destination == inventory.handle_slot or not inventory.slot_enabled(destination):
+	if not inventory.can_swap_held(source, destination):
 		return -1
 	var involves_feet := source == Inventory.Slot.FEET or destination == Inventory.Slot.FEET
 	if involves_feet:
@@ -1021,6 +1062,7 @@ func _destination_grade(source: int, destination: int) -> int:
 	return -1
 
 func _thigh_hand_block(hand: int) -> String:
+	if recovery_stage() < Recovery.ACTION: return recovery_block(Recovery.ACTION)
 	if not Inventory.is_hand(hand): return "请用手部栏存取"
 	if body.arm_grade > 1: return "双手受限"
 	if not inventory.slot_enabled(hand): return "这只手受限"
@@ -1078,7 +1120,7 @@ func take_from_thigh(slot: int) -> bool:
 	return move_thigh(slot,Inventory.Slot.LEFT_HAND) or move_thigh(slot,Inventory.Slot.RIGHT_HAND)
 
 func can_access_pocket(reserved_mana := 0) -> bool:
-	return mana >= POCKET_COST + reserved_mana and not locked and posture_target < 0 and transfer_destination < 0
+	return mana >= POCKET_COST + reserved_mana and not locked and posture_target < 0 and transfer_destination < 0 and recovery_stage() >= Recovery.ACTION
 
 func can_move_pocket(source: int, destination: int) -> bool:
 	var count := Inventory.Slot.size()
@@ -1087,9 +1129,7 @@ func can_move_pocket(source: int, destination: int) -> bool:
 	if mini(source, destination) < 0 or maxi(source, destination) >= count + inventory.pockets.size() or (source >= count) == (destination >= count):
 		return false
 	var held := mini(source, destination)
-	var from := inventory.drag_item(source)
-	var target := inventory.drag_item(destination)
-	return inventory.slot_enabled(held) and held != inventory.handle_slot and from != null and (not target or Inventory.can_stack(target, from))
+	return inventory.slot_enabled(held) and held != inventory.handle_slot and inventory.can_move_pocket_item(source, destination)
 
 func report_action(message: String, cue: StringName, subject: RefCounted, brief := "") -> void:
 	var previous := action_subject
@@ -1180,6 +1220,9 @@ func discard_selected() -> void:
 func discard_slot(slot: int, member: Item = null, whole_stack := false) -> void:
 	if locked:
 		return
+	if recovery_stage() < Recovery.ACTION:
+		action_reported.emit(recovery_block(Recovery.ACTION), &"blocked")
+		return
 	var stack := inventory.item_at(slot)
 	if not member and not whole_stack and stack and stack.quantity > 1 and stack.key_group():
 		discard_choice_requested.emit(slot, stack)
@@ -1201,7 +1244,7 @@ func uses_standing_hop() -> bool:
 	return _prefer_hop and can_switch_gait()
 
 func _free_stride() -> bool:
-	return body.leg_pieces == 0 and not inventory.feet_occupied()
+	return not body.feet_bound and body.leg_pieces == 0 and not inventory.feet_occupied()
 
 func uses_scoot() -> bool:
 	if posture == Posture.CROUCHING:
@@ -1285,9 +1328,13 @@ func _posture_path(value: Posture) -> bool:
 		Posture.SUPINE: return value == Posture.SITTING or direct_rise(value)
 	return false
 
+func _posture_recovery(value: Posture) -> Recovery:
+	if value == Posture.SUPINE: return Recovery.REST
+	return Recovery.CRAWL if value == Posture.SITTING else Recovery.ACTIVE
+
 func can_request_posture(value: Posture, on_seat := false) -> bool:
 	if capture_arm:return false
-	if exhausted and value != Posture.SUPINE and not on_seat: return false
+	if not (on_seat and value == Posture.SITTING) and recovery_stage() < _posture_recovery(value): return false
 	if locked or not _posture_path(value) or posture_target >= 0 or (bed and bed.transferring):
 		return false
 	return not _heels_block_rising(value) and (not _requires_back_support(value) or _has_rise_support(value, has_back_support()))
@@ -1355,8 +1402,8 @@ func set_posture(value: Posture, automatic := false) -> void:
 		if not locked and posture_target < 0 and not (bed and bed.transferring):
 			if not _posture_path(value):
 				reason = "先站起来" if value == Posture.CROUCHING else ("先坐起来" if posture == Posture.SUPINE else "先坐下")
-			elif exhausted:
-				reason = "力竭，先休息一下"
+			elif recovery_stage() < _posture_recovery(value):
+				reason = recovery_block(_posture_recovery(value))
 			elif _heels_block_rising(value):
 				reason = "穿着高跟鞋，站不起来"
 			else:
@@ -1572,23 +1619,33 @@ func _adjust_attribute(base: int, assisted: bool, pending := false) -> int:
 func dexterity_at(part: StringName) -> int:
 	return _adjust_attribute(dexterity, escape.hand_assists(part))
 
+func surface_bonus_at(part: StringName) -> Vector2i:
+	if not surface_source or not part: return Vector2i.ZERO
+	return surface_source.surface_bonus(part, body.binding_at(part))
+
+func slip_dexterity_at(part: StringName) -> int:
+	return dexterity_at(part) + surface_bonus_at(part).y
+
 func personal_strength_at(part: StringName, pending := false) -> int:
 	return _adjust_attribute(strength, escape.hand_assists(part), pending)
 
-func _environment_at(part: StringName) -> int:
-	return environment_strength(has_sharp_corner(part), has_protruding_screw(part))
+func environment_at(part: StringName) -> Vector2i:
+	var local := surface_bonus_at(part)
+	local.x = maxi(environment_strength(has_sharp_corner(part), has_protruding_screw(part)), local.x)
+	return local
 
 func strength_at(part: StringName) -> int:
-	return personal_strength_at(part) + _environment_at(part)
+	return personal_strength_at(part) + environment_at(part).x
 
 # Share one reach query across both readouts. XYZ match StrengthReadout.display.
 func equipment_stats_at(part: StringName) -> Vector4i:
 	var assisted := escape.hand_assists(part)
 	var base := strength
-	return Vector4i(_adjust_attribute(base, assisted), base, _environment_at(part), _adjust_attribute(dexterity, assisted))
+	var local := environment_at(part)
+	return Vector4i(_adjust_attribute(base, assisted), base, local.x, _adjust_attribute(dexterity, assisted) + local.y)
 
 func struggle_strength_at(part: StringName) -> int:
-	return personal_strength_at(part, true) + _environment_at(part)
+	return personal_strength_at(part, true) + environment_at(part).x
 
 func support_height() -> int:
 	return Item.Height.MEDIUM if bed and bed.on_surface else Item.Height.LOW
@@ -1616,7 +1673,7 @@ func _in_contact_area(profile: StringName, point: Vector2, on_ground: bool) -> b
 func can_crouch_pickup(slot: int, height: int) -> bool:
 	return (posture == Posture.STANDING and height == support_height() and body.arm_grade == 0
 		and Inventory.is_hand(slot) and Inventory.is_hand(inventory.selected) and inventory.handle_slot < 0
-		and not step.active)
+		and not step.active and recovery_stage() >= Recovery.ACTIVE)
 
 func crouch_receiving_slot(item: Item, height: int, point: Vector2) -> int:
 	var selected := inventory.selected
@@ -2133,6 +2190,8 @@ func _physics_process(delta: float) -> void:
 # Paused panels tick conditions and casts without polling world controls.
 func advance_condition(delta: float, with_controls := false) -> bool:
 	_advance_cooldowns(delta)
+	var near_water: bool = surface_source != null and surface_source.has_water_nearby() and not in_jump()
+	body.update_wet_ropes(delta, surface_source.water_contact if near_water else Callable())
 	if invisible_left > 0.0:
 		invisible_left -= delta
 		if invisible_left <= 0.000001:
@@ -2182,6 +2241,8 @@ func advance_condition(delta: float, with_controls := false) -> bool:
 		elif could_move and not movement_locked:
 			if not restraint_controls:
 				_update_motion(delta)
+			elif restraint_moving and recovering_scoot():
+				_recover_scooting(delta)
 			elif not escape.target and not restraint_moving:
 				_rest(delta)
 	# Resolve the shot after steering and any interruption caused by movement.
@@ -2388,6 +2449,14 @@ func _sync_empathy_device(delta: float, force := false) -> void:
 		_empathy_sync_cd = 0.25
 		device_link.sync_vibration(bands)
 
+func raise_field_motor(slot: StringName) -> bool:
+	var motor: Body.Binding.Motor = _active_motors.get(slot)
+	if not motor or not motor.can_raise or motor.continuous: return false
+	var before := motor.drive_tier
+	motor.respond_to_remote(false)
+	if motor.clip < 0: motor_channels[slot].stop()
+	return motor.drive_tier > before
+
 func apply_remote(rare: bool, rng: RandomNumberGenerator) -> bool:
 	if overdrive_left > 0.0 and has_motors():
 		report_action("无限火力期间无法遥控", &"blocked", preload("res://items/remote.svg"))
@@ -2582,7 +2651,7 @@ func _settle_step(airborne: bool, landed_cost: float) -> void:
 		var chimed := bells.ring(Bells.Volume.LARGE if _hop_sprinting else Bells.Volume.MEDIUM)
 		if body.wearing_heels and not chimed:
 			noise_made.emit(NoiseCue.HEELS, global_position)
-	elif not airborne and landed_cost > 0.0:
+	elif not airborne and (landed_cost > 0.0 or (not step.active and not velocity.is_zero_approx())):
 		bells.ring(Bells.Volume.SMALL)
 	if not airborne and not _travel_reported and not velocity.is_zero_approx():
 		_travel_reported = true
@@ -2600,7 +2669,7 @@ func _settle_step(airborne: bool, landed_cost: float) -> void:
 			balance.clear()
 		marker.queue_redraw()
 		var steady := _hop_sprinting and build.skill(&"stride") >= 3
-		if exhausted and not supported and not steady and landed_cost > 0.0:
+		if stamina <= 0.0 and not supported and not steady and landed_cost > 0.0:
 			_lose_balance()
 			return
 		if not steady and not step.active and landed_cost > 0.0 and not _hop_supported and not (bed and bed.transferring):
@@ -2636,6 +2705,7 @@ func recover_stamina(delta: float) -> void:
 		if stamina_lock_left > 0.0: return
 		delta *= Talents.Skills.FOCUS_RECOVERY[build.skill(&"focus")]
 	if on_stool: delta *= SEATED_RECOVERY
+	elif bed and bed.on_surface and posture == Posture.SUPINE: delta *= Bed.SUPINE_RECOVERY
 	if body.breathless: delta *= 0.6
 	if body.collar_charm == Charm.BREATH: delta *= 0.9
 	stamina += (BASE_REST_RECOVERY + strength * RECOVERY_PER_STRENGTH) * delta * (1.0 + breathing_bonus()) * (1.0-Terms.factor("rest"))
@@ -2645,12 +2715,23 @@ func _rest(delta: float) -> void:
 	if _can_rest():
 		recover_stamina(delta)
 
+func recovering_scoot() -> bool:
+	return exhausted and posture in [Posture.SITTING, Posture.SUPINE] and recovery_stage() >= Recovery.CRAWL
+
+func _recover_scooting(delta: float) -> void:
+	if _can_rest(): recover_stamina(delta * SCOOT_RECOVERY)
+
+func can_travel() -> bool:
+	if posture in [Posture.SITTING, Posture.SUPINE]:
+		return recovery_stage() >= (Recovery.ACTION if _gripped_move.is_valid() else Recovery.CRAWL)
+	return recovery_stage() >= Recovery.ACTIVE
+
 func hop_windup_duration() -> float:
 	return HOP_WINDUP * action_time_factor()
 
 func approach_delay() -> float:
 	# Only the current gap or windup can extend an empty reach.
-	if step.active or exhausted or zipper_hook: return 0.0
+	if step.active or not can_travel() or zipper_hook: return 0.0
 	if uses_scoot(): return maxf(0.0, step.cooldown)
 	if not uses_standing_hop(): return 0.0
 	if not (_keyboard_hop_requested(movement_keys()) or _pointer_moves_player() or not movement_stick().is_zero_approx()):
@@ -2677,7 +2758,7 @@ func _release_interaction_axis() -> void:
 
 func _prepare_hop(distance: float, move_speed: float, sprinting: bool, alignment: float, delta: float) -> void:
 	var cost := _hop_cost(sprinting)
-	if exhausted or stamina <= 0.0:
+	if recovery_stage() < Recovery.ACTIVE or stamina <= 0.0:
 		_cancel_windup()
 		return
 	if not _hop_chain_started:
@@ -2699,7 +2780,8 @@ func _prepare_hop(distance: float, move_speed: float, sprinting: bool, alignment
 	_advance_step(delta)
 
 func _start_scoot(direction: Vector2, distance: float, move_speed: float, cost_per_unit: float, delta: float) -> void:
-	distance = minf(distance, stamina_budget() / cost_per_unit)
+	if cost_per_unit > 0.0:
+		distance = minf(distance, stamina_budget() / cost_per_unit)
 	step.begin(direction, distance, SCOOT_DURATION, SCOOT_DISTANCE * travel_factor / move_speed, distance * cost_per_unit, true)
 	_advance_step(delta)
 
@@ -2732,6 +2814,7 @@ func _update_motion(delta: float) -> void:
 		bed.advance(self, delta, intent)
 		return
 	if step.active:
+		if recovering_scoot(): _recover_scooting(delta)
 		_advance_step(delta)
 		return
 	var between_steps := step.cooldown > 0.00001
@@ -2739,11 +2822,13 @@ func _update_motion(delta: float) -> void:
 		step.advance(self, delta)
 	var movement: Dictionary = POSTURE_MOVEMENT[posture]
 	var keys := movement_keys()
-	var sprinting := Input.is_action_pressed("sprint") or (_touch_sprint and keys.is_zero_approx())
+	var sprinting := not exhausted and (Input.is_action_pressed("sprint") or (_touch_sprint and keys.is_zero_approx()))
+	var travel_allowed := can_travel()
 	var hopping := uses_standing_hop()
 	var walking := not hopping and not uses_scoot()
 	var posture_speed: float = base_move_speed() * movement.move * (SPRINT_MULTIPLIER if sprinting else 1.0)
 	var move_speed := movement_speed(walking, posture_speed)
+	if exhausted and not hopping: move_speed *= RECOVERY_PACE
 	var turn_limit := deg_to_rad(turn_speed_degrees) * float(movement.turn) * travel_factor * delta
 	var stick := movement_stick()
 	var steering := movement_stick(true) if hopping and jump_preparation and stick.is_zero_approx() and not zipper_hook else stick
@@ -2757,7 +2842,7 @@ func _update_motion(delta: float) -> void:
 		pointer_steering = false
 		_drag_needs_origin = true
 		_pending_swivel = 0.0
-	elif _pointer_moves_player() and _mouse_swivel.is_valid() and not exhausted and not is_zero_approx(_pending_swivel):
+	elif _pointer_moves_player() and _mouse_swivel.is_valid() and travel_allowed and not is_zero_approx(_pending_swivel):
 		var arc := clampf(_pending_swivel, -turn_limit, turn_limit)
 		_pivot_grip(arc)
 		_pending_swivel -= arc
@@ -2774,7 +2859,7 @@ func _update_motion(delta: float) -> void:
 	var aiming := not requested.is_zero_approx()
 	var alignment := 1.0
 	var free_walk := walking and free_steering
-	if aiming and not exhausted and not backing:
+	if aiming and not backing and (travel_allowed or not _gripped_move.is_valid()):
 		var target_angle := requested.angle() + PI / 2.0
 		var facing := _travel_rotation()
 		var turn_step := turn_limit
@@ -2789,9 +2874,9 @@ func _update_motion(delta: float) -> void:
 				var turn := rotate_toward(marker.rotation, target_angle, turn_limit)
 				_pivot_grip(angle_difference(marker.rotation, turn))
 		else:
-			var at := marker.turn_center(posture, global_rotation + heading, not zipper_hook)
+			var at := marker.turn_center(posture, global_rotation + heading, travel_allowed and not zipper_hook)
 			if at != Vector2.INF and support_allows_pose(at, global_rotation + heading, posture):
-				if not is_zero_approx(angle_difference(marker.rotation, heading)):
+				if travel_allowed and not is_zero_approx(angle_difference(marker.rotation, heading)):
 					voluntary_action.emit()
 				global_position = at
 				marker.rotation = heading
@@ -2799,10 +2884,15 @@ func _update_motion(delta: float) -> void:
 			heading = marker.rotation
 		alignment = cos(angle_difference(heading, target_angle))
 
+	# Turning to look around cannot move a handle or end defeat protection.
+	if not travel_allowed and not (zipper_hook and recovery_stage() >= Recovery.CRAWL):
+		_cancel_windup()
+		_rest(delta)
+		return
 	# A caught zipper keeps steering and posture live, but owns all travel.
 	if zipper_hook:
 		_cancel_windup()
-		if not aiming or exhausted:
+		if not aiming:
 			_rest(delta)
 		else:
 			zipper_hook.pull(requested / move_speed, delta)
@@ -2813,14 +2903,14 @@ func _update_motion(delta: float) -> void:
 		var keyboard_hop := _keyboard_hop_requested(keys)
 		if not stick.is_zero_approx() and not keyboard_hop and not pointer_active:
 			_stick_grace_left = 0.15
-		elif not keyboard_hop and not pointer_active and _stick_grace_left > 0.0 and (windup_elapsed > 0.0 or _hop_chain_started) and not exhausted:
+		elif not keyboard_hop and not pointer_active and _stick_grace_left > 0.0 and (windup_elapsed > 0.0 or _hop_chain_started):
 			# Preserve aim while the stick passes through neutral.
 			_stick_grace_left = maxf(0.0, _stick_grace_left - delta)
 			return
 		else:
 			_stick_grace_left = 0.0
 		var wants_jump := aiming and (keyboard_hop or pointer_active or not stick.is_zero_approx())
-		if not wants_jump or exhausted:
+		if not wants_jump:
 			_cancel_windup()
 			if not between_steps:
 				_rest(delta)
@@ -2832,9 +2922,12 @@ func _update_motion(delta: float) -> void:
 		return
 
 	_cancel_windup()
-	if not aiming or exhausted:
+	if not aiming:
 		_rest(delta)
 		return
+	# Pay per step, recover per tick (including the interval between scoots).
+	var assisted := recovering_scoot()
+	if assisted: _recover_scooting(delta)
 	if between_steps and not walking:
 		return
 	var drain: float = (movement.drain + (SPRINT_EXTRA_DRAIN * sprint_cost_factor() if sprinting else 0.0)) * move_cost_factor
@@ -2847,7 +2940,7 @@ func _update_motion(delta: float) -> void:
 				distance = minf(distance, global_position.distance_to(_pointer_destination()))
 			var direction := backward if backing else Vector2.UP.rotated(_travel_rotation())
 			# Slowing the next scoot must not bill its cooldown as movement.
-			_start_scoot(direction, distance, move_speed, drain / (posture_speed * travel_factor), delta)
+			_start_scoot(direction, distance, move_speed, 0.0 if assisted else drain / (posture_speed * travel_factor), delta)
 		return
 
 	var forward := clampf(alignment, 0.0, 1.0)

@@ -53,11 +53,14 @@ func run() -> void:
 	var before: int = enc.rng.state
 	var selected := {}
 	var starts := {}
-	enc._hunt_active = true
+	check(not enc._hunt_active, "regular shift begins without a search")
 	enc._inspection_left = 999.0
 	for guard: Patrol in enc.units:
-		check(guard.hunt_route == -1, "ordinary patrol keeps its own circuit")
 		guard._update_behavior(DT)
+		check(guard.hunt_route >= 0, "ordinary patrol selects a room tour")
+		if guard.hunt_route < 0:
+			quit(1)
+			return
 		selected[guard.hunt_route] = true
 		starts[pool[guard.hunt_route][0]] = true
 	check(selected.size() == enc.units.size() and starts.size() == selected.size(), "spread initial searches")
@@ -98,34 +101,86 @@ func run() -> void:
 	first.disengage()
 	first._update_behavior(DT)
 	check(first.hunt_route == index and first.hunt_stop == step, "resume after distraction")
-	var next: int = enc.hunt_routes.pick_hunt(first,enc.units)
-	var data = current_scene.RunState.capture(current_scene)
-	if not Slots._can_restore(data) or not Slots.load_run(self,bytes_to_var(var_to_bytes(data))):
-		check(false,"load mid-tour")
+	if not await reload_tour(): return
+	first = enc.units[0]
+	# Two real stops in the same sector. An idle patrol would choose the one
+	# at its feet, while a radio report sends it to the other one.
+	var sectors := {}
+	var local := Vector2.INF
+	var incident := Vector2.INF
+	for route in pool:
+		var sector: int = enc.support_zone(route[0])
+		if sectors.has(sector) and route[0] != sectors[sector]:
+			local = sectors[sector]
+			incident = route[0]
+			break
+		sectors[sector] = route[0]
+	check(incident.is_finite(), "two stops in the same response sector")
+	if not incident.is_finite():
 		quit(1)
 		return
-	await scene_changed
-	bind_stage()
-	first = enc.units[0]
-	check(enc._hunt_active and enc.hunt_routes.hunts == pool, "regenerate the same pool")
-	check(first.hunt_route == index and first.hunt_stop == step and first.hunt_lap == data.shift.units[0].hunt_lap, "restore tour cursor")
-	check(enc.hunt_routes.pick_hunt(first,enc.units) == next, "same next draw after loading")
-	var pos := first.global_position
-	enc._hunt_active = false
+	for unit: Patrol in enc.units: unit.finish_hunt()
+	first.global_position = local
 	first._update_behavior(DT)
-	check(first.hunt_route < 0 and first.global_position.distance_to(pos) <= first.speed * DT + 0.01, "return without teleporting")
+	check(pool[first.hunt_route][0] == local, "normal first stop prioritizes proximity")
+	var drop := Patrol.GroundPickup.new()
+	current_scene.get_node("GroundItems").add_child(drop)
+	drop.global_position = first.global_position
+	drop.stock(current_scene.Loot.restraint_key(), current_scene.player.support_height_at)
+	var key = drop.item
+	var sweep := first._look_time
+	first.begin_pickup(drop)
+	first._update_behavior(DT)
+	check(first.global_position == local and first._look_time == sweep, "pickup pauses room sweep")
+	first.advance_pickup(Patrol.PICKUP_SECONDS)
+	check(first.cargo.has(key) and not first.collecting(), "pickup completes on a room tour")
+	first.cargo.erase(key)
+	drop.free()
+	enc.field.alarm(incident)
+	check(first.hunt_route < 0, "alarm clears the old destination")
+	first._update_behavior(DT)
+	check(pool[first.hunt_route][0] == incident, "local unit prioritizes the reported room")
+	check(first.global_position.distance_to(local) <= first.speed * DT + 0.01, "reroute without teleporting")
+	if not await reload_tour(): return
+	first = enc.units[0]
+	check(enc._hunt_active and enc.search_origin == incident, "remember search location after reload")
+	var pos := first.global_position
+	enc.field.search_left = DT
+	enc.field.advance(DT)
+	check(not enc._hunt_active and enc.search_origin == Vector2.INF and first.hunt_route < 0, "stand down releases the search stop")
+	first._update_behavior(DT)
+	check(first.hunt_route >= 0 and first.global_position.distance_to(pos) <= first.speed * DT + 0.01, "resume ordinary room patrol without teleporting")
 	await check_traffic()
 	unload_current_scene()
 	await create_timer(0.4).timeout
 	print("HUNT ROUTES ",checks," checks ",failures," failures")
 	quit(int(failures > 0))
 
+func reload_tour() -> bool:
+	var first: Patrol = enc.units[0]
+	var pool: Array = enc.hunt_routes.hunts.duplicate(true)
+	var active: bool = enc._hunt_active
+	var index := first.hunt_route
+	var step := first.hunt_stop
+	var next: int = enc.hunt_routes.pick_hunt(first,enc.units)
+	var data = current_scene.RunState.capture(current_scene)
+	if not Slots._can_restore(data) or not Slots.load_run(self,bytes_to_var(var_to_bytes(data))):
+		check(false,"load mid-tour")
+		quit(1)
+		return false
+	await scene_changed
+	bind_stage()
+	first = enc.units[0]
+	check(enc._hunt_active == active and enc.hunt_routes.hunts == pool, "regenerate the same pool")
+	check(first.hunt_route == index and first.hunt_stop == step and first.hunt_lap == data.shift.units[0].hunt_lap, "restore tour cursor")
+	check(enc.hunt_routes.pick_hunt(first,enc.units) == next, "same next draw after loading")
+	return true
+
 func check_traffic() -> void:
 	# Advance the physics world between moves so each hull sees the other one.
 	var incoming: Patrol = enc.units[0]
 	var outgoing: Patrol = enc.units[1]
 	incoming.flight_height = Patrol.Item.Height.MEDIUM
-	enc._hunt_active = true
 	enc._scheduled_patrols = false
 	current_scene.set_physics_process(false)
 	enc.actor.set_physics_process(false)

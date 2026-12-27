@@ -3931,3 +3931,208 @@ Windows 便携存档	Portable saves on Windows	Windows ポータブルセーブ
 巡逻检查正常 · 	Inspection passed · 	巡回検査に合格・
 %s　%d / %d 发	%s　%d / %d rounds	%s　%d / %d 発
 缝纫台的针不限次数，「早有准备」赠送的针只能用一次。	The sewing table needle is reusable. The Well Prepared needle is single-use.	裁縫台の針は何度でも使える。「用意周到」の針は1回限り。
+\n体力恢复 −40%	\nStamina regen −40%	\n体力回復 −40%
+湿紧 · 解开耗时 +25%	Wet rope · Untying +25%	濡れ締まり・解く時間 +25%
+湿紧 · 	Wet rope · 	濡れ締まり・
+\n环境借力 · 灵巧 +%d	\nLeverage · DEX +%d	\n環境利用・器用さ +%d
+力量 +%d	STR +%d	筋力 +%d
+滑脱灵巧 +%d	Slip DEX +%d	すり抜けの器用さ +%d
+湿紧	Wet rope	濡れ締まり
+社区模组	Community mods	コミュニティMOD
+屏幕水痕	Screen splashes	画面の水滴
+快感达到上限时，水花随语音溅起，沿屏幕滑落。\n简化模式保留水痕，减少水珠和画面晃动。	At max pleasure, splashes follow the voice and trickle down the screen.\nReduced mode keeps the streaks with fewer droplets and less shake.	快感が上限に達すると声に合わせて水滴が飛び、画面を伝います。\n簡易表示では水跡を残し、水滴と揺れを減らします。
+简化	Reduced	簡易
+完整	Full	標準
+K9 收押	K9 custody	K9収容
+新增前后爪套、尾巴和爬行动作。警戒越高，配发的装备越强。\n启用后，在「特别收押条例」的「收押规格」里选择 K9 档位。	Adds paw mitts, hind boots, a tail and crawling. Higher alert brings stronger gear.\nEnable here, then select a K9 tier under Special Custody Rules → Custody Gear.	前後の足カバー、尻尾、四つん這い移動を追加。警戒度に応じて装備が強化されます。\n有効にしてから「特別収容条例」の「収容仕様」でK9の段階を選びます。
+启用	Enable	有効
+设置仅本次生效　	This session only  	今回のみ有効　
+地图定位	Locate on map	地図で確認
+仰躺时体力恢复 +75%\n床上挣扎、滑脱体力消耗 −30%	+75% stamina regen lying on your back\n−30% stamina cost to struggle or slip on a bed	仰向けで体力回復 +75%\nベッドでの抵抗・すり抜けの体力消費 −30%
+临时耐受	Temporary tolerance	一時耐性
+余韵期间再次高潮，恢复行动后获得 Ⅰ 级耐受。每次连续触发升 1 级，最高 Ⅲ 级。余韵结束后重置。	Climax again during Afterglow to gain tolerance I once you can act. Each repeat raises it one level, up to III. Resets when Afterglow ends.	余韻中に再び絶頂を迎えると、行動再開時に耐性Ⅰを獲得。連続するたびに1段階上がり、最大Ⅲ。余韻が切れるとリセット。
+%s　%d 秒　快感获取额外 -%d%%	%s   %d s   Pleasure gain −%d%% more	%s　%d秒　快感上昇量をさらに -%d%%
+余韵先让快感增量减半，耐受再按当前等级降低。	Afterglow halves pleasure gain before tolerance applies.	余韻で快感の上昇量が半減し、さらに耐性の段階に応じて減ります。
+K9 收押。双手无法使用道具。	K9 custody. Hands cannot use items.	K9収容。両手で道具を使えません。
+Plus 款挣扎或滑脱至 1 点耐久后，面向推车低位钩取下。有锁先解锁。	For Plus gear, struggle or slip to 1 durability, unlock it if needed, then face the cart's low hook to remove it.	Plusは抵抗かすり抜けで耐久を1まで減らし、台車の低いフックに向き合って外します。鍵は先に開けます。
+K9 收押。无法站立，足部无法使用道具。	K9 custody. Cannot stand or use items with your feet.	K9収容。立てず、足で道具を使えません。
+Plus 款挣扎或滑脱至 1 点耐久后，背对推车低位钩取下。有锁先解锁。	For Plus gear, struggle or slip to 1 durability, unlock it if needed, then turn your back to the cart's low hook to remove it.	Plusは抵抗かすり抜けで耐久を1まで減らし、台車の低いフックに背を向けて外します。鍵は先に開けます。
+K9 收押。占用一格震动装备栏。	K9 custody. Uses one vibration slot.	K9収容。振動装備枠を1つ使います。
+至少腾出一只手才能取下。	Free at least one hand to remove it.	外すには片手以上の自由が必要です。
+呼吸不畅，体力恢复速度降低 40%，高潮声降为中声。取下后恢复。	Labored breathing slows stamina regen by 40% and reduces climax noise to medium until removed.	呼吸困難で体力回復速度が40%低下し、絶頂時の音が中になります。外すと回復します。
+加装在马具口球上，等级随口球。松脱前体力恢复速度降低 40%，高潮声降为中声，松脱后恢复。与假阳具口球不叠加。	Attaches to a harness gag and shares its level. Until loosened, reduces stamina regen by 40% and climax noise to medium. Does not stack with a dildo gag.	ハーネスギャグに付け、レベルも共有します。緩むまで体力回復速度が40%低下し、絶頂時の音が中になります。ディルドギャグとは重複しません。
+挣扎或滑脱至 1 点，再用低位钩	Struggle or slip to 1, then use a low hook	抵抗かすり抜けで残り1にし、低いフックを使う
+体力超过上限的一半时解除力竭，恢复正常移速和加速能力。	Above half stamina, exhaustion ends and normal movement and sprinting return.	体力が半分を超えると疲労が解け、通常の移動と加速が可能になります。
+贴住桌角、床角或能承力的方棱拉手。	Press against a desk corner, bed corner or braced square handle.	机やベッドの角、固定された角形の取っ手に当てます。
+装备贴住固定粗面	Press gear against a fixed rough surface	装備を固定された粗い面に当てる
+贴住装配台的花纹钢板或封箱台的齿边，再选择挣扎。	Press against the assembly bench's tread plate or the packing bench's serrated edge, then struggle.	組立台の縞鋼板か梱包台のギザギザの縁に押し当てて抵抗します。
+装备压住防滑边或地垫	Press gear against a rubber edge or mat	装備を滑り止めの縁やマットに当てる
+换姿势让装备贴住胶面。地垫需要贴地，侧面护边按实际高度判定。	Change posture to touch the rubber. Mats require floor contact. Match side guards at their actual height.	姿勢を変えてゴム面に当てます。マットには床面で、側面のガードには同じ高さで触れます。
+装备的扣头、卷边或绳结抵住挡边	Catch a buckle, rolled edge or knot on a lip	留め具や巻き縁、結び目を出っ張りに掛ける
+货架和档案架有不同高度的挡边。滑脱只取最高加成，挂钩借力时不叠加。	Shelves and filing racks have lips at different heights. Only the best slip bonus applies. It does not stack with hook leverage.	棚や書架には高さの異なる縁があります。すり抜けは最大の補正のみ有効で、フック利用とは重複しません。
+外层绳段沾水	Outer rope gets wet	外側の縄が濡れる
+离水 60 秒后恢复。重新沾水会刷新这段绳索的时间。	Dries 60 s after leaving water. Getting wet again resets that segment's timer.	水から離れて60秒で乾きます。再度濡れると、その部分の時間がリセットされます。
+腿部受缚要求大腿或小腿至少绑住一处，全身拘束衣也算，腿环不计。无持续魔法要求隐身、净心咒和替身术结束，活动肌肉次数用完。	Leg restraint requires a bound thigh or calf. A full straitjacket counts, leg rings do not. To clear ongoing magic, wait out Invisibility, Calm and Decoy, then use all Muscle charges.	脚の拘束は太ももかふくらはぎの1か所以上が対象。全身拘束衣は含み、脚輪は除きます。持続魔法なしの条件には透明化、浄心、身代わりの終了と筋力強化の使い切りが必要です。
+足部栏	Foot slot	足の枠
+脚掌或脚趾被绑时，脚上限带 1 件，不能带稀有消耗品。只绑脚掌时，仍可把道具装进墙缝。装备「足趾灵活」后，还能用脚上的工具解开能碰到的手部拘束，2 级起可辅助挣扎。	Bound soles or toes limit feet to one item and exclude rare consumables. With only the soles bound, you can still stash items in cracks. Nimble Toes lets foot tools free reachable hands and assists struggles from Lv. 2.	足裏か足指が縛られると足の所持枠は1個で、希少消耗品は持てません。足裏だけの拘束なら壁の隙間に収納できます。「器用な足指」で足の道具を使って届く手の拘束を解け、Lv.2から抵抗も補助します。
+额外收获	Extra loot	追加報酬
+开局警戒低于 70 时，刷卡房外的普通箱柜有机会多出普通资料和普通录像带。警戒越低，机会越大。	Below 70 starting alert, ordinary containers outside keycard rooms may contain extra common files and tapes. Lower alert improves the odds.	初期警戒度が70未満なら、カード部屋の外の通常の箱や棚に普通の資料やテープが追加されることがあります。警戒度が低いほど確率が上がります。
+让装备贴住支点	Brace gear against a support	装備を支点に当てる
+调整姿势和朝向，让目标装备贴住同一高度的支点。被外层盖住的部位无法借力。地垫要贴地，低位护边要贴侧面。	Adjust posture and facing to match the support's height. Covered gear cannot use leverage. Touch mats from above and low guards from the side.	姿勢と向きを調整し、対象の装備を同じ高さの支点に当てます。外側に覆われた部位では利用できません。マットは上から、低いガードは横から当てます。
+硬棱和尖角提供 2 点力量，粗面和凸出的螺丝提供 3 点。方棱拉手要在门锁住或抵住轨道端点时才能借力，圆把手无效。	Hard edges and corners give +2 STR. Rough surfaces and exposed screws give +3. Square handles work when locked or at the end of the track. Round knobs give no bonus.	硬い縁や角は筋力+2、粗い面や出たネジは+3。角形の取っ手は施錠中かレールの端でのみ有効です。丸い取っ手は使えません。
+防滑面提供 2 点灵巧。外露扣头、卷边或绳结抵住折边时，提供 3 点灵巧。只取最高加成，离开后失效，与挂钩借力不叠加。	Non-slip surfaces give +2 DEX. Catching a buckle, rolled edge or knot on a lip gives +3. Only the best bonus applies, ends on separation and does not stack with hooks.	滑り止めは器用さ+2。留め具や巻き縁、結び目を縁に掛けると+3。最大の補正のみ有効で、離れると消えます。フックとは重複しません。
+绳索沾水后，滑脱门槛降低 8 个百分点，徒手解开耗时增加 25%。离水 60 秒后恢复。	Wet ropes lower the slip threshold by 8 percentage points and take 25% longer to untie. Dries after 60 s out of water.	濡れた縄はすり抜けのしきい値が8ポイント下がり、手で解く時間が25%増えます。水を離れて60秒で戻ります。
+在床上仰躺时，体力恢复速度提高 75%。在床上坐着或躺着挣扎、滑脱，体力消耗降低 30%。	Lying on your back in bed restores stamina 75% faster. Struggling or slipping while seated or lying in bed costs 30% less stamina.	ベッドで仰向けになると体力回復速度が75%上がります。座位か寝姿勢での抵抗・すり抜けは体力消費が30%減ります。
+休息时每秒恢复 3 点体力，每点基础力量额外恢复 0.1 点。普通行走时，每件拘束具使恢复速度降低 10%，最多降低 100%。	Resting restores 3 stamina per second plus 0.1 per base STR. While walking, each restraint reduces regen by 10%, up to 100%.	休息中は毎秒体力が3回復し、基礎筋力1につき0.1増えます。歩行中は拘束具1個につき回復速度が10%低下し、最大100%低下します。
+力竭后	After exhaustion	疲労時
+。超过 50% 可正常行走、加速。力竭时坐着或躺着挪动不耗体力，恢复速度减半。	. Above 50%, walk and sprint normally. Shuffling while exhausted and seated or prone costs no stamina but halves recovery.	。50%を超えると通常歩行と加速が可能です。疲労中に座位や寝姿勢で動くと体力を消費せず、回復が半減します。
+余韵期间再次高潮，恢复行动后快感增量会进一步降低。余韵图标右下角显示耐受等级，蓝色外圈显示剩余时间。	Another climax during Afterglow further reduces pleasure gain once you can act. The icon shows tolerance at bottom right and remaining time on the blue rim.	余韻中に再び絶頂を迎えると行動再開時に快感上昇量がさらに減ります。余韻アイコンの右下は耐性段階、青い外周は残り時間です。
+战斗中，无人机什么时候会用拘束具？	When do drones use restraints in combat?	戦闘中にドローンが拘束具を使うのはいつ？
+指针进入绿区时按一下，成功后只发出小声。摔倒声和铃声照旧。没忍住时通常是大声，「呼吸不畅」时是中声。	Press once in the green zone to make a quiet sound. Falls and bells are unchanged. A miss is loud, or medium with labored breathing.	緑の範囲で一度押すと小音になります。転倒と鈴の音は変わりません。失敗時は大音、呼吸困難なら中音です。
+遇到巡卫一定会开战吗？	Do patrols always attack on sight?	巡回機に見つかると必ず戦闘になる？
+就地处置	On-site inspection	現場検査
+巡卫看清你需要 0.8 秒。手脚受限越多，越可能只在原地检查。多台巡卫同时发现你时，拘束盒优先。	Patrols need 0.8 s to recognize you. The more limited your limbs, the more likely they are to inspect you in place. Restraint boxes take priority when several patrols spot you.	巡回機の識別には0.8秒かかります。手足の制限が多いほどその場の検査になりやすく、複数が同時に発見すると拘束ボックスが優先されます。
+基础检查	Basic checks	基本検査
+巡卫靠近后，将松动的牵扯型装备收紧到佩戴时的紧度，给震动装备充满电并重新开启。基础检查不消耗处置点。	Patrols restore loose tension restraints to their original tightness, recharge vibrating gear and switch it back on. Basic checks cost no inspection points.	巡回機は緩んだ牽引型装備を装着時の締め具合に戻し、振動装備を充電して再起動します。基本検査では処置点を使いません。
+处置范围	Inspection budget	処置の範囲
+警戒达到 0、20、40、70、90、100 时，巡卫最多用 2、3、5、7、9、12 点。没收、上锁、收紧拘束具或调档用 1 点，追加一件用 2 点，升级用 3 点，追加包裹用 5 点。没有可做的操作就放行。	At alert 0/20/40/70/90/100, patrols have 2/3/5/7/9/12 points. Confiscation, locking, tightening or changing a setting costs 1, adding gear 2, upgrading 3 and wrapping 5. If no action applies, you may go.	警戒度0・20・40・70・90・100で処置点は最大2・3・5・7・9・12。没収・施錠・締め直し・段階変更は1点、装備追加は2点、強化は3点、包みの追加は5点。処置できなければ解放します。
+转入战斗	Entering combat	戦闘に移行
+普通巡卫对行动自由、轻度、中度、重度受限的目标，分别从 20、40、70、90 警戒开始追击。精英和警戒搜索各提高一档威胁。检查时主动攻击、加速逃离或当面继续挣脱、开锁，都会引发战斗。	Regular patrols pursue free, lightly, moderately or heavily restricted targets at alert 20, 40, 70 or 90 respectively. Elite units and active searches each raise threat by one tier. Attacking, sprinting away, struggling or picking locks in sight during a check starts combat.	通常の巡回機は自由・軽度・中度・重度の制限に対し警戒度20・40・70・90から追跡します。精鋭と警戒捜索で脅威が各1段階上がります。検査中の攻撃、加速逃走、目の前での抵抗や解錠で戦闘になります。
+处置中断	Interrupted check	検査中断
+处置中断后没有免检时间。巡卫从最后目击处开始警戒搜索。	An interrupted check grants no grace period. Patrols search from your last known position.	中断後は検査免除がなく、最後に目撃した場所から警戒捜索を開始します。
+放行	Release	解放
+实际用掉 0～2、3～5、6～8、9 点以上，分别免检 60、90、120、150 秒。还要离开巡卫视线 5 秒，才会再次检查。恢复手脚活动、脱下包裹、攻击或触发警报会提前结束免检。免检期间仍可能开战。	Spending 0–2, 3–5, 6–8 or 9+ points grants 60, 90, 120 or 150 s free of checks. Stay out of sight for 5 s before another check. Freeing limbs, removing wraps, attacking or triggering an alarm cancels this protection. Combat is still possible.	消費点が0～2・3～5・6～8・9以上なら、検査免除は60・90・120・150秒。再検査には視界外で5秒経つことも必要です。手足の解放、包みの解除、攻撃、警報で免除が切れます。免除中も戦闘は起こります。
+巡逻路线	Patrol routes	巡回経路
+巡卫平时会穿过多个房间。开战或触发警报后，附近巡卫优先搜索事发地周围的房间。脱战后 30 秒内没有新警报就恢复日常巡逻。	Patrols cross several rooms. Combat or alarms draw nearby patrols to search surrounding rooms. Normal patrols resume 30 s after combat if no new alarm sounds.	巡回機は複数の部屋を通ります。戦闘や警報で付近の巡回機が現場周辺の部屋を捜索します。戦闘終了後30秒間警報がなければ通常巡回に戻ります。
+替身	Decoy	身代わり
+敌人同时看见你和替身时，优先追踪较近的目标。距离相同时优先选替身。查房也遵循这条规则。	Enemies that see both you and your decoy pursue the closer target. Ties favor the decoy. The same applies to room checks.	敵が本体と身代わりの両方を見つけると、近い方を追います。同距離なら身代わりを優先します。巡室時も同様です。
+首次查房未发现目标时，警戒 +10。同一次离开只计一次。	Alert +10 if the first room check finds no target. Once per absence.	最初の巡室で対象が見つからないと警戒度+10。外出1回につき1度だけです。
+等待押送	Awaiting escort	護送待ち
+交战时耗尽体力会中断当前动作。体力逐步恢复后可以尝试逃离。体力超过上限的一半前，拘束盒追上你仍可押送。	Running out of stamina in combat interrupts your action. You can try to flee as stamina returns. A restraint box can still escort you if it catches you before stamina exceeds half.	戦闘中に体力が尽きると行動が中断します。回復に応じて逃走できます。体力が半分を超える前に拘束ボックスに追いつかれると護送されます。
+先收紧牵扯型装备，给震动装备充电并重新开启。	First, tighten tension gear, recharge vibrating gear and turn it on.	まず牽引型装備を締め、振動装備を充電して再起動します。
+再根据你的动作限制相应部位。追加装备会消耗库存。	Then restrict the limbs you used. Added gear consumes stock.	次に行動に応じて部位を制限します。装備の追加は在庫を消費します。
+随后优先没收一件随身或附近的道具，再检查拘束具的锁和松紧。不会搜查空间背包。	Confiscate one carried or nearby item first, then check locks and tightness. The spatial pack is exempt.	携帯中か付近の道具を1つ没収し、鍵と締め具合を調べます。空間バッグは対象外です。
+低位断钩底座	Broken low hook base	低い破損フックの台座
+ · 限 1 件，可装入墙缝	 · 1 item, stashable in cracks	・1個まで、壁の隙間に収納可
+ · 限 1 件，仅可携带	 · 1 item, carry only	・1個まで、携帯のみ
+地图标记	Map markers	地図マーカー
+鼠标中键	Middle mouse	マウス中ボタン
+鼠标侧键 1	Mouse 4	マウス側面1
+鼠标侧键 2	Mouse 5	マウス側面2
+该键已用于「%s」	Already assigned to “%s”	「%s」に割り当て済みです
+普通标记	Marker	通常マーカー
+炮塔	Turret	砲台
+房间卡	Keycard	カードキー
+重要物品	Key item	重要物品
+待探索	Unexplored	未探索
+删除标记	Delete marker	マーカーを削除
+松开确认	Release to confirm	離して決定
+检查了替身	Decoy inspected	身代わりを検査
+靠近检查	Approaching to inspect	接近して検査
+趴下	Lie prone	伏せる
+K9 存档版本不兼容	Incompatible K9 save version	K9セーブのバージョンが非対応です
+ %d 秒	 %d s	 %d秒
+ · 脚趾自由且能碰到手部时，可辅助挣扎	 · Free toes can assist struggles if they reach your hands	・自由な足指が手に届くと抵抗を補助
+%02d:%02d\n快感获取、体力上限、移速 -50%%\n体术伤害 -50%%，攻击间隔 +50%%	%02d:%02d\nPleasure gain, max stamina and speed −50%%\nPhysical damage −50%%, attack interval +50%%	%02d:%02d\n快感上昇量・体力上限・移動速度 -50%%\n体術ダメージ -50%%、攻撃間隔 +50%%
+\n临时耐受 %s · %02d 秒\n快感获取额外 -%d%%	\nTolerance %s · %02d s\nPleasure gain −%d%% more	\n一時耐性 %s・%02d秒\n快感上昇量をさらに -%d%%
+ · 灵巧 +%d	 · DEX +%d	・器用さ +%d
+ · 力量 +%d	 · STR +%d	・筋力 +%d
+ · 湿紧	 · Wet rope	・濡れ締まり
+预设	Sets	セット
+天赋预设	Talent presets	才能プリセット
+当前配点	Current build	現在の配分
+分配好敏感度后可保存预设	Allocate sensitivity before saving a preset.	感度を配分すると保存できます
+当前进度无法使用这套预设	Unavailable with current progress	現在の進行度では使えません
+不可用	N/A	使用不可
+力量 %d　 灵巧 %d　 法力 %d　　 技能 %d　 法术 %d	STR %d　 DEX %d　 MAG %d　　 Skills %d　 Spells %d	筋力 %d　器用さ %d　魔力 %d　スキル %d　魔法 %d
+%s %d 级	%s Lv. %d	%s Lv.%d
+足部受限	Feet restricted	足を拘束中
+脚趾受限	Toes restricted	足指を拘束中
+需启用 K9	Enable K9	K9が必要
+Windows 便携存档、地图标记、屏幕水痕	Portable saves on Windows, map markers and screen splashes	Windows携帯セーブ、地図マーカー、画面の水滴
+K9 收押模组	K9 custody mod	K9収容MOD
+修复口部状态、安检与呼吸法，反馈简介乱码	Oral status, security and breathing fixes, description encoding report	口の状態・保安検査・呼吸法の修正、説明文の文字化け報告
+长按标记 · 点图标追踪	Hold to mark · Tap icon to track	長押しで配置・タップで追跡
+中键标记 · 长按选类型	Middle-click to mark · Hold for type	中クリックで配置・長押しで種類選択
+ · 轻型	 · Light	・軽量
+K9   /   特殊结局	K9   /   Special ending	K9　/　特殊エンド
+要在这里结束本局吗？	End this run here?	ここで終了しますか？
+特殊口球、前爪套和后爪套都已上锁。\n继续游戏后，只有重新满足条件才会再次提示。	The special gag and both pairs of paw covers are locked.\nIf you continue, this prompt returns only when the conditions are met again.	特殊ギャグと前後の足カバーがすべて施錠されています。\n続ける場合、再び条件を満たすまで表示されません。
+返回标题不计撤离，不会自动存档。已有存档保留。	Returning to the title grants no escape and does not autosave. Existing saves remain.	タイトルに戻ると脱出扱いにならず、自動保存もありません。既存のセーブは残ります。
+结束并返回标题	End and return to title	終了してタイトルへ
+无法加载标题画面，请继续游戏。	Could not load the title screen. Continue playing.	タイトルを読み込めません。ゲームを続けてください。
+Ⅰ · 原版开局，警戒 50～99 时 K9 入池	I · Standard start. K9 gear at alert 50–99	Ⅰ・通常開始、警戒度50～99でK9が候補に追加
+Ⅱ · K9 开局，普通马具口球，警戒 50～99 时入池	II · K9 start, standard harness gag. K9 gear at alert 50–99	Ⅱ・K9開始、通常ハーネスギャグ、警戒度50～99で候補に追加
+Ⅲ · K9 开局，马具口球一半为特殊款，铁男收押可配 Plus	III · K9 start, 50% special harness gag. Iron Man may issue Plus gear	Ⅲ・K9開始、ハーネスギャグの半数が特殊型。鉄男の収容でPlus配給あり
+与「%s」互斥，请先取消该条例	Conflicts with “%s”. Disable that rule first.	「%s」と併用できません。先にその条例を解除してください
+与「K9 收押」互斥，请先关闭 K9	Conflicts with K9 custody. Disable K9 first.	K9収容と併用できません。先にK9を解除してください
+挣扎或滑脱降至 1 点，再用推车低位钩	Struggle or slip to 1, then use the cart's low hook	抵抗かすり抜けで残り1にし、台車の低いフックを使う
+（需解锁）	 (unlock first)	（要解錠）
+已松开 · 先解锁，再用推车低位钩	Loose · Unlock, then use the cart's low hook	緩み済み・解錠して台車の低いフックを使う
+面向	Facing 	正面を向ける
+背对	Back to 	背を向ける
+已松开 · 坐、蹲或爬行，	Loose · Sit, crouch or crawl, 	緩み済み・座る、しゃがむ、または四つん這いで、
+推车低位钩	Cart's low hook	台車の低いフック
+推车断钩底座	Broken cart hook base	台車の破損フックの台座
+借低位挂钩卸下了	Removed with the low hook	低いフックで外した
+前爪　%s\n后爪　%s\n尾部　%s\n口部　%s	Front paws  %s\nHind paws  %s\nTail  %s\nMouth  %s	前足　%s\n後足　%s\n尻尾　%s\n口　%s
+点击放大 · 再次点击或 Esc 收起	Tap to zoom · Tap again or press Esc to close	タップで拡大・再タップかEscで閉じる
+跪姿	Kneeling	膝立ち
+轻型	Light	軽量
+ · 锁	 · Locked	・施錠
+特殊	Special	特殊
+卸下前爪套 Plus	Remove Plus front mitts	前足カバーPlusを外す
+卸下后爪套 Plus	Remove Plus hind boots	後足カバーPlusを外す
+背部	Back	背中
+空间不足，无法趴下	Not enough room to lie prone	伏せるスペースがありません
+体力需超过一半	Stamina must exceed half	体力が半分を超える必要があります
+体力需恢复至 %s 点	Recover %s stamina first	体力を%sまで回復してください
+后爪套限制站立	Hind boots prevent standing	後足カバーで立てません
+K9 前爪套	K9 front mitts	K9前足カバー
+K9 后爪套	K9 hind boots	K9後足カバー
+K9 尾巴	K9 tail	K9尻尾
+脚趾自由时，可用脚上的工具解开能碰到的手部拘束。脚趾敏感度 +1。	With free toes, use tools held by your feet on reachable hand restraints. Toe sensitivity +1.	足指が自由なら、足の道具で届く手の拘束を解けます。足指の感度+1。
+脚趾自由且能碰到手部时，挣扎的基础力量和灵巧翻倍。脚趾敏感度再 +1。	If your free toes reach your hands, base STR and DEX double during struggles. Toe sensitivity +1 more.	自由な足指が手に届くと、抵抗時の基礎筋力と器用さが倍になります。足指の感度がさらに+1。
+堵嘴但呼吸顺畅时，体力恢复 +12.5%。	+12.5% stamina regen when gagged but breathing freely.	口を塞がれていても呼吸が楽なら体力回復+12.5%。
+堵嘴但呼吸顺畅时，加成不减。「呼吸不畅」时，呼吸法失效。	Keep the full bonus when gagged and breathing freely. Labored breathing disables this skill.	口を塞がれても呼吸が楽なら効果を維持します。呼吸困難では呼吸法が無効です。
+粗面借力	Rough surface	粗い面の利用
+防滑借力	Non-slip grip	滑り止めの利用
+挡边借力	Edge grip	縁の利用
+10 点可坐起、挪动和借力	10 pts to sit, shuffle or brace	10点で起き上がり・ずり移動・支点利用
+20% 可挣扎、滑脱、用工具和开箱	20% to struggle, slip, use tools or open containers	20%で抵抗・すり抜け・道具使用・開箱
+35% 可起身慢走、跳跃、攻击和施法	35% to stand, walk slowly, jump, attack or cast	35%で立つ・低速歩行・跳躍・攻撃・詠唱
+体力过半可正常行走和加速	Above half stamina to walk normally and sprint	体力が半分を超えると通常歩行・加速
+挣扎力量 +3	Struggle STR +3	抵抗の筋力 +3
+滑脱灵巧 +2	Slip DEX +2	すり抜けの器用さ +2
+滑脱灵巧 +3	Slip DEX +3	すり抜けの器用さ +3
+滑脱门槛 −8 个百分点，解开耗时 +25%	Slip threshold −8 pts, untying time +25%	すり抜けのしきい値 −8ポイント、解く時間 +25%
+体力恢复速度降低 40%，高潮声降为中声	Stamina regen −40%, climax noise reduced to medium	体力回復速度が40%低下し、絶頂時は中音
+力竭时仍可转向。体力恢复到 10 点可坐起、挪动和借力。达到上限的 20%（至少 10 点）可挣扎、滑脱、用工具和开箱。达到 35% 可站起、蹲下、慢走、跳跃、攻击和施法	You can still turn when exhausted. At 10 stamina, sit up, shuffle or brace. At 20% (at least 10), struggle, slip, use tools or open containers. At 35%, stand, crouch, walk slowly, jump, attack or cast	疲労時も方向転換できます。体力10で起き上がり・ずり移動・支点利用、20%（最低10）で抵抗・すり抜け・道具使用・開箱、35%で立つ・しゃがむ・低速歩行・跳躍・攻撃・詠唱が可能です
+替身留在原地 90 秒。敌人同时看见你和替身时，优先追踪较近的目标。	Leaves a decoy for 90 s. Enemies that see you both chase the closer target.	その場に90秒間身代わりを残します。敵は両方を見つけると近い方を追います。
+替身持续 120 秒。敌人同时看见你和替身时，优先追踪较近的目标。	Decoy lasts 120 s. Enemies that see you both chase the closer target.	身代わりが120秒間持続します。敵は両方を見つけると近い方を追います。
+锁上	Lock	施錠
+收紧	Tighten	締める
+调高	Increase	強める
+没收	Confiscate	没収
+追加	Add	追加
+发现了你 · 	Spotted · 	発見・
+扫描目标。	Scanning target.	対象をスキャン中。
+核对随身物品。	Checking carried items.	所持品を確認中。
+检查完毕 · 	Inspection complete · 	検査完了・
+ 秒内免检	 s without checks	秒間検査免除
+收紧 %d 件装备	Tightened %d restraints	拘束具を%d個締め直した
+已收紧。	Tightened.	締め直し完了。
+充电完成。	Recharged.	充電完了。
+检查拘束具。	Checking restraints.	拘束具を確認中。
+地面积水	Puddle	水たまり
+防滑地垫	Non-slip mat	滑り止めマット
+低位	Low	低
+中位	Middle	中
+高位	High	高
+低、中位	Low, middle	低・中
+中、高位	Middle, high	中・高
+低、中、高位	Low, middle, high	低・中・高
+硬棱	Hard edge	硬い縁
+粗面	Rough surface	粗い面
+防滑边	Rubber edge	滑り止めの縁
+挡边	Lip	折り返し

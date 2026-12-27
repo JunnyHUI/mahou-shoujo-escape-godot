@@ -522,6 +522,13 @@ func _refresh_target(layout_changed := false) -> void:
 	condition.method = METHODS[int(slip_board.visible)]
 	condition.display(binding, live and inspector.body.binding_at(target_slot) != binding)
 	caption.text = ("" if live else "练习 · ") + str(inspector.full_names_by_point[target_slot])
+	if live and inspector.body.binding_at(target_slot) == binding:
+		var support := inspector.actor.environment_at(target_slot)
+		if slip_board.visible and support.y:
+			caption.text += tr(" · 灵巧 +%d") % support.y
+		elif not slip_board.visible and support.x:
+			caption.text += tr(" · 力量 +%d") % support.x
+		if binding.wet_left > 0.0: caption.text += tr(" · 湿紧")
 	gear_mark.tooltip_text = level
 	gear_mark.accessibility_name = level
 	gear_mark.queue_redraw()
@@ -541,6 +548,7 @@ func _refresh_target(layout_changed := false) -> void:
 	_refresh_tabs(layout_changed)
 
 func _show_drain(rate: float) -> void:
+	if live: rate *= inspector.actor.escape.effort_factor()
 	drain.text = "−%s/s" % String.num(rate * inspector.body.stamina_cost_factor, 2).trim_suffix(".0")
 	drain.tooltip_text = "持续滑脱消耗体力" if slip_board.visible else "持续挣扎消耗体力"
 	drain.accessibility_name = drain.tooltip_text + " " + drain.text
@@ -575,6 +583,7 @@ func _refresh_target_picker() -> void:
 			damage_factor.show()
 
 func _switch_target(index: int) -> void:
+	if live and inspector.actor.recovery_stage() < inspector.actor.Recovery.ACTION: return
 	var point: StringName = target_picker.get_item_metadata(index)
 	if point == target_slot or not inspector.body.arm_struggle_choices(inspector.actor.struggle_strength_at).has(point):
 		return
@@ -583,6 +592,10 @@ func _switch_target(index: int) -> void:
 func _refresh_tabs(layout_changed := false) -> void:
 	if not shade.visible or not binding:
 		return
+	var blocked := live and inspector.actor.recovery_stage() < inspector.actor.Recovery.ACTION
+	if target_picker.disabled != blocked:
+		target_picker.disabled = blocked
+		layout_changed = true
 	var same_target := not live or inspector.body.binding_at(target_slot) == binding
 	var removable := live and same_target and inspector.actor.escape.can_choose_qte_method(target_slot, Binding.Method.UNTIE)
 	if untie.visible != removable:
@@ -611,7 +624,7 @@ func _wire_focus() -> void:
 		if not button.disabled:
 			controls.append(button)
 	if untie.visible: controls.append(untie)
-	if target_picker.visible:
+	if target_picker.visible and not target_picker.disabled:
 		controls.append(target_picker)
 	controls.append(_active_board())
 	if settings.visible:
@@ -721,7 +734,7 @@ func _refresh_slip_result(slip: Slip) -> void:
 			_show_drain(inspector.actor.escape.FINISH_DRAIN)
 			_show_result(Binding.STATE_NAMES[stage])
 		else:
-			_show_result("任一耐久 ≤ %d%% 可滑脱" % roundi(100 * Binding.slip_threshold(slip.dexterity)))
+			_show_result("任一耐久 ≤ %d%% 可滑脱" % roundi(100 * slip.binding.effective_slip_threshold(slip.dexterity)))
 		result.add_theme_color_override("font_color", Board.MINT if stage >= Binding.State.LOOSE else Board.CORAL)
 	else:
 		_show_drain(Slip.STAMINA_RATE)

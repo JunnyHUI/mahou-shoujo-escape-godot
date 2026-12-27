@@ -105,12 +105,15 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 	for point in rows:
 		var row = rows[point]
 		if not row is Dictionary or not row.get("kind") is int: return false
+		if row.has("wet_left"):
+			if Binding.TYPES.get(row.kind,{}).get("family") != Binding.Family.ROPE: return false
+			if not row.wet_left is float or not (row.wet_left > 0.0 and row.wet_left <= Binding.WET_SECONDS): return false
 		if row.kind == Binding.Kind.ANKLE_STOCKS and (point != &"ankle" or rows.has(Binding.SUIT_FRONT)): return false
 		if point == &"armbinder" and section.has("upper_rope") and methods.y != Binding.sleeve_back(row.kind): return false
 		if row.has("liner"):
 			var liner: Variant = row.liner
 			if row.kind != Binding.Kind.PRAYER_ARMBINDER or not liner is Dictionary: return false
-			if liner.get("kind") != Binding.Kind.ARMBINDER or liner.has("liner") or liner.get("zipper_open",false): return false
+			if liner.get("kind") != Binding.Kind.ARMBINDER or liner.has("liner") or liner.has("wet_left") or liner.get("zipper_open",false): return false
 			if not liner.get("level") is int or not liner.get("advanced") is bool or not liner.get("worn_fit") is Vector2: return false
 			if not liner.get("has_lock") is bool or not liner.get("oiled_slips") is int: return false
 			for field in ["durability","max_durability","slip_durability","slip_max_durability"]:
@@ -212,6 +215,8 @@ static func _can_restore(data: Dictionary) -> bool:
 		if not data.get(section) is Dictionary or not data[section].has_all(REQUIRED[section]):
 			return false
 	if not data.shift.timers is Dictionary: return false
+	if not data.shift.timers.get("_summon_for_custody", false) is bool: return false
+	if not data.shift.timers.get("_missing_reported", false) is bool: return false
 	var origin: Variant = data.shift.timers.get("_dispatch_origin")
 	if origin != null and (not origin is Vector2 or not origin.is_finite()): return false
 	var capsules = data.shift.get("capsules", [])
@@ -252,6 +257,7 @@ static func _can_restore(data: Dictionary) -> bool:
 	if not a.effects is Dictionary: return false
 	var count = a.effects.get("climax_count", 0)
 	if not count is int or count < 0: return false
+	if not preload("res://player/pleasure.gd").valid_tolerance(a.effects): return false
 	if not _valid_bindings(a,a.wear) or not _valid_bindings(data.shift,data.shift.loadout):
 		return false
 	for rows in [a.wear, data.shift.loadout]:
@@ -399,11 +405,14 @@ static func _can_restore(data: Dictionary) -> bool:
 	var destroyed = data.shift.get("destroyed",0)
 	if not destroyed is int or destroyed < 0: return false
 	var pulling := false
+	if not preload("res://factory/field_inspection.gd").valid(data.shift): return false
 	if data.shift.has("iron_support") and not preload("res://factory/iron_support.gd").valid(data.shift.iron_support,data.shift.units): return false
 	var wait = data.shift.timers.get("special_wait",0.0)
 	if not wait is float or not is_finite(wait) or wait < 0.0 or wait > 2.0: return false
 	for unit in data.shift.units:
 		if not unit is Dictionary or not Turret.valid_dazzle(unit) or not unit.get("cargo",[]) is Array: return false
+		var memory = unit.get("retaliate_left",0.0)
+		if not memory is float or not is_finite(memory) or memory < 0.0 or memory > 60.0 or not unit.get("decoy_checked",false) is bool: return false
 		if not unit.get("direct_chase",false) is bool or (unit.get("direct_chase",false) and unit.get("provoked_chase")!=true): return false
 		if unit.has("iron"):
 			if boss_found or unit.kind != Turret.Kind.BOX or not preload("res://factory/iron.gd").valid_state(unit.iron,w.doors.size()): return false

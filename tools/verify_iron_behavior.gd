@@ -71,9 +71,11 @@ func _sight(e,p,b) -> void:
 	for i in 9: b._physics_process(DT)
 	check(b.mode==b.Mode.CHASE and b.sees_actor() and b.attack_wait>59,"cover ends without cancelling chase or resetting recovery")
 	e._place_decoy(MID+Vector2(42,1))
+	b._physics_process(DT)
+	check(not b.pursuing_decoy and b.last_seen==p.global_position,"visible closer player keeps aggro")
 	var changes := 0
 	for i in 30:
-		e.decoy.global_position = MID+Vector2(42 if i%2==0 else -42,1)
+		e.decoy.global_position = MID+Vector2(32 if i%2==0 else -32,1)
 		var before: bool = b.pursuing_decoy
 		b._physics_process(DT)
 		if before!=b.pursuing_decoy: changes+=1
@@ -82,8 +84,9 @@ func _sight(e,p,b) -> void:
 	check(Slots._can_restore(snapshot),"save during flicker")
 	for i in 16: b._physics_process(DT)
 	check(not b.pursuing_decoy and b.last_seen==p.global_position,"sustained loss allows retarget")
-	e.decoy.global_position = MID+Vector2(42,1)
+	e.decoy.global_position = MID+Vector2(32,1)
 	b._physics_process(DT)
+	check(b.pursuing_decoy,"closer visible decoy attracts again")
 	e._dismiss_decoy()
 	b._physics_process(DT)
 	check(not b.pursuing_decoy,"expired decoy releases immediately")

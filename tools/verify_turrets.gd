@@ -111,16 +111,19 @@ func _shoot(stage, e) -> void:
 	check(p.body._worn.is_empty() and gun.rounds.is_empty() and not gun.firing and gun.stock == 3, "turret: closing door intercepts fired round")
 	p.global_position = near_door
 	e._place_decoy()
-	p.global_position = door.to_global(Vector2(19, -12 * side))
+	p.global_position = near_door + Vector2.RIGHT * (23 if door.to_local(start).x <= -4 else -23)
 	gun._physics_process(1.0)
-	check(gun.pursuing_decoy and gun.last_seen.is_equal_approx(near_door), "turret: decoy priority")
+	check(gun.sees_actor() and gun.pursuing_decoy and gun.last_seen.is_equal_approx(near_door), "turret: nearer decoy priority")
 	gun._physics_process(0.6)
 	check(gun.stock == 2 and gun.firing, "turret: decoy costs one round")
 	gun._physics_process(0.15)
 	check(gun.rounds.is_empty() and p.body._worn.is_empty(), "turret: projection intercepts shot")
-	e.decoy.free()
-	e.decoy = null
+	p.global_position = door.to_global(Vector2(19, -12 * side))
+	e.decoy.global_position = p.global_position + start.direction_to(p.global_position) * 1.5
 	gun._physics_process(0.45)
+	check(gun._sees(e.decoy.global_position), "turret: farther decoy still in sight")
+	check(not gun.pursuing_decoy and gun.last_seen.is_equal_approx(p.global_position), "turret: nearer player wins")
+	e._dismiss_decoy()
 	check(not gun.firing and gun.stock == 2 and gun.warning_left > 0, "turret: new target requires fresh lock")
 	gun._physics_process(0.6)
 	check(gun.firing and gun.stock == 1 and gun.rounds.size() == 1, "turret: first shot starts burst")
