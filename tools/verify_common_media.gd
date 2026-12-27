@@ -26,6 +26,7 @@ func run() -> void:
 	for i in data.world.boxes.size():
 		check(data.world.boxes[i].loot == restored.world.boxes[i].loot, "restore box contents")
 	compare_rolls(scene)
+	check_empty_room_fallback(scene)
 	unload_current_scene()
 	await process_frame
 	print("COMMON MEDIA ",checks," checks ",errors," errors")
@@ -64,24 +65,64 @@ func compare_rolls(scene) -> void:
 func identity(item) -> Array:
 	return [item.display_name,item.rarity,item.key_for,item.supply_id,item.document_id,item.recording_id]
 
-# The table is the only place these numbers live: a point gives its own row, the middle of a segment the
-# average of its two ends, and past the last point both are zero. The second table is a legal one of a
-# different shape, so a rate written into the code instead of read from the table would show.
+# One row of the table as a rate, in the unit catalog.gd uses.
+func media_point(step: Array) -> Vector2:
+	return Vector2(step[1],step[2])/10000.0
+
+# The table read as its own spec: a row gives its own rate, a straight line joins two rows, the first row
+# holds from alert 0 down, and nothing drops past the last row. A rate written into the code instead of
+# read from the table, or a joint taken one alert off, parts company here.
+func media_spec(steps: Array, alert: int) -> Vector2:
+	if alert >= steps.back()[0]: return Vector2.ZERO
+	if alert <= steps[0][0]: return media_point(steps[0])
+	for i in range(1,steps.size()):
+		var high: Array = steps[i]
+		if alert >= high[0]: continue
+		var low: Array = steps[i-1]
+		return media_point(low)+(media_point(high)-media_point(low))*((alert-low[0])/float(high[0]-low[0]))
+	return Vector2.ZERO
+
+# Every alert a table says something about: each row, one alert either side of a joint, mid-segment, alert 0
+# and -1, and past the last row.
+func media_alerts(steps: Array) -> Array:
+	var alerts: Array = [-1, 0, steps.back()[0]+1, 100]
+	for step: Array in steps: alerts.append(step[0])
+	for i in range(1,steps.size()):
+		var low: Array = steps[i-1]
+		var high: Array = steps[i]
+		alerts.append(high[0]-1)
+		if i < steps.size()-1: alerts.append(high[0]+1)
+		var middle: int = (low[0]+high[0])/2
+		if middle*2 == low[0]+high[0]: alerts.append(middle)
+	return alerts
+
+# The table is the only place these numbers live. The other three are legal tables of shapes the shipped one
+# does not have: another two rows, the shortest table of two rows only, and one column kept at zero while the
+# other falls to zero.
 func check_media_rates() -> void:
 	var kept: Array = Catalog.COMMON_MEDIA
-	for steps: Array in [kept,[[0,5000,2500],[30,3000,1500],[100,0,0]]]:
+	for steps: Array in [kept,[[0,5000,2500],[30,3000,1500],[100,0,0]],[[0,3000,2000],[60,0,0]],[[0,0,2000],[40,0,500],[80,0,0]]]:
 		Catalog.COMMON_MEDIA = steps
-		for step: Array in steps:
-			var own := Vector2(step[1],step[2])/10000.0
-			check(Catalog.common_media(step[0]).is_equal_approx(own),"media odds at alert %d" % step[0])
-		for i in range(1,steps.size()):
-			var low: Array = steps[i-1]
-			var high: Array = steps[i]
-			var middle: int = (low[0]+high[0])/2
-			if middle*2 != low[0]+high[0]: continue
-			var between := (Vector2(low[1],low[2])+Vector2(high[1],high[2]))/20000.0
-			check(Catalog.common_media(middle).is_equal_approx(between),"media odds inside a segment, alert %d" % middle)
-		var last: int = steps.back()[0]
-		check(Catalog.common_media(last+1) == Vector2.ZERO,"media odds past the last point")
+		for alert: int in media_alerts(steps):
+			check(Catalog.common_media(alert).is_equal_approx(media_spec(steps,alert)),"media odds at alert %d" % alert)
+		check(Catalog.common_media(steps.back()[0]+1) == Vector2.ZERO,"media odds past the last point")
 		check(Catalog.common_media(100) == Vector2.ZERO,"media odds at alert 100")
+	Catalog.COMMON_MEDIA = kept
+
+# A room with no common paper of its own drops one of the two first common forms in items.json. The room is
+# taken from the scene and the odds are forced to a certain drop, so only the candidate list decides.
+func check_empty_room_fallback(scene) -> void:
+	var kept: Array = Catalog.COMMON_MEDIA
+	Catalog.COMMON_MEDIA = [[0,10000,0],[100,0,0]]
+	var first: Array = Catalog.ids("paper").filter(func(id): return Catalog.rarity(id) == Loot.Item.Rarity.COMMON).slice(0,2)
+	var boxes := {}
+	for box in scene.containers:
+		if box.kind != "safe" and box.passcode.is_empty() and not scene.card_rooms.has(box.room) and Catalog.local("paper",box.room,Loot.Item.Rarity.COMMON).is_empty():
+			boxes[box.room] = box
+	check(not boxes.is_empty(),"a room with no common paper of its own still has an ordinary box")
+	for room: String in boxes:
+		var box = boxes[room]
+		box.loot.clear()
+		Loot._add_common_media([box],scene.card_rooms,0,7)
+		check(box.loot.size() == 1 and box.loot[0].document_id in first,"a room without papers drops one of the two first common forms: %s got %s" % [room,box.loot.map(func(item): return item.document_id)])
 	Catalog.COMMON_MEDIA = kept
