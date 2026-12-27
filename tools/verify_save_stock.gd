@@ -290,8 +290,16 @@ func check_damage() -> void:
 		"records short": func(saved): saved.items.records.pop_back(),
 		"huge item id": func(saved): saved.items.initial[0].append(9223372036854775807),
 		"k9 not a dictionary": func(saved): saved.k9 = 1,
-		"k9 version not an int": func(saved): saved.k9 = {"version": "2"}}
+		"k9 version not an int": func(saved): saved.k9 = {"version": "2"},
+		"unknown document": func(saved): saved.items.records.filter(func(row): return row[9] == &"")[0][8] = &"no_such_file",
+		"ground entry lacks a position": func(saved): saved.items.ground[0].resize(1),
+		"crevice entry lacks a height": func(saved): saved.items.sites[0].resize(1)}
 	check(Slots._can_restore(data), "damage: intact save")
+	# A listed document is accepted whether its ID was stored as String or StringName.
+	for id: Variant in [Loot.FILES[0][0], String(Loot.FILES[0][0])]:
+		var listed := data.duplicate(true)
+		listed.items.records[0][8] = id
+		check(Slots._can_restore(listed), "damage: listed document as " + type_string(typeof(id)))
 	if not data.has("scene_seed") or not data.items.has("initial"): return check(false, "damage: save lacks the stock list")
 	for label in edits:
 		var saved := data.duplicate(true)
