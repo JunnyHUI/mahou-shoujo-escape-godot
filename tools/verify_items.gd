@@ -2,7 +2,7 @@ extends SceneTree
 
 # Checks items/items.json and the item lists in factory/rooms.json.
 # Reads the files directly, so a broken table is named here instead of failing somewhere in the game.
-# Every weight in the table is the same, so uneven draws are checked against an edited copy of the table.
+# The uneven case is checked on an edited copy of the table, whatever the shipped weights are.
 const RoomsCheck := preload("res://tools/verify_rooms.gd")
 const ITEMS := "res://items/items.json"
 const ROOMS := "res://factory/rooms.json"
@@ -127,7 +127,7 @@ func problems(table, rooms) -> Array[String]:
 		var stocked: bool = row.get("kind") == "tool" or (row.get("kind") == "general" and not row.has("once"))
 		if not stocked or row.rarity > 2: found.append("star_pool 里的 %s 不是可造的普通或罕见物品" % str(id))
 		if pool.count(id) > 1: found.append("star_pool 重复 " + str(id))
-	# weight has no default: every row that some draw reads writes it, and no other row does.
+	# Every row a draw can pick writes weight; no other row does.
 	for id: String in rows:
 		var drawn: bool = rows[id].kind in ["tool", "paper"] or id in pool
 		if drawn != rows[id].has("weight"): found.append("%s %s weight" % [id, "缺少" if drawn else "不该写"])

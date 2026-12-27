@@ -77,7 +77,7 @@ static func rooms_of(id: StringName) -> Array:
 static func weights(list: Array) -> Array:
 	return _read_only(list.map(_weight))
 
-# There is no default: a drawn row without a weight is named here, then fails.
+# Name the missing row before the read fails, so the error points at it.
 static func _weight(id: StringName) -> Variant:
 	var row: Dictionary = _rows[id]
 	if not row.has("weight"): push_error("items.json: %s 缺少 weight" % id)
