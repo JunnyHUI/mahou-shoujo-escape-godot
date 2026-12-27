@@ -602,8 +602,9 @@ static func _read(file: String) -> Dictionary:
 	if not K9Save.decode(data): return {"error":"存档数据异常"}
 	if not data.debug is bool or not data.seed is int or not _can_restore(data):
 		return {"error":"存档数据异常"}
+	# Only an older version wrote such a save, so the player may replace it; the file is kept aside.
 	if not data.has("scene_seed") and not OldSaves.readable():
-		return {"error":"存档版本不兼容","incompatible":true}
+		return {"error":"存档版本不兼容","incompatible":true,"outdated":true}
 	if data.debug and not BuildMode.allows_tools():
 		return {"error":"无法读取调试存档"}
 	return {"data":data,"digest":digest}

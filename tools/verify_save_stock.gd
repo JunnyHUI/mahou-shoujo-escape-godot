@@ -253,10 +253,14 @@ func check_changed_tables() -> void:
 	damaged.world.boxes[0] = 1
 	Slots._write_temp(Slots.path(2), damaged)
 	check(Slots.read(2).get("error") == "存档数据异常", "changed tables: damaged old save")
-	# Saves that list their own stock are not affected.
+	# Saves that list their own stock are not affected. The refused run can be replaced, and its file is kept.
 	var stage = await start(11)
 	var before := world(stage)
+	var old := FileAccess.get_sha256(Slots.path(1))
 	check(Slots.write(1, State.capture(stage)), "changed tables: write")
+	var folder := Slots.path(1).get_base_dir()
+	var aside := Array(DirAccess.get_files_at(folder)).filter(func(name): return name.begins_with(Slots.path(1).get_file() + ".bad."))
+	check(aside.any(func(name): return FileAccess.get_sha256(folder.path_join(name)) == old), "changed tables: old file lost")
 	stage = await reload("changed tables, new format")
 	if stage: same(before, world(stage), "changed tables, new format")
 	Catalog._rows = kept_rows
@@ -293,6 +297,9 @@ func check_overwrite() -> void:
 		var saved := data.duplicate(true)
 		cases[label][0].call(saved)
 		var path := Slots.path(slot)
+		# A reused user directory still holds the files set aside last time.
+		for name in DirAccess.get_files_at(path.get_base_dir()):
+			if name.begins_with(path.get_file() + ".bad."): DirAccess.remove_absolute(path.get_base_dir().path_join(name))
 		Slots._write_temp(path, saved)
 		if label == "format version":
 			var file := FileAccess.open(path, FileAccess.READ_WRITE)
