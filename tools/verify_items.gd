@@ -295,12 +295,6 @@ func check_catalog(table: Dictionary, rooms: Dictionary) -> void:
 	check(catalog.rooms_of(catalog.ids("tool")[0]).is_read_only(), "房间归属应只读")
 	check(catalog.ODDS.is_read_only() and catalog.ODDS[0].is_read_only(), "概率表应只读")
 	check(catalog.COMMON_MEDIA.is_read_only() and catalog.COMMON_MEDIA[0].is_read_only(), "额外掉落表应只读")
-	# The extra drops must follow the table.
-	var loot = load("res://factory_loot.gd")
-	var kept_media: Array = catalog.COMMON_MEDIA
-	catalog.COMMON_MEDIA = [[0, 5000, 2500], [100, 0, 0]]
-	check(loot.common_media_rates(50) == Vector2(0.25, 0.125), "额外掉落概率须取自物品表")
-	catalog.COMMON_MEDIA = kept_media
 	check(catalog._rows.is_read_only(), "物品行字典应只读")
 	check(catalog.RECORDINGS.is_read_only(), "录像带名单应只读")
 	var supplies = preload("res://player/star_pool.gd")

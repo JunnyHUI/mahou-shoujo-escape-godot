@@ -575,6 +575,10 @@ static func _can_restore(data: Dictionary) -> bool:
 		return data.has("action") and data.action.has("tool") and data.action.method == Binding.Method.PICK
 	return true
 
+# A run this version will not load. Its file is left alone; only an older one may be replaced.
+static func _incompatible(outdated: bool) -> Dictionary:
+	return {"error":"存档版本不兼容","incompatible":true,"outdated":outdated}
+
 static func _read(file: String) -> Dictionary:
 	if not FileAccess.file_exists(file):
 		return {}
@@ -594,7 +598,7 @@ static func _read(file: String) -> Dictionary:
 	if not is_same(data.get("layout_revision"),LAYOUT):
 		# Only a run from an older layout may be overwritten. Anything else may belong to a newer game.
 		var revision: Variant = data.get("layout_revision",0)
-		return {"error":"存档版本不兼容","incompatible":true,"outdated":revision is int and revision < LAYOUT}
+		return _incompatible(revision is int and revision < LAYOUT)
 	if not data.id is String or data.id.length() != 32 or not data.time is String or not data.room is String:
 		return {"error":"存档信息异常"}
 	if data.get("k9") is Dictionary and data.k9.get("version") is int and data.k9.version != K9Save.VERSION:
@@ -604,7 +608,7 @@ static func _read(file: String) -> Dictionary:
 		return {"error":"存档数据异常"}
 	# Only an older version wrote such a save, so the player may replace it; the file is kept aside.
 	if not data.has("scene_seed") and not OldSaves.readable():
-		return {"error":"存档版本不兼容","incompatible":true,"outdated":true}
+		return _incompatible(true)
 	if data.debug and not BuildMode.allows_tools():
 		return {"error":"无法读取调试存档"}
 	return {"data":data,"digest":digest}

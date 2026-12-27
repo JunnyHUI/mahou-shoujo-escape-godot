@@ -37,6 +37,25 @@ static var PLACEMENT_WEIGHTS := _percent(_table.chances.placement)
 # Extra common media: [alert, paper, tape] points in ten-thousandths, straight lines between them.
 static var COMMON_MEDIA: Array = _table.chances.common_media
 
+# Independent chances for a common document and a common recording at this alert, from the points
+# above: each point gives its own row, zero past the last one.
+static func common_media(alert: int) -> Vector2:
+	var steps := COMMON_MEDIA
+	for i in range(1, steps.size()):
+		var high: Array = steps[i]
+		if alert >= high[0]: continue
+		var low: Array = steps[i-1]
+		var from := _media_point(low)
+		var to := _media_point(high)
+		var span := float(high[0] - low[0])
+		# Scaling what is left, not lerping, keeps a fall to zero bit-identical to 0.04.
+		if to == Vector2.ZERO: return from * (high[0] - maxi(low[0], alert)) / span
+		return from.lerp(to, maxi(0, alert - low[0]) / span)
+	return Vector2.ZERO
+
+static func _media_point(step: Array) -> Vector2:
+	return Vector2(step[1] / 10000.0, step[2] / 10000.0)
+
 # Ids of one kind, in file order.
 static func ids(kind: String) -> Array:
 	return _read_only(_rows.keys().filter(func(id): return _rows[id].kind == kind))

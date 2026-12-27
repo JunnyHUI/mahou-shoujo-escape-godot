@@ -159,22 +159,9 @@ static func exit_safe(bins:Array)->Fixture:
 		if box.room==Rooms.MONITOR and box.kind=="safe" and box.passcode.is_empty(): return box
 	return null
 
-# Independent chances for a common document and a common recording, respectively.
-static func common_media_rates(alert:int)->Vector2:
-	var steps:=Catalog.COMMON_MEDIA
-	for i in range(1,steps.size()):
-		if alert>=steps[i][0]: continue
-		var low:Array=steps[i-1]
-		var from:=Vector2(low[1]/10000.0,low[2]/10000.0)
-		var to:=Vector2(steps[i][1]/10000.0,steps[i][2]/10000.0)
-		var span:=float(steps[i][0]-low[0])
-		# Scaling what is left, not lerping, keeps a fall to zero bit-identical to 0.04.
-		if to==Vector2.ZERO: return from*(steps[i][0]-maxi(low[0],alert))/span
-		return from.lerp(to,maxi(0,alert-low[0])/span)
-	return Vector2.ZERO
-
+# One independent roll for a common document and one for a common recording in every ordinary box.
 static func _add_common_media(bins:Array,gates:Dictionary,alert:int,run_seed:int)->void:
-	var chances:=common_media_rates(alert)
+	var chances:=Catalog.common_media(alert)
 	if chances==Vector2.ZERO: return
 	# Keep the world RNG untouched and the rolls aligned across alert levels.
 	var rng:=RandomNumberGenerator.new()
