@@ -374,7 +374,7 @@ static func _can_restore(data: Dictionary) -> bool:
 	var paper_ids: Array = [null, &""] + Items.Catalog.ids("paper")
 	for row in items.records:
 		if not row is Array or row.size() < 8 or not _valid_ids(row[3],items.records.size()): return false
-		# A paper id is a listed one or empty, as text or StringName. Loading turns anything else into a blank item or fails.
+		# A paper id is a listed one or empty, as text or StringName. Loading turns anything else into another item, or fails.
 		if row.size() >= 10 and row[8] not in paper_ids: return false
 		if row.size() >= 10 and row[9] and not Items.Catalog.known_recording(row[9]): return false
 		if row.size() <= 10: continue

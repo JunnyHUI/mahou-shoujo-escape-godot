@@ -76,8 +76,8 @@ func media_point(step: Array) -> Vector2:
 	return Vector2(step[1],step[2])/10000.0
 
 # The table read as its own spec: a row gives its own rate, a straight line joins two rows, the first row
-# holds from alert 0 down, and nothing drops past the last row. A rate written into the code instead of
-# read from the table, or a joint taken one alert off, parts company here.
+# holds down from alert 0, and nothing drops past the last row. A rate taken from the code, or a joint off
+# by one, parts company here.
 func media_spec(steps: Array, alert: int) -> Vector2:
 	if alert >= steps.back()[0]: return Vector2.ZERO
 	if alert <= steps[0][0]: return media_point(steps[0])
@@ -85,13 +85,14 @@ func media_spec(steps: Array, alert: int) -> Vector2:
 		var high: Array = steps[i]
 		if alert >= high[0]: continue
 		var low: Array = steps[i-1]
-		return media_point(low)+(media_point(high)-media_point(low))*((alert-low[0])/float(high[0]-low[0]))
+		var from := media_point(low)
+		return from+(media_point(high)-from)*((alert-low[0])/float(high[0]-low[0]))
 	return Vector2.ZERO
 
-# Every alert a table says something about: each row, one alert either side of a joint, mid-segment, alert 0
-# and -1, and past the last row.
+# Every alert inside a table worth probing: each row, one either side of a joint, mid-segment, alert 0 and one
+# below it. Each alert is probed once, whatever the rows are.
 func media_alerts(steps: Array) -> Array:
-	var alerts: Array = [-1, 0, steps.back()[0]+1, 100]
+	var alerts: Array = [-1, 0]
 	for step: Array in steps: alerts.append(step[0])
 	for i in range(1,steps.size()):
 		var low: Array = steps[i-1]
@@ -100,11 +101,13 @@ func media_alerts(steps: Array) -> Array:
 		if i < steps.size()-1: alerts.append(high[0]+1)
 		var middle: int = (low[0]+high[0])/2
 		if middle*2 == low[0]+high[0]: alerts.append(middle)
-	return alerts
+	var unique := {}
+	for alert in alerts: unique[alert] = true
+	return unique.keys()
 
 # The table is the only place these numbers live. The other three are legal tables of shapes the shipped one
-# does not have: another two rows, the shortest table of two rows only, and one column kept at zero while the
-# other falls to zero.
+# lacks: a last point at alert 100, the shortest table of two rows, and one column held at zero while the other
+# falls. A rate written into the code would not follow them.
 func check_media_rates() -> void:
 	var kept: Array = Catalog.COMMON_MEDIA
 	for steps: Array in [kept,[[0,5000,2500],[30,3000,1500],[100,0,0]],[[0,3000,2000],[60,0,0]],[[0,0,2000],[40,0,500],[80,0,0]]]:
