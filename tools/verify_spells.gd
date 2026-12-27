@@ -142,9 +142,10 @@ func saved_ids() -> void:
 	p.spell_cooldowns.clear()
 
 # Changes one field, then reads the effect and every text that quotes it.
-func edited(spell, field: String, value, effect: Callable, texts: Callable) -> void:
+# shown overrides the number expected in the text, for text that quotes more than the field.
+func edited(spell, field: String, value, effect: Callable, texts: Callable, shown := "") -> void:
 	var kept = spell.get(field)
-	var shown := str(value).trim_suffix(".0")
+	if shown.is_empty(): shown = str(value).trim_suffix(".0")
 	for text: String in texts.call(): check(not text.contains(shown), "%s.%s 的试验值 %s 改之前就在说明里" % [spell.id, field, shown])
 	spell.set(field, value)
 	check(effect.call(), "%s.%s 改了，实际效果没有跟着变" % [spell.id, field])
@@ -192,8 +193,17 @@ func single_source() -> void:
 		p.advance_condition(p.pleasure.calm_left)
 		return is_equal_approx(p.cooldown_left(Talents.CALM), p.spell_duration(Talents.CALM)), func(): return [page.call(Talents.CALM).facts["冷却"]])
 	edited(Talents.DECOY, "duration", 77.0, func(): return encounter.decoy_duration() == 77.0, both.bind(Talents.DECOY))
+	# With the skill, the hint quotes the field plus the skill's own seconds.
+	p.build.skills = {&"projection": 1}
+	edited(Talents.DECOY, "duration", 77.0, func(): return encounter.decoy_duration() == 107.0, func(): return [p.build.spell_hint(Talents.DECOY)], "107")
+	p.build.skills = {}
 	edited(Talents.BLINK, "reach", 2.5, func(): return stage.spell_reach(Talents.BLINK) == 100.0, both.bind(Talents.BLINK))
 	edited(Talents.BLADE, "uses", 17, func(): return p.blade_limit() == 17 and p.make_magic_knife().maximum_uses == 17, func(): return both.call(Talents.BLADE) + [magic._effect(Talents.BLADE), str(Guide.entries(Guide.Page.HELP))])
+	# Every rank of the skill quotes the same uses as the spell field.
+	for rank in [1,2,3]:
+		p.build.skills = {&"blade": rank}
+		edited(Talents.BLADE, "uses", 17, func(): return p.blade_limit() == 17 + mini(2,rank), func(): return [Talents.Skills.rank_effect(&"blade", rank)], str(17 + mini(2,rank)))
+	p.build.skills = {}
 	edited(Talents.BOLT, "damage", 9, func(): return p.bolt_damage(0.0) == 9, func(): return [magic._effect(Talents.BOLT)])
 	var unit = encounter.enemies[0]
 	unit.global_position = p.global_position + Vector2(6, 0)

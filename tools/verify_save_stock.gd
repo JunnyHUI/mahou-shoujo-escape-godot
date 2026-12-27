@@ -255,7 +255,9 @@ func check_overwrite() -> void:
 			continue
 		check(Slots.read(slot).has("data"), "overwrite: %s new run unreadable" % label)
 		var folder := path.get_base_dir()
-		var aside := Array(DirAccess.get_files_at(folder)).filter(func(name): return name.begins_with(path.get_file() + ".bad."))
+		# A reused save folder still holds earlier runs' backups; only this run's names the kept file.
+		var aside_prefix: String = path.get_file() + ".bad.%d." % OS.get_process_id()
+		var aside := Array(DirAccess.get_files_at(folder)).filter(func(name): return name.begins_with(aside_prefix))
 		check(aside.size() == 1 and FileAccess.get_sha256(folder.path_join(aside[0])) == kept, "overwrite: %s old file lost" % label)
 
 func check_damage() -> void:

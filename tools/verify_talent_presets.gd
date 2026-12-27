@@ -89,6 +89,21 @@ func run() -> void:
 	var personal := menu.build.snapshot()
 	click(menu.preset_list.preset_rows[1].save)
 	check(menu.preset_list.presets.entries.slot2==personal,"talents: saving a personal slot at the same index")
+	# 0.04 marked the muscle spell with a flag instead of the id list.
+	var profile := ConfigFile.new()
+	profile.set_value("build","points",Vector3i(0,0,10))
+	profile.set_value("build","muscle",true)
+	check(profile.save(Progress.profile_path(Build.storage_path,false))==OK,"talents: write a 0.04 profile")
+	var old_profile := Build.new(false)
+	check(old_profile.loadout.map(func(spell): return spell.id)==[Build.MUSCLE.id],"talents: 0.04 muscle flag loads the muscle spell")
+	# A damaged spell list is ignored, not iterated over or guessed at.
+	for bad in [null,{"muscle_spell": true},7,"muscle_spell"]:
+		profile = ConfigFile.new()
+		profile.set_value("build","points",Vector3i(0,0,10))
+		profile.set_value("build","spells",bad)
+		check(profile.save(Progress.profile_path(Build.storage_path,false))==OK,"talents: write a damaged profile")
+		var damaged := Build.new(false)
+		check(damaged!=null and damaged.loadout.is_empty(),"talents: damaged spell list %s ignored"%[bad])
 	menu.queue_free()
 	await process_frame
 	Progress.active_preset = true
