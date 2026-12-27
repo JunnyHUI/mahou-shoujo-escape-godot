@@ -100,6 +100,29 @@ func run() -> void:
 	click(menu.preset_list.preset_rows[1].apply)
 	click(menu.save_button)
 	check(menu.is_queued_for_deletion() and Build.new().snapshot()==custom,"talents: next commits loaded build")
+	# Version 0.04 wrote file paths into preset slots. Those slots must still load and count as saved.
+	var shipped: Dictionary = custom.duplicate(true)
+	shipped.spells = shipped.spells.map(func(id): return "res://player/%s.tres" % id)
+	var cfg := ConfigFile.new()
+	cfg.set_value("talents","slot1",shipped)
+	check(cfg.save(original)==OK,"talents: write a 0.04 slot")
+	menu = Menu.new()
+	root.add_child(menu)
+	await process_frame
+	click(menu.preset_button)
+	rows = menu.preset_list.preset_rows
+	check(not rows[0].apply.disabled and rows[0].save.disabled and rows[0].save.text=="已保存","talents: 0.04 slot usable and marked as saved")
+	var read = menu.build.preset_draft(shipped)
+	check(read!=null and read.snapshot()==custom,"talents: 0.04 slot keeps the same choices")
+	tap(rows[0].rename)
+	rows[0].field.text = "旧"
+	click(rows[0].save)
+	check(cfg.load(original)==OK and cfg.get_value("talents","slot1",{}).get("spells")==custom.spells,"talents: rewritten slot stores ids")
+	menu.build.equip(Build.MUSCLE,false)
+	click(rows[0].apply)
+	check(menu.build.snapshot()==custom,"talents: 0.04 slot applied")
+	menu.queue_free()
+	await process_frame
 	for file in [original,Progress.profile_path(Build.storage_path),Build.new(false).preset_path()]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 	print("TALENT PRESETS ",checks," checks ",errors," errors")
