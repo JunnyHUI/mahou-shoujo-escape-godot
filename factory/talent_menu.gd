@@ -234,6 +234,7 @@ func _open_presets() -> void:
 	preset_list = PresetList.new()
 	_place(preset_panel,preset_list,Rect2(32,190,916,520))
 	var slots_file := PresetList.Presets.new(build.preset_path(),"talents")
+	# Normalise 0.04 path slots first: the list compares each slot with the current build to mark it saved.
 	for key in slots_file.entries: slots_file.entries[key] = Build.preset_data(slots_file.entries[key])
 	preset_list.setup(slots_file,_describe_preset)
 	preset_list.applied.connect(_apply_preset)
