@@ -589,7 +589,9 @@ static func _read(file: String) -> Dictionary:
 	if not data is Dictionary or not data.has_all(["id","debug","time","room","seed"]):
 		return {"error":"存档不完整"}
 	if not is_same(data.get("layout_revision"),LAYOUT):
-		return {"error":"存档版本不兼容","incompatible":true}
+		# Only a run from an older layout may be overwritten. Anything else may belong to a newer game.
+		var revision: Variant = data.get("layout_revision",0)
+		return {"error":"存档版本不兼容","incompatible":true,"outdated":revision is int and revision < LAYOUT}
 	if not data.id is String or data.id.length() != 32 or not data.time is String or not data.room is String:
 		return {"error":"存档信息异常"}
 	if data.get("k9") is Dictionary and data.k9.get("version") is int and data.k9.version != K9Save.VERSION:
@@ -644,7 +646,7 @@ static func write(slot: int, data: Dictionary, expected = null) -> bool:
 	var ok := _write_temp(temp,data)
 	if ok:
 		var current := read(slot)
-		ok = not current.get("incompatible",false) and (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
+		ok = (not current.get("incompatible",false) or current.get("outdated",false)) and (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
 	if not ok and FileAccess.file_exists(temp):
 		DirAccess.remove_absolute(temp)
 	return ok
