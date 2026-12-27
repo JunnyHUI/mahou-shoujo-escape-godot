@@ -10,6 +10,7 @@ const BuildMode := preload("res://factory/build_mode.gd")
 
 const Binding := preload("res://player/restraint.gd")
 const Items := preload("res://factory/save_items.gd")
+const OldSaves := preload("res://factory/old_saves.gd")
 const Inventory := preload("res://player/inventory.gd")
 const Upper := Binding.Upper
 const PickTrial := preload("res://factory/lockpick_trial.gd")
@@ -584,6 +585,8 @@ static func _read(file: String) -> Dictionary:
 		return {"error":"存档信息异常"}
 	if not data.debug is bool or not data.seed is int or not _can_restore(data):
 		return {"error":"存档数据异常"}
+	if not data.has("scene_seed") and not OldSaves.readable():
+		return {"error":"存档版本不兼容","incompatible":true}
 	if data.debug and not BuildMode.allows_tools():
 		return {"error":"无法读取调试存档"}
 	return {"data":data,"digest":digest}

@@ -17,7 +17,7 @@ const CARDS := [&"access_档案室", &"access_监控室"]
 const LEGACY_RECORDINGS := {&"punch":"近身打", &"kick":"飞踢"}
 # Behaviour stays in code; the table only describes these.
 const RELICS := {&"orb":Item.Relic.ORB, &"dagger":Item.Relic.DAGGER}
-const SHARDS := {&"pointed_shard":Item.Rarity.UNCOMMON, &"sharp_shard":Item.Rarity.RARE}
+const SHARDS := [&"pointed_shard", &"sharp_shard"]
 const DEFAULT_WEIGHT := 1000
 # The table counts in hundredths of a percent; every draw still rolls whole percents.
 const PERCENT := 100
@@ -109,7 +109,7 @@ static func make(id: StringName) -> Item:
 		item.relic = RELICS[id]
 		item.reusable = true
 		item.installable = false
-	if SHARDS.has(id):
+	if id in SHARDS:
 		item.is_shard = true
 		item.inspection_note = "基础切割效果 %d%%，每次消耗 1 片。" % roundi(item.effect_fraction*100)
 		if item.rarity == Item.Rarity.RARE: item.inspection_note += "可刺破Ⅱ型拘束衣的手部。"
@@ -124,7 +124,9 @@ static func make(id: StringName) -> Item:
 
 # The item the table gives a shard of this rarity, or a relic of this kind.
 static func shard(rarity: int) -> Item:
-	return make(SHARDS.find_key(rarity))
+	for id: StringName in SHARDS:
+		if _rows[id].rarity == rarity: return make(id)
+	return null
 
 static func relic(kind: int) -> Item:
 	return make(RELICS.find_key(kind))

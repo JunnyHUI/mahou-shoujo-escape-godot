@@ -197,34 +197,6 @@ static func prepare(stage) -> void:
 	p.build.restore_slots(data.build.get("extra_slots",0))
 	p.build.restore_spells(data.build.spells)
 
-# Saves from 0.03-fix3 and fix4 have no scene seed. Their scenery continued the stream that had just stocked the boxes.
-# Return the seed that puts the shared generator at that point, so the run can be saved again with a scene seed.
-# This only works while the replayed stock matches. The first change to odds, weights or item lists must delete it,
-# _seed_for and the replay in factory.gd, and refuse saves without a scene seed.
-static func continued_seed(run_seed: int) -> int:
-	var next := [randi(), randi(), randi(), randi()]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = run_seed
-	for i in 1000000:
-		var state := rng.state
-		if rng.randi() != next[0]: continue
-		var resume := rng.state
-		if next.slice(1).all(func(value): return rng.randi() == value): return _seed_for(state)
-		rng.state = resume
-	push_error("Lost the random stream of an old save")
-	return run_seed
-
-# Seeding maps a seed to state = seed * step + origin, modulo 2^64. Invert it.
-static func _seed_for(state: int) -> int:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 0
-	var origin := rng.state
-	rng.seed = 1
-	var step := rng.state - origin
-	var inverse := step
-	for i in 5: inverse *= 2 - step * inverse
-	return (state - origin) * inverse
-
 static func restore(stage) -> void:
 	var data: Dictionary = stage.resume_data
 	stage.resume_data = {}

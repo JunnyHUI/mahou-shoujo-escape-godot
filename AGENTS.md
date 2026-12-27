@@ -12,16 +12,16 @@
 
 工具、资料、通用物品、固定物品、箱内概率和星辉池名单只写在 `items/items.json`，某件工具或资料在哪些房间只写在 `factory/rooms.json` 的 `tools`、`papers`。代码经 `items/catalog.gd` 造物品和查名单，经 `items/draw.gd` 抽取，产品脚本不另写名单。录像带随 `player/skills.gd`，钥匙和门卡随房间与门，遥控器在 `items/remote.gd`，这几类不写行。模组或以后新增的录像带要在 `player/skills.gd` 登记；`items/catalog.gd` 只认登记过的录像带 id，存档里带未登记的 id 会被判「存档数据异常」。
 
-加一件工具或资料：在 `items.json` 写一行，在收它的房间里列上 id，放好素材，不改 `.gd`。id 用英文，存档记它，发布后不得改名。
+加一件工具或资料：在 `items.json` 写一行，在收它的房间里列上 id（资料都要列进档案室的 `papers`），放好素材，素材连同 Godot 生成的 `.import` 一起提交，不改 `.gd`。id 用英文，存档记它，发布后不得改名。
 
 - 工具：`{"name": "生锈的锯条", "kind": "tool", "rarity": 1, "base": "rusty_saw", "uses": 3, "effect": 0.05, "time": 1}`。`base` 是 `items/` 下的 `.tres` 模板名，决定用法；`icon`（相对 `items/`）、`model`（相对 `items/models/gear/`）、`note` 不写就用模板的。
 - 资料：`{"name": "装箱单", "kind": "paper", "rarity": 1}`。图标随稀有度，模型缺省是 `items/models/gear/doc_<id>.glb`。
 - `rarity` 是 1 普通、2 罕见、3 稀有。`weight` 是同一批候选里的相对权重，整数，不写为 1000。
 - 要进星辉池，把 id 写进 `star_pool`，只收普通和罕见。
 - 房间里的清单次序参与抽取。每间房的 `tools` 要三档齐全，会出资料的房间 `papers` 也要三档齐全。
-- 概率与 `share` 写万分比，且须是 100 的整数倍。
+- 概率与 `share` 写万分比，且须是 100 的整数倍，因为抽取按整百分点。
 
-改概率、权重或任何参与抽取的名单（包括加物品），都会让 0.03-fix3、fix4 的旧格式存档还原出别的物品。第一次这样改的同一批须改为按万分刻度抽、删去旧格式还原（`RunState.continued_seed`、`_seed_for` 与 `populate` 重放），并让没有 `scene_seed` 的存档按「存档版本不兼容」拒读且不改文件。
+改概率、权重或参与抽取的名单（包括加物品）后，0.03-fix3、fix4 的旧格式存档会自动显示「存档版本不兼容」，文件不动；之后版本存的档不受影响，不必改代码。
 
 改完用 Godot 无头运行 `--script res://tools/verify_items.gd`，退出码 0 且日志无 ERROR 为通过。
 

@@ -27,6 +27,7 @@ const Remote:=preload("res://items/remote.gd")
 const MapPanel:=preload("res://map_view.gd")
 const Progress:=preload("res://player/escape_progress.gd")
 const RunState := preload("res://factory/run_state.gd")
+const OldSaves := preload("res://factory/old_saves.gd")
 var run_seed: int
 var vault_seed: int
 var scene_seed: int
@@ -233,7 +234,7 @@ func _ready()->void:
 	# Scenery has its own seed, so stock odds never move it.
 	if stocked: scene_seed=resume_data.scene_seed
 	elif resume_data.is_empty(): scene_seed=hash([run_seed,"scene"])
-	else: scene_seed=RunState.continued_seed(run_seed)
+	else: scene_seed=OldSaves.continued_seed(run_seed)
 	seed(scene_seed)
 	for i in plan.cover.size():
 		var f:Array=plan.cover[i]
