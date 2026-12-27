@@ -646,7 +646,9 @@ static func write(slot: int, data: Dictionary, expected = null) -> bool:
 	var ok := _write_temp(temp,data)
 	if ok:
 		var current := read(slot)
-		ok = (not current.get("incompatible",false) or current.get("outdated",false)) and (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
+		# Only a refused run from an older layout may be replaced. Other refusals keep their file.
+		var replaceable: bool = not current.get("incompatible",false) or current.get("outdated",false)
+		ok = replaceable and (expected == null or same_revision(expected,current)) and _replace(file,temp,current)
 	if not ok and FileAccess.file_exists(temp):
 		DirAccess.remove_absolute(temp)
 	return ok

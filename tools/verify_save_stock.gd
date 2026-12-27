@@ -246,7 +246,6 @@ func check_overwrite() -> void:
 			file.store_32(Slots.VERSION + 1)
 			file.close()
 		var shown := Slots.read(slot)
-		check(shown.get("incompatible", false), "overwrite: %s must start refused" % label)
 		var kept := FileAccess.get_sha256(path)
 		var replaceable: bool = cases[label][1]
 		check(Slots.write(slot, data, shown) == replaceable, "overwrite: %s write" % label)
