@@ -115,6 +115,28 @@ func check_traffic() -> void:
 		if a._look_time > 0: break
 	check(a._look_time > 0 and a.position.x > center.x, "pass on open side next to wall")
 	barrier.free()
+	# Two adjacent guards leave a pocket. Clear the pair without reversing
+	# back into the seam when the nearest guard changes.
+	var c: Patrol = enc._create_unit(Patrol.Kind.BOX)
+	c.set_physics_process(false)
+	a.global_position = left
+	b.global_position = center + Vector2.UP * 9.0
+	c.global_position = center + Vector2.DOWN * 9.0
+	a.investigate(right)
+	var reversals := 0
+	var previous := Vector2.ZERO
+	for tick in 210:
+		await physics_frame
+		var start := a.global_position
+		a.move_toward_point(right, DT)
+		var step := a.global_position - start
+		if step.length() > 0.05:
+			if previous.dot(step.normalized()) < -0.65: reversals += 1
+			previous = step.normalized()
+		if a.global_position.distance_to(right) < 2.0: break
+	check(reversals < 4, "no rapid reversals between neighboring guards")
+	check(a.global_position.distance_to(right) < 2.0, "round a pair of guards in an open lane")
+	c.global_position -= Vector2(4000,4000)
 	# With the same last sighting in view, search behind a partner already looking.
 	a.global_position = center - Vector2(34,0)
 	b.global_position = center - Vector2(18,0)
@@ -132,6 +154,9 @@ func check_traffic() -> void:
 	a._search_last_seen(DT)
 	check(a.position != waiting_at, "different destination still needs a detour")
 	b.global_position = right + Vector2(10,0)
+	# The synthetic circuit exercises fallback steering on layouts without room tours.
+	var tours = enc.hunt_routes
+	enc.hunt_routes = enc.Routes.new()
 	a.assign_circuit(PackedVector2Array([left,center,center+Vector2.DOWN*12,left+Vector2.DOWN*12]),0)
 	a.mode = Patrol.Mode.PATROL
 	await physics_frame
@@ -147,6 +172,7 @@ func check_traffic() -> void:
 	for tick in 50: a._physics_process(DT)
 	check(a.mode == Patrol.Mode.PATROL, "resume circuit after recoil")
 	await check_recovery(enc, a, center)
+	enc.hunt_routes = tours
 	await check_shelf(enc,a,center)
 	unload_current_scene()
 	await create_timer(0.4).timeout

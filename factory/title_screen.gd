@@ -36,10 +36,11 @@ const LinksY := 530
 const Credits := [
 	["@haimian667", "海绵布丁版小人、白布口塞、郊狼配对"],
 	["@qiaolin523", "英日翻译、术语表与本地化插件"],
-	["@JunnyHUI", "Windows 便携存档"],
+	["@JunnyHUI", "Windows 便携存档、地图标记、屏幕水痕"],
+	["@xinghuozhong", "K9 收押模组"],
 	["@Mitki-code", "郊狼与负鼠设备联动"],
 	["@slimelu", "反馈结算、存读档和巡逻问题，提出资源优化建议"],
-	["@XyTT2N2bTc", "反馈项目简介乱码"],
+	["@XyTT2N2bTc", "修复口部状态、安检与呼吸法，反馈简介乱码"],
 ]
 var credits_view := ColorRect.new()
 var more := Button.new()
@@ -245,6 +246,7 @@ func _ready() -> void:
 	_style_button(language,false)
 	$Menu.add_child(language)
 	_add_credits()
+	_add_community()
 	_make_navigation()
 	$Menu/Credits.resized.connect(_layout_corners)
 	$Menu/Outfit.resized.connect(_layout_corners)
@@ -405,6 +407,25 @@ func _show_utilities(open: bool) -> void:
 	for control in utility_controls: control.visible = open
 	if open: $Menu/Warehouse.grab_focus()
 	else: more.grab_focus()
+
+func _add_community() -> void:
+	var entry := Button.new()
+	entry.name = "Community"
+	entry.text = "社区模组"
+	entry.size = Vector2(174,50)
+	entry.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	entry.add_theme_font_size_override("font_size",20)
+	_style_button(entry,false)
+	$Menu.add_child(entry)
+	entry.pressed.connect(func():
+		var page := preload("res://factory/community_menu.gd").new()
+		$Menu.hide()
+		page.closed.connect(func():
+			$Menu.show()
+			entry.grab_focus()
+		)
+		add_child(page)
+	)
 
 func _add_credits() -> void:
 	var entry := Button.new()
@@ -704,6 +725,7 @@ func _layout_corners() -> void:
 	var footer := Vector2(30,size.y-70) - origin
 	$Menu/Credits.position = footer
 	$Menu/Language.position = footer + Vector2($Menu/Credits.size.x+12,0)
+	$Menu/Community.position = $Menu/Language.position + Vector2($Menu/Language.size.x+12,0)
 	exit_button.position = Vector2(top_right.x-exit_button.size.x,footer.y)
 
 func _layout_cover() -> void:

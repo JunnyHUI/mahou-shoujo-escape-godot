@@ -114,7 +114,8 @@ func check_low_drawer() -> void:
 	var s = current_scene
 	var p: Actor = s.player
 	for part in p.body._worn.keys(): p.body._remove_binding(part)
-	var box = s.containers.filter(func(b):return b.room=="旧件间").front()
+	# Use the starting room so a tripwire cannot change the posture under test.
+	var box = s.containers.filter(func(b):return b.room=="旧工具间" and b.door and b.door.height==Height.LOW).front()
 	var door = box.door
 	var hand := Slots.LEFT_HAND
 	p.inventory.select(hand)
@@ -126,6 +127,12 @@ func check_low_drawer() -> void:
 	s.camera.reset_smoothing()
 	await physics_frame
 	await refresh()
+	p.stamina=0.0
+	p.stamina=p.stamina_limit*0.2
+	check(not p.can_crouch_pickup(hand,Height.LOW) and not s.try_interact(door,&"interact") and not door.is_gripped(),"recovery: drawer cannot start an automatic crouch below 35%")
+	p.stamina=p.stamina_limit*0.35
+	check(p.can_crouch_pickup(hand,Height.LOW),"recovery: auto crouch returns at 35%")
+	p.stamina=p.stamina_limit
 	check(s.interaction_target()==door and door.interaction_label(p)=="蹲下抓把手", "standing low drawer prompt")
 	check(s.interaction_target(box.global_position,true)==door, "closed toolbox body reaches pull")
 	check(not door.grab(p), "no direct grip before crouching")

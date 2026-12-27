@@ -316,8 +316,14 @@ static func _local_tool(room:String, choices:Array)->Item:
 	var local:=choices.filter(func(i): return room in tool_rooms(i))
 	return tool(choices[randi_range(0,choices.size()-1)] if local.is_empty() else local.pick_random())
 
+static func _local_forms(room:String, rarity:Item.Rarity)->Array:
+	var forms:=[]
+	for i in FILES.size():
+		if 1+floori(_form(i)/2.)==rarity and room in file_rooms(i): forms.append(i)
+	return forms
+
 static func _paperwork(room:String, rarity:Item.Rarity)->Item:
-	var forms:=range(FILES.size()).filter(func(i): return 1+floori(_form(i)/2.)==rarity and room in file_rooms(i))
+	var forms:=_local_forms(room,rarity)
 	return document(forms.pick_random() if not forms.is_empty() else randi_range(2*rarity-2,2*rarity-1))
 
 # Map room weights into the existing reward bands before applying the alert bonus.
@@ -356,7 +362,36 @@ static func exit_safe(bins:Array)->Fixture:
 		if box.room==Rooms.MONITOR and box.kind=="safe" and box.passcode.is_empty(): return box
 	return null
 
-static func populate(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->void:
+# Independent chances for a common document and a common recording, respectively.
+static func common_media_rates(alert:int)->Vector2:
+	if alert<20: return Vector2(0.10,0.15).lerp(Vector2(0.08,0.12),maxi(0,alert)/20.0)
+	if alert<40: return Vector2(0.08,0.12).lerp(Vector2(0.05,0.08),(alert-20)/20.0)
+	return Vector2(0.05,0.08)*maxi(0,70-alert)/30.0
+
+static func _add_common_media(bins:Array,gates:Dictionary,alert:int,run_seed:int)->void:
+	var chances:=common_media_rates(alert)
+	if chances==Vector2.ZERO: return
+	# Keep the world RNG untouched and the rolls aligned across alert levels.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=run_seed ^ 0x4d45444941
+	for box:Fixture in bins:
+		if box.kind=="safe" or gates.has(box.room): continue
+		var paper:=rng.randf()<chances.x
+		var tape:=rng.randf()<chances.y
+		var form_index:=rng.randi()
+		var skill_index:=rng.randi_range(0,Skills.COMMON.size()-1)
+		if paper:
+			var forms:=_local_forms(box.room,Item.Rarity.COMMON)
+			box.loot.append(document(form_index%2 if forms.is_empty() else forms[form_index%forms.size()]))
+		if tape:
+			box.loot.append(recording(Skills.COMMON[skill_index],Item.Rarity.COMMON))
+
+static func populate(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false, run_seed:=0)->void:
+	_supplied_stock(bins,gates,debug_card,lucky,initial_alert,hardcore)
+	_add_common_media(bins.filter(func(box):return box.passcode.is_empty()),gates,initial_alert,run_seed)
+
+# Everything except the independent common media.
+static func _supplied_stock(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->void:
 	var shuffled:=_base_stock(bins,gates,debug_card,lucky,initial_alert,hardcore)
 	for i in floori(shuffled.size()/float(BINS_PER_EXTRA_SUPPLY)):
 		var target:Fixture=shuffled.pick_random()

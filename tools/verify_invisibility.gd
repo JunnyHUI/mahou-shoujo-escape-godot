@@ -79,6 +79,8 @@ func crossing(pair: Array, center: Vector2) -> void:
 		check(unit not in p.get_collision_exceptions(),"collision restored after cloak")
 		unit.position -= Vector2(4000,4000)
 	p.global_position = center
+	var field = current_scene.get_node("PatrolEncounter").field
+	field.advance(1.0/60)
 	var lead = pair[0]
 	lead.global_position = center - Vector2(50,0)
 	lead.rotation = 0
@@ -86,9 +88,13 @@ func crossing(pair: Array, center: Vector2) -> void:
 	lead.sound_origin = center
 	lead._look_time = 0.0
 	for tick in 47: lead._update_behavior(1.0/60)
-	check(lead.mode!=lead.Mode.CHASE,"reacquisition still requires spotting time")
+	check(lead.mode!=lead.Mode.CHASE and not field.pending,"reacquisition still requires spotting time")
 	lead._update_behavior(1.0/60)
-	check(lead.mode==lead.Mode.CHASE,"visible player can be targeted again")
+	field.advance(0.0)
+	check(field.unit==lead and lead.mode!=lead.Mode.CHASE,"visibility restored: inspection first")
+	field.resist(true)
+	check(lead.mode==lead.Mode.CHASE,"visible player can be targeted after resistance")
+	field.reset()
 	lead.disengage()
 	lead.position -= Vector2(4000,4000)
 	p.advance_condition(30.0)
@@ -104,6 +110,10 @@ func delayed_backup(e) -> void:
 	var snap = current_scene.RunState.capture(current_scene)
 	var timers: Dictionary = snap.shift.timers
 	check(timers.get("_dispatch_origin")==report,"save the call site")
+	check(timers.get("_summon_for_custody")==false,"save ordinary backup separately from mandatory pickup")
+	timers._summon_for_custody = "false"
+	check(not Slots._can_restore(snap),"reject invalid pickup flag")
+	timers.erase("_summon_for_custody")
 	timers.erase("_dispatch_origin")
 	check(Slots._can_restore(snap),"legacy save without a report")
 	timers._dispatch_origin = Vector2.INF
@@ -138,7 +148,9 @@ func voluntary_exhaustion(e, center: Vector2) -> void:
 		unit._update_behavior(.49)
 		check(is_equal_approx(unit.spotted_for,.79) and unit.mode!=unit.Mode.CHASE,"exhaustion preserves partial sighting")
 		unit._update_behavior(.01)
-		check(unit.mode==unit.Mode.CHASE and not p.being_escorted,"normal chase at 0.8 seconds")
+		e.field.advance(0.0)
+		check(e.field.unit==unit and unit.mode!=unit.Mode.CHASE and not p.being_escorted,"inspection at 0.8 seconds")
+		e.field.reset()
 		unit.disengage()
 		p.recover_stamina(.1)
 		unit.rotation = PI
@@ -146,7 +158,9 @@ func voluntary_exhaustion(e, center: Vector2) -> void:
 		check(unit.spotted_for==0.,"exhausted target behind patrol stays unseen")
 		unit.rotation = 0.
 		unit._update_behavior(.8)
-		check(p.exhausted and unit.mode==unit.Mode.CHASE,"new sighting during passive recovery")
+		e.field.advance(0.0)
+		check(p.exhausted and e.field.unit==unit and not e.field.fighting and not e.awaiting_pickup(),"inspection during passive recovery")
+		e.field.reset()
 		unit.disengage()
 		unit.position -= Vector2(4000,4000)
 	p.stamina = p.stamina_limit
@@ -166,6 +180,9 @@ func dispatch_after_hit(e, center: Vector2) -> void:
 	e._physics_process(0.0)
 	check(not e.can_engage(),"defeat recovery still blocks engagement")
 	check(e._dispatch==box and p.exhausted and e._recovering,"drone defeat calls nearby box")
+	p.stamina = 10.
+	e._advance_dispatch(.01)
+	check(p.can_request_posture(p.Posture.SITTING) and e._dispatch==box and e.awaiting_pickup(), "recovering a posture keeps the dispatch")
 	p.stamina = p.stamina_limit*.5
 	e._advance_dispatch(.01)
 	check(e._dispatch==box and p.exhausted,"exact half still exhausted")
@@ -184,6 +201,8 @@ func dispatch_after_hit(e, center: Vector2) -> void:
 	e.damage_player(p.stamina+1.)
 	e._physics_process(0.)
 	p.mana = 100
+	check(p.cast_spell(Cloak)==Spell.Result.INTERRUPTED and p.mana==100 and e._dispatch==box,"exhaustion blocks immediate cloak without spending mana")
+	p.stamina = p.stamina_limit * 0.35
 	check(p.cast_spell(Cloak)==Spell.Result.STARTED,"cast while awaiting collection")
 	p._advance_cast(10)
 	check(p.invisible_left>0. and not e._dispatch,"cloak clears the order immediately")
@@ -324,6 +343,8 @@ func run() -> void:
 			break
 		if found: break
 	check(found,"open aisle for three separate circuits on seed "+str(current_scene.run_seed))
+	# The crossing fixture supplies its own opposing circuits instead of cross-room tours.
+	encounter.hunt_routes = encounter.Routes.new()
 	await crossing([encounter.units[0],encounter.units[1]],center)
 	await crossing([encounter.units[1],encounter.units[2]],center)
 	await crossing([encounter.units[0],encounter.units[1],encounter.units[3]],center)

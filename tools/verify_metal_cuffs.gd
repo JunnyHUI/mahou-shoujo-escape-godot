@@ -170,6 +170,25 @@ func _legacy() -> void:
 	check(not body.add_lock(Ankle) and not Loot.tool(2).can_use_on(rope) and not Loot.master_key().can_use_on(rope), "rope has no lock")
 	body.free()
 
+func _detector(p) -> void:
+	const Gate := preload("res://factory/gate_rules.gd")
+	var gate := Gate.new()
+	var slots := [Wrist, Fingers, Ankle, &"toes", &"footwear"]
+	# Leather pieces are only accepted in a leather run.
+	var family: int = p.body.primary_family
+	p.body.primary_family = Family.LEATHER
+	for slot in slots:
+		if p.body.is_worn(slot): p.body._remove_binding(slot)
+	check(gate.status(Gate.Rule.NO_CUFFS, p, null, &"") == Gate.Status.PASS, "detector: bare")
+	for row in [[Wrist,Kind.HANDCUFFS,true],[Fingers,Kind.FINGER_CUFFS,true],[&"toes",Kind.TOE_CUFFS,true],[Ankle,Short,true],[Ankle,Joined,true],
+		[Ankle,Stocks,false],[Ankle,Kind.LEATHER_ANKLE_CUFFS,false],[Ankle,Kind.BELT,false]]:
+		p.body.equip_binding(row[0], row[1])
+		var name: String = Binding.TYPES[row[1]].name
+		check(p.body.is_worn(row[0]) and p.body.binding_at(row[0]).kind == row[1], "detector: wear " + name)
+		check((gate.status(Gate.Rule.NO_CUFFS, p, null, &"") == Gate.Status.FAIL) == row[2], "detector: " + name)
+		p.body._remove_binding(row[0])
+	p.body.primary_family = family
+
 func _legacy_actions() -> void:
 	for way in [Method.OIL, Method.SLIP, Method.KEY]:
 		var p = current_scene.player
@@ -578,6 +597,7 @@ func run() -> void:
 	p._advance_cast(20.0)
 	check(not p.body.is_worn(&"wrist"), "legacy handcuffs still removable by spell")
 	check(is_equal_approx(p.cooldown_left(p.UNLOCK), p.skill_cooldown(30.0)), "unlock starts a 30 second base cooldown")
+	_detector(p)
 	await _legacy_actions()
 	for kind in [Short, Joined]:
 		for family in [Family.ROPE, Family.LEATHER]:

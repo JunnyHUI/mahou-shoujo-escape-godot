@@ -124,6 +124,9 @@ func check_patrol() -> void:
 	var corner: Vector2 = stage.get_node("Floor").active_plan.junction
 	var point: Vector2 = stage.MapFloor.world(corner.x-94,corner.y)
 	var route := PackedVector2Array([point-Vector2(30,0),point+Vector2(92,0),point+Vector2(92,80),point-Vector2(30,80)])
+	# Place the drops along a known straight circuit, including after the legacy reload.
+	var tours = encounter.hunt_routes
+	encounter.hunt_routes = encounter.Routes.new()
 	guard.assign_circuit(route,0)
 	guard.global_position = point
 	guard._distance = guard._route.get_closest_offset(guard.position - guard._start)
@@ -257,6 +260,7 @@ func check_patrol() -> void:
 		guard._update_behavior(1.0/60)
 		stage._scan_drops(1.0/60)
 	check(guard.mode == guard.Mode.PATROL and guard.global_position.x > point.x+45 and is_equal_approx(guard.global_position.y,point.y),"no detour")
+	encounter.hunt_routes = tours
 	for unit in encounter.units.slice(2): unit.down_left = 0.0
 	guard.cargo.append(stage.Loot.master_key())
 	check_confiscation()
@@ -286,11 +290,14 @@ func check_patrol() -> void:
 	guard = encounter.units[0]
 	check(guard.cargo.size() == 3 and guard.cargo[1].opens_lock(&"restraint") and not guard.cargo[1].reusable,"restore master key and other cargo")
 	check(guard.mode in [guard.Mode.RETURN,guard.Mode.PATROL],"legacy pickup cancelled on reload")
+	tours = encounter.hunt_routes
+	encounter.hunt_routes = encounter.Routes.new()
 	for i in 260:
 		guard._update_behavior(1.0/60)
 		stage._scan_drops(1.0/60)
 		if guard.cargo.size() == 4: break
 	check(guard.mode == guard.Mode.PATROL and guard.cargo.size() == 4 and guard.cargo.back().key_for == stage.exit_gate.access_code,"collect card on patrol after reload")
+	encounter.hunt_routes = tours
 	check_ownership()
 	var cargo = guard.cargo.duplicate()
 	var before = stage.get_node("GroundItems").get_child_count()

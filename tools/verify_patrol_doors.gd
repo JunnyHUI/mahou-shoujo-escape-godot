@@ -83,7 +83,9 @@ func check_cloak(enc, unit: Patrol, door: Node2D) -> void:
 	check(unit.mode == Patrol.Mode.SEARCH and unit.last_seen == goal, "search last sighting " + label)
 	check(not reversed and not swept and depth > clearance, "clear doorway before scanning " + label)
 	check(unit._look_time > 0 and depth <= 18.1, "stop to search inside " + label)
-	for tick in 21: unit._update_behavior(1.0 / 60)
+	for tick in 21:
+		unit._update_behavior(1.0 / 60)
+		if unit.mode != Patrol.Mode.SEARCH: break
 	check(unit.mode == Patrol.Mode.RETURN, "resume patrol after search " + label)
 	actor.advance_condition(15.0)
 	actor.advance_condition(30.0)
@@ -136,18 +138,23 @@ func check_door_chase(enc, unit: Patrol, south: HingedDoor) -> void:
 	actor.global_position = original
 	unit._update_behavior(1.0 / 60)
 	check(unit.spotted_for == 0.0, "lost sight resets spotting")
+	enc.change_alert(maxi(0, 20 - enc.alert.value))
 	actor.global_position = door.to_global(Vector2(-3, -side * 39))
 	unit.rotation = unit.global_position.angle_to_point(actor.global_position)
 	for tick in 47: unit._update_behavior(1.0 / 60)
 	check(unit.mode != Patrol.Mode.CHASE, "no instant detection")
 	unit._update_behavior(1.0 / 60)
-	check(unit.mode == Patrol.Mode.CHASE, "acquire at doorway without provocation")
+	enc.field.advance(0.0)
+	check(enc.field.unit == unit and unit.mode != Patrol.Mode.CHASE, "inspect at doorway without provocation")
+	enc.field.reset()
 	unit.disengage()
 	unit.global_position = original
 	actor.global_position = original
 	door.close_for_enemy(actor)
 
 func check_inspection(enc, unit: Patrol) -> void:
+	# The previous cloak case left a search in progress. This is a scheduled visit.
+	enc.field.reset()
 	var actor = enc.actor
 	var door = enc.cell
 	door.unlock()
@@ -203,9 +210,11 @@ func check_inspection(enc, unit: Patrol) -> void:
 		if not enc._visitor: break
 	check(not enc._visitor and unit.sees_actor() and not door.is_gripped(), "corridor blocker releases assignment")
 	for tick in 47: unit._update_behavior(1.0 / 60)
-	check(unit.mode != Patrol.Mode.CHASE, "blocked inspection does not skip spotting")
+	check(unit.mode != Patrol.Mode.CHASE and enc.field.pending == null, "blocked inspection does not skip spotting")
 	unit._update_behavior(1.0 / 60)
-	check(unit.mode == Patrol.Mode.CHASE, "spot corridor blocker")
+	enc.field.advance(1.0 / 60)
+	check(enc.field.unit == unit and unit.mode != Patrol.Mode.CHASE, "inspect restrained corridor blocker after spotting")
+	enc.field.reset()
 	enc._scheduled_patrols = false
 
 func check_room_circuits(enc) -> void:
@@ -342,7 +351,7 @@ func check_repeated_closing(enc) -> void:
 		enc._physics_process(Dt)
 		await physics_frame
 		if box.mode != Patrol.Mode.CHASE: break
-	check(box.mode == Patrol.Mode.RETURN and hinge.is_closed() and hinge.is_gripped(), "lose sight behind held door")
+	check(box.mode == Patrol.Mode.PATROL and box.hunt_route >= 0 and hinge.is_closed() and hinge.is_gripped(), "lose sight behind held door")
 	check(actor.global_position == held and box.global_position.distance_to(origin) <= box.speed * Dt + 0.01, "no forced crossing")
 	hinge._turn_to(0.02)
 	box.global_position = origin
@@ -377,10 +386,13 @@ func check_sighting_at_door(enc) -> void:
 		for tick in 100:
 			var was_open: bool = door.opened
 			drone._update_behavior(1.0/60)
+			enc.field.advance(1.0/60)
+			if enc.field.unit == drone: enc.field.resist(true)
 			if door.opened and not was_open: openings += 1
 			enc._close_passages()
 		check(openings==1 and drone.mode==Patrol.Mode.CHASE,"one opening while confirming workshop sighting")
 		check(door.to_local(drone.global_position).y*side>0,"pursuer crosses after confirming sighting")
+		enc.field.reset()
 		drone.disengage()
 		drone.global_position = door.to_global(Vector2(-3,side*75))
 		enc._close_passages()
@@ -500,6 +512,8 @@ func check_mixed_traffic(enc) -> void:
 
 	# Both escorts can pursue alongside Iron only from alert 70.
 	enc.change_alert(70-enc.alert.value)
+	# Raising the alert spawns fresh patrols. Keep the manually stepped trio isolated.
+	for reserve in enc._reserve: reserve.set_physics_process(false)
 	for side in [1,-1]:
 		actor.global_position = door.to_global(Vector2(-3,side*63))
 		var starts := [Vector2(-3,-30),Vector2(-13,-49),Vector2(7,-49)]
@@ -650,8 +664,11 @@ func run() -> void:
 		# Frozen patrols must not occupy a doorway during a solo crossing.
 		other.global_position = Vector2(-400,-400)
 	var south: HingedDoor
+	var tours = enc.hunt_routes
 	for kind in [Patrol.Kind.DRONE, Patrol.Kind.BOX]:
 		var unit: Patrol = enc._create_unit(kind)
+		# The return tests use a fixed waypoint on the far side of each leaf.
+		enc.hunt_routes = enc.Routes.new()
 		for room in enc._doors_by_room:
 			for door in enc._doors_by_room[room]:
 				if not door is HingedDoor:
@@ -661,6 +678,7 @@ func run() -> void:
 				if room == "暂存间" and absf(door.rotation) > 2:
 					south = door
 					await check_return(enc, unit, door, Vector2(5, 37), true)
+		enc.hunt_routes = tours
 		check_cloak(enc, unit, enc._doors_by_room["档案室"][0])
 		if south: check_cloak(enc, unit, south)
 		if kind == Patrol.Kind.DRONE and south:
@@ -673,9 +691,14 @@ func run() -> void:
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
 	await physics_frame
-	check_room_circuits(current_scene.get_node("PatrolEncounter"))
-	await check_circuit_yield(current_scene.get_node("PatrolEncounter"))
-	await check_repeated_closing(current_scene.get_node("PatrolEncounter"))
+	enc = current_scene.get_node("PatrolEncounter")
+	# These two cases exercise the fixed reader-room circuits on layouts without tours.
+	tours = enc.hunt_routes
+	enc.hunt_routes = enc.Routes.new()
+	check_room_circuits(enc)
+	await check_circuit_yield(enc)
+	enc.hunt_routes = tours
+	await check_repeated_closing(enc)
 	await check_exit_reversals()
 	print("RESULT patrol crossings=", crossings, " failures=", failures)
 	unload_current_scene()

@@ -39,6 +39,7 @@ const DETAILS := {
 	"tea-table":["茶几","杯子和纸张摆在桌面上。"],
 }
 const Height := preload("res://items/item.gd").Height
+const Surface := preload("res://pixel_top/borrow_surface.gd")
 const LOW_MID := Height.LOW | Height.MEDIUM
 const FULL := LOW_MID | Height.HIGH
 const HEIGHTS := {
@@ -68,6 +69,34 @@ func screw_contacts(actor,part:StringName)->bool:
 func supports_part(actor,part:StringName)->bool:
 	return _contacts_corner(actor,part,tabletop_height(),Vector2.ZERO,false)
 
+var surface:Surface
+var _contact_ray:PhysicsRayQueryParameters2D
+var _actor_rid:RID
+
+func has_leverage()->bool:
+	return surface != null
+
+func leverage_bounds()->Rect2:
+	return surface.global_transform * surface.strip if surface else survey_bounds()
+
+func leverage_kind()->int:
+	return surface.kind if surface else Surface.NONE
+
+func leverage(actor,part:StringName)->int:
+	return surface.kind if surface and surface.touches(self,actor,part) else Surface.NONE
+
+func clear_to(actor,at:Vector2)->bool:
+	if at.is_equal_approx(actor.global_position):return true
+	if not _contact_ray or _actor_rid!=actor.get_rid():
+		_actor_rid=actor.get_rid()
+		var ignored:Array[RID]=[_actor_rid,get_rid()]
+		# A cabinet mounted on a sorting table owns the shared solid.
+		if collision_layer==0 and get_parent() is PhysicsBody2D:ignored.append(get_parent().get_rid())
+		_contact_ray=PhysicsRayQueryParameters2D.create(actor.global_position,at,Height.LOW,ignored)
+	_contact_ray.from=actor.global_position
+	_contact_ray.to=at
+	return get_world_2d().direct_space_state.intersect_ray(_contact_ray).is_empty()
+
 func tabletop_height()->int:
 	var heights:=height_range(kind)
 	if heights & Height.HIGH:return Height.HIGH
@@ -77,10 +106,14 @@ func _contacts_corner(actor,part:StringName,height:int,margin:Vector2,on_ground:
 	var reach:float=actor.Footprint.CONTACT_REACH
 	if global_position.distance_squared_to(actor.global_position)>(extent.length()*0.5+reach)**2:return false
 	var inset:=extent*0.5-margin
+	var local:=to_local(actor.global_position)
 	for sign_x in [-1,1]:
 		for sign_y in [-1,1]:
-			var point:=to_global(inset*Vector2(sign_x,sign_y))
-			if actor.environment_contact(part,point,height,on_ground):return true
+			if not on_ground and local.x*sign_x<inset.x and local.y*sign_y<inset.y:continue
+			var corner:=inset*Vector2(sign_x,sign_y)
+			if surface and surface.covers_corner(corner,height):continue
+			var point:=to_global(corner)
+			if actor.environment_contact(part,point,height,on_ground) and (on_ground or clear_to(actor,point)):return true
 	return false
 
 var kind:String
@@ -98,6 +131,10 @@ func survey_bounds()->Rect2:
 
 func detail()->Array:
 	var data := {"height":height_range(kind)}
+	if surface and surface.strip.size.y == 0.0:
+		data.height |= surface.heights
 	if kind in TABLES:
 		data.corner = tabletop_height()
-	return [DETAILS[kind][0],DETAILS[kind][1],picture if picture else -1,"",data]
+	var description:String = DETAILS[kind][1]
+	if surface:description = description.trim_suffix("。") + " · " + surface.description()
+	return [DETAILS[kind][0],description,picture if picture else -1,"",data]

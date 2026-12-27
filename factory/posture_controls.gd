@@ -14,6 +14,8 @@ const Face := preload("res://factory/command_face.gd")
 
 @export var player: Actor
 var buttons: Dictionary[Actor.Posture, Button] = {}
+var _k9_active := false
+var k9_down := Button.new()
 var mode_button := Button.new()
 var preparation := CheckButton.new()
 var reverse_button := Button.new()
@@ -39,6 +41,15 @@ func _ready() -> void:
 	add_child(stack)
 	stack.add_child(row)
 	var group := ButtonGroup.new()
+	k9_down.text = "趴下"
+	k9_down.accessibility_name = "趴下"
+	k9_down.visible = false
+	k9_down.toggle_mode = true
+	k9_down.button_group = group
+	Face.new().mount(k9_down, &"lie", true)
+	k9_down.custom_minimum_size.y = 56
+	k9_down.pressed.connect(_lie_down)
+	row.add_child(k9_down)
 	for option in Options:
 		var button := Button.new()
 		button.accessibility_name = option[2]
@@ -79,13 +90,19 @@ func _ready() -> void:
 	_refresh_actions()
 
 func _pad_up_pose() -> Actor.Posture:
+	if Actor.Body.K9.no_feet(player.body): return Actor.Posture.CROUCHING
 	return Actor.Posture.CROUCHING if player.posture == Actor.Posture.STANDING else Actor.Posture.STANDING
 
 func _labels() -> void:
 	for option in Options:
 		var shortcut: String = option[3] if device.using_gamepad else Keys.label(option[1])
 		var inactive_up: bool = device.using_gamepad and option[3] == "↑" and option[0] != _pad_up_pose()
-		buttons[option[0]].text = option[2] if device.using_touch or inactive_up else "%s  %s" % [shortcut, option[2]]
+		var label: String = option[2]
+		if option[0] == Actor.Posture.SUPINE and Actor.Body.K9.active(player.body):
+			label = "趴下" if _toggle_down() else "爬行"
+		buttons[option[0]].tooltip_text = label
+		buttons[option[0]].accessibility_name = label
+		buttons[option[0]].text = label if device.using_touch or inactive_up else "%s  %s" % [shortcut, label]
 	reverse_button.text = "后退" if device.using_gamepad or device.using_touch else Keys.label(&"toggle_reverse") + "  后退"
 	preparation.tooltip_text = "跳跃预备　同向拨两次，第二次保持。" if device.using_touch or device.using_gamepad else "跳跃预备　同向按两次，第二次按住起跳。"
 	_show_mode()
@@ -93,12 +110,34 @@ func _labels() -> void:
 func _physics_process(_delta: float) -> void:
 	_refresh_actions()
 
+func _lie_down() -> void:
+	player.k9_lie_down()
+	_show_posture(player.posture)
+
+# Keep the original two rows. With free feet the crawl button doubles as prone.
+func _toggle_down() -> bool:
+	return (Actor.Body.K9.active(player.body) and not Actor.Body.K9.no_feet(player.body)
+		and player.posture == Actor.Posture.SUPINE and not player.k9_prone)
+
 func _refresh_actions() -> void:
+	var hind := Actor.Body.K9.no_feet(player.body)
+	var crawling := Actor.Body.K9.active(player.body)
+	if k9_down.visible != hind or crawling != _k9_active:
+		_k9_active = crawling
+		k9_down.visible = hind
+		buttons[Actor.Posture.STANDING].visible = not hind
+		_labels()
+		_show_posture(player.posture)
+	k9_down.disabled = not Actor.Body.K9.can_lie_down(player)
 	if _movement_locked != player.movement_locked:
 		_movement_locked = player.movement_locked
 		_show_mode()
 	for pose in buttons:
 		buttons[pose].disabled = pose != player.posture and not player.can_request_posture(pose)
+	if player.k9_prone:
+		buttons[Actor.Posture.SUPINE].disabled = not player.can_request_posture(Actor.Posture.SUPINE)
+	elif _toggle_down():
+		buttons[Actor.Posture.SUPINE].disabled = k9_down.disabled
 	transition_bar.track(buttons.get(player.posture_target),player.posture_progress)
 
 func _show_mode() -> void:
@@ -131,7 +170,10 @@ func _input(event: InputEvent) -> void:
 			var pose: Actor.Posture = option[0]
 			if event is InputEventJoypadButton and pose == Actor.Posture.STANDING:
 				pose = player.posture if player.posture_target >= 0 else _pad_up_pose()
-			player.set_posture(pose)
+			if pose == Actor.Posture.SUPINE and player.posture == pose and not player.k9_prone and Actor.Body.K9.active(player.body):
+				player.k9_lie_down()
+			else:
+				player.set_posture(pose)
 			get_viewport().set_input_as_handled()
 			return
 
@@ -140,13 +182,17 @@ func _blocked_input(event: InputEvent, value: Actor.Posture) -> void:
 		player.set_posture(value)
 
 func _choose_posture(value: Actor.Posture) -> void:
+	if value == Actor.Posture.SUPINE and _toggle_down():
+		_lie_down()
+		return
 	player.set_posture(value)
 	_show_posture(player.posture)
 
 func _show_posture(value: Actor.Posture) -> void:
-	if device.using_gamepad:
-		_labels()
+	if device.using_gamepad or Actor.Body.K9.active(player.body): _labels()
+	var down := k9_down.visible and player.k9_prone
+	k9_down.set_pressed_no_signal(down)
 	for pose in buttons:
-		buttons[pose].set_pressed_no_signal(pose == value)
-	active_line.follow(buttons[value])
+		buttons[pose].set_pressed_no_signal(pose == value and not down)
+	active_line.follow(k9_down if down else buttons[value])
 

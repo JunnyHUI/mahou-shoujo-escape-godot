@@ -66,6 +66,7 @@ func label(rule: int, baseline: int) -> String:
 
 func _legs(body: Actor.Body) -> bool:
 	for point in [&"thigh_root",&"mid_thigh",&"above_knee",&"below_knee",&"mid_calf"]:
+		if body.covered_by_suit(point): return true
 		var piece := body.binding_at(point)
 		if piece and piece.kind != Binding.Kind.GARTER: return true
 	return false
@@ -73,7 +74,7 @@ func _legs(body: Actor.Body) -> bool:
 func _metal_cuffs(body: Actor.Body) -> bool:
 	for point in Binding.CUFFS_BY_SLOT:
 		var piece := body.binding_at(point)
-		if piece and piece.kind in Binding.SHACKLES: return true
+		if piece and piece.kind in Binding.METAL_CUFFS: return true
 	return false
 
 func _cargo(rule: int, bag: Inventory, code: StringName) -> bool:
@@ -105,12 +106,12 @@ func status(rule: int, p: Actor, encounter, code: StringName, crossing := false,
 	var body := p.body
 	var ok := false
 	match rule:
-		Rule.WRISTS: ok = body.is_worn(&"wrist") or body.is_worn(body.Upper.WRIST_SLOT) or body.jacket_wrist() or body.is_worn(&"armbinder")
+		Rule.WRISTS: ok = body.covered_by_suit(&"wrist") or body.is_worn(&"wrist") or body.is_worn(body.Upper.WRIST_SLOT) or body.jacket_wrist() or body.is_worn(&"armbinder")
 		Rule.FREE_HANDS: ok = not body.hands_bound and body.hand_capacity == 2
-		Rule.FREE_FEET: ok = not body.feet_bound and not body.ankles_together
+		Rule.FREE_FEET: ok = not body.feet_bound and not body.ankles_together and not Actor.Body.K9.no_feet(body)
 		Rule.NO_CUFFS: ok = not _metal_cuffs(body)
 		Rule.LEGS: ok = _legs(body)
-		Rule.ANKLES: ok = body.is_worn(&"ankle")
+		Rule.ANKLES: ok = body.covered_by_suit(&"ankle") or body.is_worn(&"ankle")
 		Rule.EYES: ok = body.is_worn(&"eyes")
 		Rule.MOUTH: ok = body.effective_gag() != null
 		Rule.COLLAR: ok = body.is_worn(&"neck")

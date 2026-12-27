@@ -23,6 +23,8 @@ var _room_position := Vector2.INF
 var _on_bed := false
 var binding_audio := preload("res://factory/binding_audio.gd").new()
 var hero_voice := preload("res://factory/hero_voice.gd").new()
+const Feedback := preload("res://factory/imbalance_feedback.gd")
+var feedback: Feedback
 var ui_sounds := preload("res://factory/ui_sounds.gd").new()
 var foot_placement := preload("res://factory/foot_placement.gd").new()
 var acquisition := preload("res://factory/acquisition_feedback.gd").new()
@@ -156,7 +158,7 @@ func _ready() -> void:
 	player.techniques.strike.connect(func(move, _direction, _reach, _heights, _damage):
 		if move == Actor.Techniques.Move.PUNCH:
 			if player.techniques.gun_rank: return
-			if player.techniques.swing_ranged and not player.body.is_worn(&"mouth"):
+			if player.techniques.swing_ranged and player.body.effective_gag() == null:
 				hero_voice.moment(&"hadouken_power" if player.techniques.swing_strong else &"hadouken")
 				return
 			action_feed.report(("强化波动拳" if player.techniques.swing_strong else "波动拳") if player.techniques.wave_rank else "你挥出一拳", &"punch")
@@ -202,6 +204,9 @@ func _ready() -> void:
 	event_log.bind(player, action_feed, factory.hold_progress, $BodyInspector.names_by_point, console.run_clock)
 	add_child(hero_voice)
 	hero_voice.bind(player, pause_menu)
+	if preload("res://factory/display_options.gd").imbalance_fx:
+		feedback = Feedback.new()
+		feedback.install(self, hero_voice, player, action_feed, cutin)
 	factory.mana_absorption_started.connect(hero_voice.effort)
 	action_feed.spoken_action.connect(hero_voice.field_action)
 	hero_voice.balance_spoken.connect(action_feed.show_balance_line)

@@ -1,6 +1,125 @@
 extends "res://tools/verify_touch.gd"
 
 const Gear = State.Binding.SensitiveEquipment
+const Pleasure = preload("res://player/pleasure.gd")
+
+func _tolerance_chain() -> void:
+	var meter := Pleasure.new()
+	meter.gain(100.0)
+	meter.advance(meter.lock_left)
+	check(meter.after_left == 30.0 and meter.tolerance_level == 0, "tolerance: first afterglow has no extra reduction")
+	# Even a repeat in the last fraction of afterglow counts when its lock ends later.
+	meter.advance(29.75)
+	for level in [1, 2, 3, 3]:
+		var unmarked_gain: float = [0.0, 35.0, 25.0, 15.0][level]
+		var marked_gain: float = [0.0, 21.0, 15.0, 9.0][level]
+		var seconds: float = [0.0, 10.0, 12.0, 15.0][level]
+		meter.gain((meter.maximum - meter.value) * 2.0)
+		check(is_equal_approx(meter.lock_left, 5.0), "tolerance: repeat enters the normal lock")
+		meter.advance(4.75)
+		meter.gain(100.0)
+		check(meter.value == 0.0 and meter.tolerance_level == 0, "tolerance: no activation during lock")
+		meter.advance(0.25)
+		check(meter.tolerance_level == level and is_equal_approx(meter.tolerance_left, seconds), "tolerance: full duration at rank " + str(level))
+		meter.gain(100.0)
+		check(is_equal_approx(meter.value, unmarked_gain), "tolerance: final gain at rank " + str(level))
+		meter.apply_mark(0.125)
+		meter.gain(40.0)
+		check(is_equal_approx(meter.value, unmarked_gain + marked_gain), "tolerance: mark only multiplies gain at rank " + str(level))
+		meter.advance(seconds - 0.125)
+		var before := meter.value
+		meter.gain(50.0)
+		check(is_equal_approx(meter.value, before + 0.5 * unmarked_gain), "tolerance: unmarked reduction returns before expiry")
+		meter.advance(0.125)
+		check(meter.tolerance_level == 0 and meter.tolerance_left == 0 and meter.after_left > 0, "tolerance: expires before afterglow")
+		before = meter.value
+		meter.gain(30.0)
+		check(is_equal_approx(meter.value, before + 15.0), "tolerance: afterglow alone resumes immediately")
+	meter.advance(meter.after_left)
+	meter.gain(meter.maximum - meter.value)
+	meter.advance(meter.lock_left)
+	check(meter.tolerance_level == 0 and meter.after_left == 30.0, "tolerance: expired afterglow breaks chain")
+
+func _tolerance_pulses() -> void:
+	var meter := Pleasure.new()
+	meter.maximum = 150.0
+	meter.gain(150.0)
+	meter.advance(meter.lock_left)
+	meter.gain(300.0)
+	meter.advance(meter.lock_left + 0.25)
+	check(meter.tolerance_level == 1 and is_equal_approx(meter.tolerance_left, 9.75), "tolerance: only time beyond lock consumes duration")
+	meter.gain_factor = 2.0
+	meter.gain(2.0)
+	check(is_equal_approx(meter.value, 1.4), "tolerance: weak pulses still receive the reduction")
+	meter.gain(20.0)
+	meter.gain(100.0)
+	check(is_equal_approx(meter.value, 85.4), "tolerance: simultaneous sources scale independently without a ceiling")
+	var active := Pleasure.Terms.active
+	var progress := Pleasure.Terms.counters
+	Pleasure.Terms.install({"permanent_mark":1})
+	meter.gain(20.0)
+	check(is_equal_approx(meter.value, 106.4), "tolerance: permanent mark keeps its multiplier without weakening the reduction")
+	Pleasure.Terms.install(active, progress)
+	meter.gain(100.0)
+	check(meter.lock_left > 0.0 and meter.tolerance_level == 0, "tolerance: a strong pulse can trigger another lock")
+	meter.advance(meter.lock_left)
+	check(meter.tolerance_level == 2 and is_equal_approx(meter.tolerance_left, 12.0), "tolerance: repeat during active reduction advances rank")
+
+func _tolerance_save(slots) -> void:
+	var meter = current_scene.player.pleasure
+	check(slots._can_restore(State.capture(current_scene)), "tolerance: original saves without tolerance remain valid")
+	meter.gain(meter.maximum)
+	meter.advance(meter.lock_left)
+	meter.gain(meter.maximum * 2.0)
+	meter.advance(meter.lock_left)
+	meter.gain(4.0)
+	meter.advance(0.25)
+	meter.gain(40.0)
+	var snapshot := State.capture(current_scene)
+	var effects: Dictionary = snapshot.actor.effects
+	check(effects.has("tolerance") and effects.tolerance.has_all(["rank", "left"]) and effects.tolerance.size() == 2 and slots._can_restore(snapshot), "tolerance: save only rank and remaining time")
+	var invalid := snapshot.duplicate(true)
+	invalid.actor.effects.lock_left = 1.0
+	check(not slots._can_restore(invalid), "tolerance: lock and active tolerance cannot overlap")
+	for bad in [{"rank":0}, {"rank":4}, {"left":NAN}, {"left":-0.01}, {"left":10.01}]:
+		invalid = snapshot.duplicate(true)
+		invalid.actor.effects.tolerance.merge(bad, true)
+		check(not slots._can_restore(invalid), "tolerance: invalid saved rank or time")
+	meter.advance(12.0)
+	var loaded: bool = slots.load_run(self,bytes_to_var(var_to_bytes(snapshot)))
+	check(loaded, "tolerance: load active snapshot")
+	if not loaded: return
+	await scene_changed
+	meter = current_scene.player.pleasure
+	var strip = current_scene.get_node("Overlay/Location").console.sheet.effects
+	var after = current_scene.player.body.Status.Id.AFTERGLOW
+	strip._refresh()
+	strip._hover(after,true)
+	check(meter.tolerance_level == 1 and is_equal_approx(meter.tolerance_left,9.75), "tolerance: restore remaining time")
+	check(strip.buttons[after].visible and strip.caption.text.contains("临时耐受 Ⅰ") and strip.caption.text.contains("快感获取额外 -30%"), "tolerance: rank and reduction share afterglow icon")
+	check(is_equal_approx(meter.value, 15.4), "tolerance: preserve scaled gain on load")
+	meter.gain(10.0)
+	check(is_equal_approx(meter.value, 18.9), "tolerance: loaded rank scales the next pulse")
+	meter.apply_mark(0.01)
+	strip._refresh()
+	check(strip.caption.text.contains("快感获取额外 -30%") and not strip.caption.text.contains("淫纹"), "tolerance: mark does not change the reduction tooltip")
+	meter.gain(10.0)
+	check(is_equal_approx(meter.value, 24.15), "tolerance: newly marked pulse uses 1.5 and 30% reduction")
+	meter.advance(0.01)
+	strip._refresh()
+	check(strip.caption.text.contains("快感获取额外 -30%") and not strip.caption.text.contains("淫纹"), "tolerance: mark expiry keeps the same reduction")
+	meter.advance(meter.tolerance_left)
+	strip._refresh()
+	check(strip.buttons[after].visible and not strip.caption.text.contains("临时耐受"), "tolerance: expired reduction leaves afterglow intact")
+	meter.gain((meter.maximum - meter.value) * 2.0)
+	var pending := State.capture(current_scene)
+	loaded = slots._can_restore(pending) and slots.load_run(self,pending)
+	check(loaded, "tolerance: load repeat before lock ends")
+	if not loaded: return
+	await scene_changed
+	meter = current_scene.player.pleasure
+	meter.advance(meter.lock_left)
+	check(meter.tolerance_level == 2 and is_equal_approx(meter.tolerance_left,12.0), "tolerance: repeat after reload advances exactly once")
 
 func _sole_motion() -> void:
 	var p = preload("res://player/player.tscn").instantiate()
@@ -58,8 +177,14 @@ func _sole_motion() -> void:
 	p.free()
 
 func run() -> void:
+	_tolerance_chain()
+	_tolerance_pulses()
 	_sole_motion()
 	var slots = load("res://factory/save_slots.gd")
+	change_scene_to_file(slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	await _tolerance_save(slots)
 	change_scene_to_file(slots.DEBUG_MAP)
 	await scene_changed
 	await physics_frame

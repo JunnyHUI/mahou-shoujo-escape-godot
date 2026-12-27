@@ -33,6 +33,8 @@ var _columns := 1
 var expanded := false
 var diagram_bounds := Rect2()
 var selection_phase := 1.0
+var _contact_marks: Dictionary[StringName, Vector2i]:
+	get: return sheet.effects.contact_marks
 
 func bind(inspector: Control) -> void:
 	sheet = inspector
@@ -47,6 +49,7 @@ func bind(inspector: Control) -> void:
 		_bands.append(Rect2())
 	resized.connect(_arrange)
 	sheet.heights_changed.connect(refresh_hints)
+	sheet.effects.contact_changed.connect(_mark_changed)
 	sheet.selection_changed.connect(queue_redraw)
 	sheet.body.durability_changed.connect(refresh_hints)
 
@@ -218,6 +221,9 @@ func _draw() -> void:
 		var mark := Rect2(2,roundf(band.get_center().y)-11,22,22)
 		draw_texture_rect(Gear.texture(GroupMarks[i]),mark,false,hue)
 
+func _mark_changed(slot: StringName) -> void:
+	if buttons.has(slot): buttons[slot].queue_redraw()
+
 func _draw_slot(row: Button, slot: StringName) -> void:
 	var item: Binding = sheet.displayed_binding(slot)
 	if not item: return
@@ -236,6 +242,13 @@ func _draw_slot(row: Button, slot: StringName) -> void:
 		row.draw_rect(Rect2(0,row.size.y-2,x,2),Style.Gold)
 		if selection_phase < 1.0:
 			Style.spark(row,Vector2(x,row.size.y-2),4,Style.Gold)
+	if _contact_marks.has(slot) and (icon_mode() or row.size.x < 210 or row.size.y < 56):
+		var contact := _contact_marks[slot]
+		var accent := Style.Mint if contact.y else Style.Gold
+		var w := minf(36, row.size.x * .5)
+		row.draw_rect(Rect2(5, 0, w, 3), accent)
+		for i in maxi(contact.x,contact.y):
+			row.draw_line(Vector2(8+5*i,6),Vector2(11+5*i,2),accent,2)
 	if icon_mode():
 		var status := locked or reachable
 		var edge := minf(36,row.size.y-3)
@@ -303,5 +316,14 @@ func _draw_card(row: Button, slot: StringName, item: Binding, tint: Color, locke
 		var status: Texture2D = Style.LockIcon if locked else sheet.CommandFace.symbol_texture(&"hands")
 		row.draw_texture_rect(status,Rect2(row.size.x-28,mid-20,19,19),false,Style.Gold if locked else Style.Mint)
 	var title := tr(item.display_name)
+	if _contact_marks.has(slot):
+		var bonus := _contact_marks[slot]
+		var ink := Style.Mint if bonus.y else Style.Gold
+		var badge := Rect2(row.size.x-58,mid+2,50,23)
+		row.draw_rect(badge, Color(ink,.15))
+		var symbol := sheet.CommandFace.symbol_texture(&"slip" if bonus.y else &"struggle") as Texture2D
+		row.draw_texture_rect(symbol,Rect2(badge.position+Vector2(3,3),Vector2(17,17)),false,ink)
+		row.draw_string(font,badge.position+Vector2(22,17),"+%d" % maxi(bonus.x,bonus.y),HORIZONTAL_ALIGNMENT_LEFT,28,15,ink)
+		width -= 52
 	var points := 16 if font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x <= width else 14
 	row.draw_string(font,Vector2(start,mid+19),title,HORIZONTAL_ALIGNMENT_LEFT,width,points,Style.Quiet)
