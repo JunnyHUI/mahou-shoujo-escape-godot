@@ -257,6 +257,12 @@ func verify() -> void:
 	await process_frame
 	check(title.get_node("Menu/Location").text == "逃出地下工厂", "home subtitle")
 	check(title.has_node("Menu/Actions/Debug") == whitebox, "home actions")
+	title.get_node("Menu/Community").pressed.emit()
+	var community = title.get_node("CommunityMenu")
+	check(community.choices.size() == 2 and community.visible, "community options")
+	community.find_child("Back", true, false).pressed.emit()
+	await process_frame
+	check(title.get_node("Menu/Community").is_visible_in_tree(), "return from community menu")
 	check(title.start_button.is_visible_in_tree() and title.abilities.is_visible_in_tree() and title.has_node("Menu/Load"), "normal menu")
 	if not whitebox:
 		title._launch(slots.DEBUG_MAP)

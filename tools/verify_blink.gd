@@ -136,24 +136,10 @@ func run():
 	stage._cast_at(origin)
 	check(p.global_position.is_equal_approx(origin) and p.mana==80,"blink across wall")
 	var found := {}
-	var old_stock := {}
-	for rev in [Loot.RANDOM_SUPPLY_REVISION,Loot.RELIC_REVISION]:
-		for box in stage.containers: box.loot.clear()
-		seed(73)
-		Loot.populate(stage.containers,stage.card_rooms,rev,false,true,100,true)
-		for box in stage.containers:
-			if rev == Loot.RANDOM_SUPPLY_REVISION:
-				old_stock[box] = box.loot.duplicate()
-				continue
-			check(box.loot.size()==old_stock[box].size(),"same count as previous saves")
-			for j in box.loot.size():
-				var before = old_stock[box][j]
-				var after = box.loot[j]
-				check(before.rarity==after.rarity and (before.display_name==after.display_name or (after.relic and before.supply_id in Loot.Supplies.TOOLS)),"only rare tool slots change")
 	for i in 128:
 		for box in stage.containers: box.loot.clear()
 		seed(i)
-		Loot.populate(stage.containers,stage.card_rooms,stage.layout_revision,false,true,100,true)
+		Loot.populate(stage.containers,stage.card_rooms,false,true,100,true)
 		var seen := {}
 		var remotes := 0
 		for box in stage.containers:

@@ -15,9 +15,8 @@ func check(ok: bool, why: String) -> void:
 func positions(stage) -> Array:
 	return stage.ducts.map(func(v): return v.global_position)
 
-func play(rank: int, legacy := false) -> void:
+func play(rank: int) -> void:
 	var stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
-	if legacy: stage.layout_revision = 19
 	var p = stage.get_node("Player")
 	if rank: p.build.skills = {&"plumber":rank}
 	seed(197)
@@ -35,7 +34,7 @@ func play(rank: int, legacy := false) -> void:
 			var v = stage.ducts[j]
 			var room: String = floor_plan.location_at(points[j] + v.normal*5.0)
 			if room == "旧工具间": tools += 1
-			check(room == v.room and room != "" and (legacy or room not in ["档案室","监控室"]), "room " + room)
+			check(room == v.room and room != "" and room not in ["档案室","监控室"], "room " + room)
 			check(points.count(points[j]) == 1 and v.other == stage.ducts[j^1], "unique paired grate")
 			link.append(room)
 		link.sort()
@@ -60,7 +59,7 @@ func play(rank: int, legacy := false) -> void:
 	check((info in stage.describe_fixture(vent)[1]) == (rank == 3), "exit in details")
 	check(stage.landmarks.route_by_vent.has(vent) == (rank == 3), "map preview on discovery")
 	check(not exit.opened and not vent.opened, "preview keeps both grilles closed")
-	if rank == 3 or legacy or rank == 1:
+	if rank in [1,3]:
 		var data = bytes_to_var(var_to_bytes(stage.RunState.capture(stage)))
 		if stage.RunState.Slots.load_run(self,data):
 			await scene_changed
@@ -76,7 +75,6 @@ func play(rank: int, legacy := false) -> void:
 
 func run() -> void:
 	for rank in 4: await play(rank)
-	await play(0,true)
 	OS.delay_msec(180)
 	await process_frame
 	print("PLUMBER ",checks," checks ",errors," errors")

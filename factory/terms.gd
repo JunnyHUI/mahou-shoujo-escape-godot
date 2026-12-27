@@ -1,7 +1,10 @@
 extends RefCounted
 
+const K9Terms = preload("res://mods/k9/k9_terms.gd")
+
 const GROUPS = ["体能限制","拘束规格","感官负荷","魔法干扰","警备部署","厂区管制","陷阱强化","收押规格"]
 const RULES = {
+	K9Terms.KEY: K9Terms.RULE,
 	"weak":[0,"手臂乏力","手部受缚时，力量降低 %s",[["1点","1"],["2点","2"],["3点","3"],["4点","4"]]],
 	"clumsy":[0,"步履不稳","腿部受缚时，灵巧降低 %s",[["1点","1"],["2点","2"],["3点","3"],["4点","4"]]],
 	"slow":[0,"出手迟缓","近身打和飞踢的攻击间隔延长 %s",[["15%","1"],["30%","2"]]],
@@ -117,7 +120,7 @@ static func bonus(score: int) -> Vector2i:
 	return Vector2i(steps*300,rare)
 
 static func valid(data: Variant) -> bool:
-	if not data is Dictionary: return false
+	if not data is Dictionary or not K9Terms.compatible(data): return false
 	for key in data:
 		if not RULES.has(key) or not data[key] is int or data[key]<1 or data[key]>RULES[key][3].size(): return false
 	return true

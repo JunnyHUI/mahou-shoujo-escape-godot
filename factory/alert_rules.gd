@@ -1,5 +1,8 @@
 extends RefCounted
 
+const K9 = preload("res://mods/k9/distribution.gd")
+const K9Terms = preload("res://mods/k9/k9_terms.gd")
+
 const Body := preload("res://player/body_parts.gd")
 const Binding := Body.Binding
 const Upper := Body.Upper
@@ -45,6 +48,8 @@ var straight_arms: bool:
 
 # Check the whole initial pool, not just the outcome for this seed.
 func unavailable(key: String, level: int, selection: Dictionary) -> String:
+	var conflict := K9Terms.reason(key, selection)
+	if not conflict.is_empty(): return conflict
 	var supplied := false
 	match key:
 		"mark":
@@ -77,11 +82,14 @@ func opening(body: Body, selection: Dictionary, run_seed: int) -> void:
 	var roll := RandomNumberGenerator.new()
 	roll.seed=run_seed ^ 0x53544152
 	order=selection
-	apply_uniform(body,roll)
-	finish_order(body,roll)
+	if selection.get(K9Terms.KEY, 0) in [2,3]:
+		K9.opening(self,body,roll)
+	else:
+		apply_uniform(body, roll)
+		finish_order(body, roll)
 	order={}
 
-func finish_order(body: Body, roll: RandomNumberGenerator, shoes_pending := false) -> void:
+func finish_order(body: Body, roll: RandomNumberGenerator, shoes_pending:= false, k9_start := false) -> void:
 	if order.is_empty(): return
 	var original_suit:=body.binding_at(Binding.SUIT_FRONT)
 	var shoes_issued := tier == 3 and not body.sealed_suit and not shoes_pending
@@ -93,7 +101,7 @@ func finish_order(body: Body, roll: RandomNumberGenerator, shoes_pending := fals
 		&"armbinder":Binding.Kind.REINFORCED_ARMBINDER if order.get("sleeve")==2 or value>=90 else Binding.Kind.ARMBINDER
 	}
 	for pair in [["mask",&"eyes"],["harness",&"mouth"],["finger",&"fingers"],["heels",&"footwear"],["sleeve",&"armbinder"]]:
-		if not order.has(pair[0]): continue
+		if not order.has(pair[0]) or (k9_start and pair[0] == "harness"): continue
 		var slot: StringName=pair[1]
 		var current:=body.binding_at(slot)
 		if current and slot==&"armbinder" and current.kind in Binding.REINFORCED_SLEEVES:
@@ -128,11 +136,12 @@ func finish_order(body: Body, roll: RandomNumberGenerator, shoes_pending := fals
 		body._commit_binding(Binding.SUIT_FRONT,original_suit)
 	elif order.has("suit") and not body.is_worn(Binding.SUIT_FRONT):
 		body.equip_binding(Binding.SUIT_FRONT,Binding.Kind.LATEX_SUIT_II if order.suit==2 else Binding.Kind.LATEX_SUIT,false,tier==3,false,false,fit,tier,false,true,roll)
-	elif value==100 and not body.is_worn(Binding.SUIT_FRONT):
+	elif value == 100 and not k9_start and not body.is_worn(Binding.SUIT_FRONT):
 		fit_uniform_piece(body,Binding.SUIT_FRONT,roll)
 	if order.has("padlocks"):
 		var candidates: Array[Binding]=[]
 		for item: Binding in body._worn.values():
+			if k9_start and (not item.k9_spec.is_empty() or item == body.binding_at(&"mouth")): continue
 			var complete:=item.suit_locks==3 if item.kind==Binding.Kind.LATEX_SUIT else item.has_lock
 			if item.lockable and not complete and item not in candidates: candidates.append(item)
 		var count: int=[0,2,4,candidates.size()][order.padlocks]
@@ -364,6 +373,7 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 		return
 	var roll_sleeve := point == ROLL_SLEEVE
 	if roll_sleeve: point = &"armbinder"
+	if Body.K9.blocks(body,point): return
 	var current := body.binding_at(point)
 	var locked := tier == 3 or (current != null and current.has_lock)
 	if current and current.kind == Binding.Kind.LEATHER_ANKLE_CUFFS:
@@ -523,23 +533,34 @@ func trip_wire(body: Body, rng: RandomNumberGenerator) -> void:
 func bind_trap(body: Body, rng: RandomNumberGenerator) -> void:
 	# A full loadout can still be refastened. Preserve cuff types and never
 	# replace a sleeve or reach through it to change a hidden piece.
+	if value < 100 and Body.K9.front(body) != Body.K9.hind(body):
+		K9.fit(body,self,rng)
+		return
 	var vacant: Array[StringName] = []
 	var occupied: Array[StringName] = []
 	var add_upper := _can_add_upper(body)
 	if add_upper: vacant.append(Upper.WRIST_SLOT)
 	for point: StringName in _limb_pool(body,rng):
+		if Body.K9.blocks(body,point): continue
 		if _upper_site(body,point) and (point != &"wrist" or add_upper): continue
 		if body.covered_for_tools(point) or (point == &"toes" and body.wearing_heels): continue
 		if body.is_worn(point) and body.binding_at(point).family == Binding.Family.CUFF: continue
 		var pool := occupied if body.is_worn(point) and body.binding_at(point).kind != Binding.Kind.GARTER else vacant
 		pool.append(point)
+	if K9.eligible(body,value): vacant.append(K9.ENTRY)
 	var remaining: int = trap.bindings
 	while remaining > 0:
 		var pool := vacant
 		if pool.is_empty(): pool = occupied
 		if pool.is_empty(): break
 		var j := pool.find(Upper.WRIST_SLOT if body.primary_family == Binding.Family.ROPE else &"wrist")
+		if K9.ENTRY in pool: j = -1
 		var site: StringName = pool.pop_at(j if j >= 0 else rng.randi_range(0,pool.size()-1))
+		if site == K9.ENTRY:
+			if K9.eligible(body,value):
+				K9.fit(body,self,rng)
+				return
+			continue
 		var current := body.binding_at(site)
 		if site == Upper.WRIST_SLOT:
 			_fit_upper(body,rng,false,true)
@@ -563,9 +584,9 @@ func _equip_ring(body: Body, rng: RandomNumberGenerator = null) -> StringName:
 	var worn := body.binding_at(&"nipples")
 	return &"nipples" if worn and worn.kind == kind else &""
 
-func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: bool, controlled := false) -> StringName:
+func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: bool, controlled := false, preserve := false) -> StringName:
 	if tier == 0 or body.is_worn(Binding.SUIT_FRONT): return &""
-	var ring := body.can_fit_ring(_ring_kind())
+	var ring := (not preserve or not body.nipple_rings) and body.can_fit_ring(_ring_kind())
 	var accessible := controlled or not body.is_worn(Binding.CHASTITY)
 	var egg: bool = accessible and loadout.limit > 0 and body.egg_slots().size() < loadout.limit
 	var wand := accessible and tier >= 2 and not body.is_worn(Binding.WAND)
@@ -583,11 +604,9 @@ func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: boo
 	var sites := Binding.EGG_SITES.keys()
 	return body.equip_egg(sites[rng.randi_range(0,sites.size()-1)],tier,controlled)
 
-func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added := false, projectile_grade := 0) -> StringName:
-	var projectile := projectile_grade != 0
-	var grade := projectile_grade if projectile else maxi(2,tier+1)
-	var controlled := not drone and not projectile
-	var straight := not drone and sleeve_kind != -1
+func _addition_pool(body: Body, rng: RandomNumberGenerator, drone: bool, projectile: bool, field := false) -> Array:
+	var controlled := not drone and not projectile and not field
+	var straight := not field and not drone and sleeve_kind != -1
 	var candidates := []
 	var pool := _limb_pool(body,rng,projectile)
 	var expanded := tier >= 2 or (tier == 1 and not projectile)
@@ -600,12 +619,13 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 		var sleeve := body.binding_at(&"armbinder")
 		if not sleeve or (sleeve.kind in [Binding.Kind.ARMBINDER, Binding.Kind.JACKET] and sleeve_kind == Binding.Kind.REINFORCED_ARMBINDER):
 			candidates.append([&"armbinder", sleeve_kind])
-	var add_upper := _can_add_upper(body, false, straight)
+	var add_upper := (not field or (not body.upper_rope and not body.is_worn(&"armbinder"))) and _can_add_upper(body, false, straight)
 	if add_upper:
 		candidates.append([Upper.WRIST_SLOT, Binding.Kind.UPPER_ROPE])
 	for point in pool:
+		if Body.K9.blocks(body,point): continue
 		if body.covered_for_tools(point) or (point == &"toes" and body.wearing_heels): continue
-		if body.is_worn(point) and body.binding_at(point).kind != Binding.Kind.GARTER: continue
+		if body.is_worn(point) and (field or body.binding_at(point).kind != Binding.Kind.GARTER): continue
 		if not controlled and body.blocked_by_chastity(point): continue
 		var standard := body.default_kind(point)
 		if not _upper_site(body,point) and body.allows_kind(standard) and standard in body.sample_kinds(point):
@@ -615,6 +635,28 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 				if _roll_cuff(rng): candidates.append([point, Binding.Kind.HANDCUFFS])
 			elif not add_upper:
 				candidates.append([point, standard])
+	return candidates
+
+func field_add(body: Body, rng: RandomNumberGenerator, drone: bool, preferred: Array, accessory: bool, done: Dictionary) -> StringName:
+	if accessory: return _try_accessory(body,rng,false,false,true)
+	var candidates := _addition_pool(body,rng,drone,false,true).filter(func(row): return not done.has("add:" + str(row[0])))
+	if not preferred.is_empty():
+		var matching := candidates.filter(func(row): return row[0] in preferred)
+		if not matching.is_empty(): candidates = matching
+	if candidates.is_empty(): return &""
+	var choice: Array = candidates[rng.randi_range(0,candidates.size()-1)]
+	return _fit_choice(body,rng,choice,drone,false,uniform_grade,false,false)
+
+func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added:= false, projectile_grade:= 0, allow_k9 := true) -> StringName:
+	if allow_k9 and value < 100 and Body.K9.front(body) != Body.K9.hind(body):
+		return K9.fit(body,self,rng)
+	var projectile := projectile_grade != 0
+	var grade := projectile_grade if projectile else maxi(2,tier+1)
+	var controlled := not drone and not projectile
+	var straight := not drone and sleeve_kind != -1
+	var candidates := _addition_pool(body,rng,drone,projectile)
+	if allow_k9 and K9.eligible(body,value):
+		candidates.append([K9.ENTRY,Binding.Kind.K9_FRONT])
 	if not projectile:
 		var accessory := _try_accessory(body, rng, not candidates.is_empty(),controlled)
 		if accessory: return accessory
@@ -625,6 +667,10 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 		if not sleeve or sleeve.kind not in Binding.REINFORCED_SLEEVES: return &""
 		candidates.append([Binding.SUIT_FRONT, Binding.Kind.LATEX_SUIT])
 	var choice: Array = candidates[rng.randi_range(0,candidates.size()-1)]
+	return _fit_choice(body,rng,choice,drone,lock_added,grade,controlled,straight)
+
+func _fit_choice(body: Body, rng: RandomNumberGenerator, choice: Array, drone: bool, lock_added: bool, grade: int, controlled: bool, straight: bool) -> StringName:
+	if choice[0] == K9.ENTRY: return K9.fit(body,self,rng)
 	var point: StringName = choice[0]
 	var kind: int = choice[1]
 	if point == &"neck": kind = _roll_collar(rng)

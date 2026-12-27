@@ -1,14 +1,8 @@
 extends "res://factory.gd"
 
-# Right-hand walls, in floor-plan coordinates. Each recess opens onto the walkable west side.
-const CREVICE_SITES := [
-	Vector2(489.4,418), Vector2(925,419), # Parts store and assembly room.
-	Vector2(391.5,187), Vector2(1146.5,252), # West and east side passages.
-]
-
 func _ready()->void:
 	$Equipment/WallCrevice.wall_aligned_bounds = true
-	for point in $Floor.active_plan.get("crevices",CREVICE_SITES):
+	for point in $Floor.active_plan.crevices:
 		var site := WallCrevice.new()
 		site.position = MapFloor.world(point.x,point.y) + WallCrevice.INWARD * (FloorPlan.WALL * 0.5 + 0.1)
 		site.wall_aligned_bounds = true
@@ -46,6 +40,7 @@ func _ready()->void:
 		cover.add_to_group(&"survey_fixtures")
 		add_child(cover)
 		scenery.append(cover)
+	var placed := {}
 	for entry in $Floor.active_plan.furnishings:
 		var kind: String = entry[0]
 		if kind == "cot": continue
@@ -79,6 +74,13 @@ func _ready()->void:
 		sprite.scale = Vector2.ONE * minf(fit.x, fit.y)
 		furnishing.add_child(sprite)
 		add_child(furnishing,true)
+		if kind in SceneFurnishing.Surface.FACES:
+			# Repeated props share a model. Only the aisle-facing copy gets a working surface.
+			var copy: int = placed.get(kind,0)
+			placed[kind] = copy + 1
+			if copy == (1 if kind == "parts-bins" else 0):
+				furnishing.surface = SceneFurnishing.Surface.new()
+				furnishing.surface.setup(furnishing,$Floor)
 		if furnishing is Stool: move_child(furnishing, player.get_index())
 		scenery.append(furnishing)
 

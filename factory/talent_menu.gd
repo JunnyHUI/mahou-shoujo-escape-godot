@@ -1,6 +1,7 @@
 extends ColorRect
 
 const Build := preload("res://player/talent_build.gd")
+const PresetList := preload("res://factory/preset_list.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const CommandFace := preload("res://factory/command_face.gd")
 const StatusStrip := preload("res://factory/status_strip.gd")
@@ -25,6 +26,10 @@ var page_tabs := Control.new()
 var page_line := Art.TabLine.new()
 var skill_button: Button
 var allocation_button: Button
+var preset_button: Button
+var preset_panel: Control
+var preset_list: PresetList
+var from_skills := false
 var meters := Control.new()
 var pool: Label
 var slots: Label
@@ -165,16 +170,19 @@ func _ready() -> void:
 	_place(self, page_tabs, Rect2(Vector2.ZERO, Sheet))
 	page_tabs.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	page_tabs.mouse_filter = MOUSE_FILTER_IGNORE
-	skill_button = _button(page_tabs, Rect2(98,24,156,58), "被动技能", _open_skills,false,true)
-	allocation_button = _button(page_tabs, Rect2(262,24,174,58), "天赋与法术", _close_skills,false,true)
+	skill_button = _button(page_tabs, Rect2(96,24,126,58), "被动技能", _open_skills,false,true)
+	allocation_button = _button(page_tabs, Rect2(226,24,142,58), "天赋与法术", _close_skills,false,true)
+	preset_button = _button(page_tabs,Rect2(372,24,80,58),"预设",_open_presets,false,true)
 	var pages := ButtonGroup.new()
-	for tab: Button in [skill_button, allocation_button]:
+	for tab: Button in [skill_button, allocation_button, preset_button]:
 		tab.toggle_mode = true
 		tab.button_group = pages
-		tab.add_theme_font_size_override("font_size", 24)
+		var width := CommandFace.BodyFont.get_string_size(tr(tab.text),HORIZONTAL_ALIGNMENT_LEFT,-1,22).x
+		var pts := clampi(floori(22*(tab.size.x-10)/width),16,22)
+		tab.add_theme_font_size_override("font_size",pts)
 		tab.add_theme_color_override("font_color", Style.Quiet)
 		for state in ["pressed", "hover_pressed"]:
-			var accent := Art.Jade if tab == skill_button else Art.Lilac
+			var accent := Art.Gold if tab == preset_button else (Art.Jade if tab == skill_button else Art.Lilac)
 			tab.add_theme_color_override("font_" + state + "_color", accent)
 	var progress := build.progress
 	var hint := "%d 级　%s" % [progress.level, ("已满级" if progress.level == Build.Progress.MAX_LEVEL else "经验 " + Build.Progress.xp_label(progress.credit))]
@@ -205,8 +213,106 @@ func _ready() -> void:
 	_sync()
 	_open_skills()
 
+func _open_presets() -> void:
+	if preset_panel: return
+	from_skills = skill_panel != null
+	if skill_panel: _close_skills()
+	allocation.hide()
+	allocation_button.set_pressed_no_signal(false)
+	preset_button.set_pressed_no_signal(true)
+	page_line.follow(preset_button,Art.Gold)
+	preset_panel = Panel.new()
+	preset_panel.theme = Style.make_theme(CommandFace.BodyFont,19)
+	preset_panel.add_theme_stylebox_override("panel",Style.box(Color("#11192e"),Art.Night.Rim,0,0,8))
+	_place(self,preset_panel,Rect2(Vector2.ZERO,Sheet))
+	preset_panel.set_anchors_and_offsets_preset(PRESET_CENTER,PRESET_MODE_KEEP_SIZE)
+	move_child(page_tabs,-1)
+	preset_panel.draw.connect(_draw_presets)
+	_label(preset_panel,Rect2(976,22,280,60),tr("预设档" if build.progress.preset else "个人档")+"　Lv.%d"%build.progress.level,21,Style.Print,HORIZONTAL_ALIGNMENT_RIGHT)
+	_label(preset_panel,Rect2(32,115,400,60),"天赋预设",29,Art.Gold,HORIZONTAL_ALIGNMENT_LEFT,true)
+	_label(preset_panel,Rect2(976,115,280,60),"当前配点",25,Art.Jade)
+	preset_list = PresetList.new()
+	_place(preset_panel,preset_list,Rect2(32,190,916,520))
+	preset_list.setup(PresetList.Presets.new(build.preset_path(),"talents"),_describe_preset)
+	preset_list.applied.connect(_apply_preset)
+	preset_list.refresh(build.snapshot(),build.can_save())
+	for i in 3:
+		var y := 190+i*85
+		_label(preset_panel,Rect2(976,y,140,44),Build.NAMES[i],22,Tones[i])
+		_label(preset_panel,Rect2(1120,y,138,44),str(build.points[i]),28,Tones[i],HORIZONTAL_ALIGNMENT_RIGHT)
+	var totals := ["技能栏","法术栏","敏感度"]
+	var values := [Build.Skills.cost(build.skills),build.used_slots(),build.sensitivity_budget()-build.sensitivity_remaining()]
+	var limits := [build.capacity(),build.spell_capacity(),build.sensitivity_budget()]
+	for i in 3:
+		_label(preset_panel,Rect2(976,458+i*65,132,44),totals[i],21,Style.Print)
+		_label(preset_panel,Rect2(1108,458+i*65,150,44),"%d / %d"%[values[i],limits[i]],22,Style.Paper,HORIZONTAL_ALIGNMENT_RIGHT)
+	if not build.can_save():
+		_label(preset_panel,Rect2(36,750,850,58),"分配好敏感度后可保存预设",19,Style.Gold)
+	_button(preset_panel,Rect2(1046,750,218,58),"返回",_return_from_presets)
+	var first := preset_list.preset_rows[0]
+	(first.apply if not first.apply.disabled else first.save if not first.save.disabled else preset_button).grab_focus()
+
+func _draw_presets() -> void:
+	Art.header(preset_panel,Art.Gold)
+	Art.frame(preset_panel)
+	for y in [106,740]:
+		preset_panel.draw_line(Vector2(12,y),Vector2(1284,y),Art.Night.Rim)
+	for i in 3:
+		for j in Build.Progress.ATTRIBUTE_CAP:
+			preset_panel.draw_rect(Rect2(976+j*28,243+i*85,25,8),Tones[i] if j<build.points[i] else Rule)
+
+func _describe_preset(row: Dictionary, data: Dictionary) -> String:
+	var draft: Build = build.preset_draft(data)
+	if not draft:
+		row.stats.text = "当前进度无法使用这套预设"
+		return "不可用"
+	var p := draft.points
+	row.stats.text = tr("力量 %d　 灵巧 %d　 法力 %d　　 技能 %d　 法术 %d")%[p.x,p.y,p.z,draft.skills.size(),draft.loadout.size()]
+	var count := draft.skills.size()+draft.loadout.size()
+	if count==0: return ""
+	var step := mini(46,550/count)
+	var side := mini(36,step-2)
+	var x := 0
+	var summary := PackedStringArray()
+	for id in draft.skills:
+		var index := StatusStrip.first_skill+Build.Skills.NAMES.keys().find(id)
+		_icon(row.names,Vector2(x,16-side/2),StatusStrip.status_icon(index),side)
+		summary.append(tr("%s %d 级")%[tr(Build.Skills.NAMES[id]),draft.skills[id]])
+		x += step
+	if x > 0 and draft.loadout:
+		var line := ColorRect.new()
+		line.color = Art.Night.Rim
+		line.mouse_filter = MOUSE_FILTER_IGNORE
+		_place(row.names,line,Rect2(x+4,2,1,28))
+		x += 18
+	for spell in draft.loadout:
+		_icon(row.names,Vector2(x,16-side/2),CommandFace.spell_texture(spell),side)
+		summary.append(tr(spell.resource_name))
+		x += step
+	var lines := PackedStringArray()
+	for i in range(0,count,4): lines.append("、".join(summary.slice(i,i+4)))
+	row.names.tooltip_text = "\n".join(lines)
+	row.apply.accessibility_description = row.stats.text+"　"+row.names.tooltip_text
+	return ""
+
+func _apply_preset(data: Dictionary) -> void:
+	build = build.preset_draft(data)
+	_close_skills()
+
+func _return_from_presets() -> void:
+	if from_skills: _open_skills()
+	else: _close_skills()
+
+func _dismiss_presets() -> void:
+	preset_panel.hide()
+	preset_panel.queue_free()
+	preset_panel = null
+	preset_list = null
+	preset_button.set_pressed_no_signal(false)
+
 func _open_skills() -> void:
 	if skill_panel: return
+	if preset_panel: _dismiss_presets()
 	allocation.hide()
 	allocation_button.set_pressed_no_signal(false)
 	skill_button.set_pressed_no_signal(true)
@@ -218,11 +324,14 @@ func _open_skills() -> void:
 	skill_panel.rows[skill_panel.choice].grab_focus()
 
 func _close_skills() -> void:
-	if not skill_panel: return
-	last_skill = skill_panel.choice if skill_panel.levels.max() else -1
-	skill_panel.hide()
-	skill_panel.queue_free()
-	skill_panel = null
+	if preset_panel:
+		_dismiss_presets()
+	elif skill_panel:
+		last_skill = skill_panel.choice if skill_panel.levels.max() else -1
+		skill_panel.hide()
+		skill_panel.queue_free()
+		skill_panel = null
+	else: return
 	skill_button.set_pressed_no_signal(false)
 	allocation_button.set_pressed_no_signal(true)
 	allocation.show()
@@ -615,7 +724,9 @@ func _close() -> void:
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if skill_panel and skill_panel.compare.button_pressed:
+		if preset_panel:
+			if not preset_list.cancel_edit(): _return_from_presets()
+		elif skill_panel and skill_panel.compare.button_pressed:
 			skill_panel.compare.set_pressed_no_signal(false)
 			skill_panel._rank_layout()
 			skill_panel.compare.grab_focus()

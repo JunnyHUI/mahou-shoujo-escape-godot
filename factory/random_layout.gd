@@ -4,7 +4,7 @@ extends RefCounted
 const Rooms := preload("res://factory/rooms.gd")
 static var CORNERS := Rooms.with("corner")
 # The first two regular posts are a drone and a box. Both rooms open south.
-static var PATROL_ROOMS := [Rooms.MONITOR, Rooms.ARCHIVE]
+static var PATROL_ROOMS := _patrol_rooms()
 const HALL := Rooms.HALL
 const HALF := 30
 const SPUR := 16
@@ -21,6 +21,11 @@ var exits := []
 var required := {}
 var lanes := []
 var mouths := []
+
+static func _patrol_rooms() -> Array:
+	var names := [Rooms.MONITOR, Rooms.ARCHIVE]
+	names.make_read_only()
+	return names
 
 func shuffle(values: Array) -> void:
 	for i in range(values.size() - 1, 0, -1):
@@ -68,7 +73,8 @@ func generate(source: Dictionary, run_seed: int) -> Dictionary:
 		_shift(f,plan.shifts[f[3]])
 	for d in plan.doors:
 		var room: String = d[3]
-		if room == Rooms.OLD_GATE:
+		# The exit gate is the only door without a room of its own.
+		if not rooms.has(room):
 			_exit(d)
 			continue
 		var base: Rect2 = bounds[room]

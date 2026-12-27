@@ -43,7 +43,8 @@ static func knife_ids(data: Dictionary) -> Array:
 func capture(stage) -> Dictionary:
 	var inv = stage.player.inventory
 	var data := {"held":list(inv._contents), "pockets":list(inv.pockets), "thighs":list(inv.thighs), "garter":id(inv.garter), "selected":inv.selected,
-		"ground":[], "delays":{}, "sites":[], "records":[]}
+		"ground":[], "delays":{}, "sites":[], "records":[],
+		"initial":stage.containers.map(func(box): return list(stage._initial_stock[box]))}
 	for node in stage.get_node("GroundItems").get_children():
 		if node.item and not node.is_queued_for_deletion():
 			var drop := [id(node.item),node.global_position]
@@ -117,44 +118,15 @@ func _extra(record: Array, vault_seed: int) -> Item:
 	item.display_name = record[6]
 	return item
 
-# Legacy layouts rolled extra cards and enemy keys. Keep the original ID
-# table intact for survey references, removing only duplicate placements.
-func merge_legacy_keys(data: Dictionary) -> void:
-	var seen := {}
-	var keep := func(number: int) -> bool:
-		if not number: return true
-		var code: StringName = data.items.records[number-1][4]
-		if not Item.is_room_code(code): return true
-		if seen.has(code): return false
-		seen[code] = true
-		return true
-	for slots in [data.items.held,data.items.pockets]:
-		for i in slots.size():
-			if not keep.call(slots[i]): slots[i] = 0
-	for unit in data.shift.units:
-		if unit.has("cargo"): unit.cargo = unit.cargo.filter(keep)
-	for site in data.items.sites:
-		if not keep.call(site[0]): site[0] = 0
-	data.items.ground = data.items.ground.filter(func(row): return keep.call(row[0]))
-	for box in data.world.boxes:
-		box.loot = box.loot.filter(keep)
-	# Old patrol inspections could delete the only key for a room.
-	for fixture in box_indices:
-		var box: Dictionary = data.world.boxes[box_indices[fixture]]
-		for item in fixture.loot:
-			if item.is_room_key() and keep.call(ids[item]):
-				box.loot.append(ids[item])
-		box.searched = box.loot.is_empty()
-
 func restore(stage, data: Dictionary) -> void:
 	var knives := knife_ids(data)
-	while pool.size() <= data.records.size():
-		if pool.size() in knives:
+	for number in range(pool.size(), data.records.size()+1):
+		if number in knives:
 			var knife: Item = stage.player.make_magic_knife(stage.player.blade_limit())
 			stage.player.magic_knives.append(knife)
 			id(knife)
 		else:
-			id(_extra(data.records[pool.size()-1],stage.vault_seed))
+			id(_extra(data.records[number-1],stage.vault_seed))
 	for i in data.records.size():
 		var item := pool[i+1]
 		var row: Array = data.records[i]
@@ -168,6 +140,8 @@ func restore(stage, data: Dictionary) -> void:
 		item.quantity = row[1]
 		item.height = row[2]
 		item.stack_members.assign(resolve(row[3]))
+	if data.has("initial"):
+		for i in data.initial.size(): stage._initial_stock[stage.containers[i]] = resolve(data.initial[i])
 	for row: Array in data.ground:
 		var node := Ground.new()
 		stage.get_node("GroundItems").add_child(node)

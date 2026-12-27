@@ -64,7 +64,6 @@ func run():
 	a._physics_process(10.0)
 	check(a.dazzle() and a.down_left==3,"full stun restored")
 	var seen := {}
-	check(stage.layout_revision==stage.MapFloor.CREVICE_REVISION and stage.layout_revision>Loot.SPRING_REVISION and Loot.SPRING_REVISION>stage.MapFloor.DUCT_REVISION,"new map revision")
 	var ordinary := 0
 	for box in stage.containers:
 		if box.passcode.is_empty(): ordinary += 1
@@ -73,7 +72,7 @@ func run():
 	for i in 128:
 		for box in stage.containers: box.loot.clear()
 		seed(i)
-		Loot.populate(stage.containers,stage.card_rooms,Loot.GARTER_QUOTA_REVISION,false,i%2==1,i%101,i%3==0)
+		Loot._base_stock(stage.containers,stage.card_rooms,false,i%2==1,i%101,i%3==0)
 		var baseline := {}
 		for box in stage.containers:
 			baseline[box] = box.loot.map(func(it):return [it.display_name,it.rarity,it.key_for])
@@ -81,7 +80,7 @@ func run():
 				if it.supply_id in Loot.Supplies.TOOLS or it.get_script()==Loot.Capsule.get_script() or it.key_for==&"restraint": totals[0]+=1
 			box.loot.clear()
 		seed(i)
-		Loot.populate(stage.containers,stage.card_rooms,Loot.RANDOM_SUPPLY_REVISION,false,i%2==1,i%101,i%3==0)
+		Loot._supplied_stock(stage.containers,stage.card_rooms,false,i%2==1,i%101,i%3==0)
 		var count := 0
 		var extras := 0
 		for box in stage.containers:

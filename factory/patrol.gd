@@ -65,6 +65,8 @@ var stock := 4
 var stock_limit := 4
 var reload_left := 0.0
 var sight_cooldown := 0.0
+var retaliate_left := 0.0
+var decoy_checked := false
 var reported_sighting := false
 var health: int
 var mode := Mode.PATROL
@@ -102,6 +104,9 @@ var _detour_left := 0.0
 var _pursuit_goal := Vector2.INF
 var _best_gap := INF
 var _flank_side := 1
+var _pass_frame := -2
+var _pass_reverse_after := 0
+var _pass_axis := Vector2.ZERO
 var encounter: Node
 @onready var actor: Actor = $"../../Player"
 var special := preload("res://factory/patrol_move.gd").new()
@@ -233,6 +238,7 @@ func resistance_text() -> String:
 func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS, source := HitSource.DIRECT) -> void:
 	if health <= 0 or damage < 0 or (damage == 0 and not knock_down):
 		return
+	if encounter: encounter.field.provoked(self)
 	if damage > 0:
 		var loss := mini(health, damage)
 		health = maxi(0, health - damage)
@@ -402,6 +408,7 @@ func _physics_process(delta: float) -> void:
 			dazzle_rank = 0
 			status_changed.emit()
 	sight_cooldown = maxf(0.0,sight_cooldown-delta)
+	retaliate_left = maxf(0.0,retaliate_left-delta)
 	if reload_left > 0.0 and health > 0:
 		reload_left = maxf(0.0,reload_left-delta)
 		if reload_left == 0.0:
@@ -437,7 +444,24 @@ var pursuing_decoy := false
 func sees_actor() -> bool:
 	return actor.invisible_left <= 0.0 and _sees(actor.global_position)
 
+func actor_closer_than(lure: Node2D) -> bool:
+	# Overlapping projections still work. A hidden caster cannot win by proximity.
+	return global_position.distance_squared_to(actor.global_position) < global_position.distance_squared_to(lure.global_position) and sees_actor()
+
+func _patrol_lure() -> Node2D:
+	if not encounter or provoked_chase or decoy_checked: return null
+	var lure: Node2D = encounter.decoy
+	if not lure: return null
+	if not iron and kind != Kind.TURRET and encounter._factory_shift and encounter._room_door(lure.global_position) == encounter.cell:
+		return null
+	return lure
+
+func sees_preferred_decoy() -> bool:
+	var lure := _patrol_lure()
+	return lure != null and _sees(lure.global_position) and not actor_closer_than(lure)
+
 func investigate(origin: Vector2, epoch := -1) -> void:
+	if encounter and encounter.field.unit == self: return
 	if health <= 0 or down_left > 0.0 or is_queued_for_deletion():
 		return
 	if mode in [Mode.CHASE, Mode.ESCORT]:
@@ -450,12 +474,13 @@ func investigate(origin: Vector2, epoch := -1) -> void:
 	status_changed.emit()
 
 func advance_investigation(delta: float) -> void:
-	if encounter.clear_passage(self, sound_origin, delta):
+	var target: Vector2 = encounter.investigation_point(self, sound_origin)
+	if encounter.clear_passage(self, target, delta):
 		_blocked_time = 0.0
 		return
-	var offset := sound_origin - global_position
+	var offset := target - global_position
 	# Leave clearance for the player, the vent wall or an open cabinet door.
-	if offset.length() <= INVESTIGATION_DISTANCE and sight.room.clear_between(global_position, sound_origin):
+	if offset.length() <= INVESTIGATION_DISTANCE and sight.room.clear_between(global_position, target):
 		if not offset.is_zero_approx():
 			rotation = offset.angle()
 		_look_time += delta
@@ -464,7 +489,7 @@ func advance_investigation(delta: float) -> void:
 			disengage()
 		return
 	var start := global_position
-	move_toward_point(encounter.door_waypoint(self, sound_origin), delta)
+	move_toward_point(encounter.door_waypoint(self, target), delta)
 	_blocked_time = _blocked_time + delta if start.distance_squared_to(global_position) < 0.0001 else 0.0
 	if _blocked_time >= BLOCKED_SECONDS:
 		disengage()
@@ -512,6 +537,8 @@ func tracking_seconds() -> float:
 
 func _target_decoy(value: bool) -> void:
 	if pursuing_decoy==value: return
+	_look_time = 0.0
+	spotted_for = 0.0
 	pursuing_decoy = value
 	if mode==Mode.CHASE: encounter.support.refresh()
 
@@ -527,6 +554,7 @@ func begin_chase(announce := true) -> void:
 	if not pursuing_decoy: actor.sync_focus(true)
 	if mode == Mode.CHASE:
 		return
+	if not pursuing_decoy: encounter.field.combat(self)
 	mode = Mode.CHASE
 	if iron: encounter.support.refresh()
 	else: encounter.support.join(self)
@@ -582,9 +610,18 @@ func _scan_sighting(offset: Vector2, _heading: float, delta: float) -> void:
 func _update_behavior(delta: float) -> void:
 	if mode == Mode.ESCORT or (encounter and encounter.on_assignment(self)):
 		return
-	var lure: Node2D = encounter.decoy if encounter and not provoked_chase else null
+	var lure := _patrol_lure()
 	var lure_seen := lure != null and _sees(lure.global_position)
-	_target_decoy(_prefer_decoy(lure,lure_seen,delta))
+	# Only compare observed positions. Keep the last sighting during brief occlusion.
+	if lure_seen and actor_closer_than(lure):
+		lure = null
+		lure_seen = false
+	var prefer := _prefer_decoy(lure,lure_seen,delta)
+	if pursuing_decoy and not prefer and mode == Mode.CHASE and not iron and encounter._factory_shift:
+		# A projection disappearing does not identify its caster.
+		disengage()
+		investigate(last_seen)
+	_target_decoy(prefer)
 	var target: Vector2 = actor.global_position
 	if pursuing_decoy: target = lure.global_position if lure_seen else last_seen
 	var offset := target - global_position
@@ -604,10 +641,15 @@ func _update_behavior(delta: float) -> void:
 			_animate_travel(delta,step.length())
 			return
 	if mode != Mode.CHASE:
+		var field_check: bool = available and encounter._factory_shift and not iron and not pursuing_decoy
+		if field_check and seen: encounter.field.observe()
 		spotted_for = minf(SPOT_SECONDS, spotted_for + delta) if seen else 0.0
 		if spotted_for >= SPOT_SECONDS - 0.00001:
 			# A scored sighting reports the alert and detection in one row below.
-			begin_chase(pursuing_decoy or sight_cooldown > 0.0 or reported_sighting)
+			if not field_check or not encounter.field.consider(self):
+				begin_chase(pursuing_decoy or sight_cooldown > 0.0 or reported_sighting)
+			elif encounter.field.pending == self:
+				return
 		elif seen:
 			# Watch the sighting before route steering can turn the cone away.
 			encounter.hold_sight_passages(global_position, target)
@@ -621,7 +663,7 @@ func _update_behavior(delta: float) -> void:
 		if sight_cooldown <= 0.0:
 			sight_cooldown = 30.0
 			var change: String = encounter.change_alert(2)
-			actor.report_action(title + "发现了你 · " + change, &"enemy", unit_portrait(), "被发现 · " + change)
+			actor.report_action(title + tr("发现了你 · ") + change, &"enemy", unit_portrait(), "被发现 · " + change)
 	if mode == Mode.CHASE:
 		if seen:
 			last_seen = target
@@ -650,6 +692,16 @@ func _update_behavior(delta: float) -> void:
 				rotation = offset.angle()
 				if pursuing_decoy:
 					_animate_travel(delta, 0.0)
+					if encounter._factory_shift and not iron:
+						if not lure_seen:
+							_look_time = 0.0
+							return
+						_look_time += delta
+						if _look_time >= encounter.SCAN_SECONDS:
+							decoy_checked = true
+							_look_time = 0.0
+							actor.report_action(title + "检查了替身", &"machine", unit_portrait())
+							disengage()
 					return
 				actor.sync_focus(true)
 				if iron or attack_wait > 0.00001 or (kind == Kind.DRONE and not stock):
@@ -666,7 +718,7 @@ func _update_behavior(delta: float) -> void:
 		_search_last_seen(delta)
 	elif mode == Mode.INVESTIGATE:
 		advance_investigation(delta)
-	elif encounter and encounter._hunt_active and not encounter.hunt_routes.hunts.is_empty():
+	elif encounter and not iron and (encounter._hunt_active or encounter._factory_shift) and not encounter.hunt_routes.hunts.is_empty():
 		_hunt(delta)
 	elif mode == Mode.RETURN:
 		var home := _start + _route.sample_baked(_distance)
@@ -781,7 +833,27 @@ func _pass_unit(hit: KinematicCollision2D, motion: Vector2, waypoint: Vector2, g
 		side *= hull_radius + other.hull_radius + safe_margin
 		if not grid.clear_between(global_position, center + side) and grid.clear_between(global_position, center - side):
 			tangent = -tangent
-	return tangent * step
+	# Adjacent hulls can suggest opposite slides on successive ticks. Stay on
+	# the chosen side while rounding the group, unless the lane closes.
+	var frame := Engine.get_physics_frames()
+	# Oncoming traffic already slides past on the right. Forcing a previous
+	# direction on that pair can send both units sideways together.
+	if frame <= other._travel_frame + 1 and motion.dot(other.transform.x) < -0.5 * step:
+		_pass_frame = -2
+		return tangent * step
+	var passing := frame <= _pass_frame + 1
+	if passing and tangent.dot(_pass_axis) < 0.0:
+		tangent = -tangent
+	_pass_frame = frame
+	_pass_axis = tangent
+	# Wait in a narrow pocket instead of bouncing between its edges.
+	var probe := 2.0 * step
+	if test_move(global_transform, tangent * probe):
+		if (passing and frame < _pass_reverse_after) or test_move(global_transform, -tangent * maxf(hull_radius, probe)):
+			return Vector2.ZERO
+		_pass_reverse_after = frame + ceili(0.5 * Engine.physics_ticks_per_second)
+		_pass_axis = -tangent
+	return _pass_axis * step
 
 # Only the last leg of a normal chase may stop short. Door queues and
 # assignments still require the exact waypoint supplied by the encounter.
@@ -828,6 +900,7 @@ func _travel_target(target: Vector2, delta: float) -> Vector2:
 	var task := -1 if encounter.on_assignment(self) else int(mode)
 	if frame > _travel_frame + 1 or _travel_mode != task or target == Vector2.INF:
 		_pursuit_goal = Vector2.INF
+		_pass_frame = -2
 		_travel_mode = task
 		_travel_origin = global_position
 		_stall = 0.0
@@ -932,8 +1005,14 @@ func finish_hunt() -> void:
 		status_changed.emit()
 
 func _hunt(delta: float) -> void:
+	# Pickups pause the tour, but combat, assignments and investigations still take priority.
+	if collecting():
+		_animate_travel(delta, 0.0)
+		return
 	var routes = encounter.hunt_routes
 	if mode == Mode.RETURN or hunt_route < 0:
+		# A change of tour can begin and end in PATROL within one physics tick.
+		_travel_frame = -2
 		_look_time = 0.0
 		_blocked_time = 0.0
 		hunt_anchor = global_position
@@ -1143,7 +1222,11 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO,13.0+5.0*pulse,0.0,TAU,36,Color(1.0,0.67,0.2,1.0-pulse),1.2,true)
 		draw_arc(Vector2.ZERO,12.0,-PI*0.5,TAU*elapsed/3.0-PI*0.5,36,Color("#ffce76"),1.5,true)
 		draw_circle(Vector2(0,-7),1.8,Color("#fff2b2"))
-	if spotted_for > 0.0 and mode != Mode.CHASE and health > 0 and down_left <= 0.0:
+	if encounter and encounter.field.unit == self:
+		var progress: float = encounter.field.progress()
+		draw_arc(Vector2.ZERO,14.0,-PI/2,TAU-PI/2,36,Color("#102334"),2.6,true)
+		draw_arc(Vector2.ZERO,14.0,-PI/2,TAU*progress-PI/2,36,Color("#ffda85") if encounter.field.charged else Color("#74eddc"),1.5,true)
+	elif spotted_for > 0.0 and spotted_for < SPOT_SECONDS and mode != Mode.CHASE and health > 0 and down_left <= 0.0:
 		draw_rect(Rect2(-8, -16, 16, 2), Color("#192430"))
 		draw_rect(Rect2(-8, -16, 16 * spotted_for / SPOT_SECONDS, 2), Color("#ffca74"))
 	_draw_status(size.y * 0.5 + 0.8)

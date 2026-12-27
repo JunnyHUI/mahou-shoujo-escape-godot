@@ -66,7 +66,9 @@ func _apply_pixel_finishes()->void:
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	_build_wall_connections()
 	finishes=JSON.parse_string(FileAccess.get_file_as_string(FINISH_FILE))
-	finishes[Rooms.EXIT] = finishes[Rooms.OLD_EXIT]
+	# The file still lists the exit under the name it had on the fixed map.
+	for spec: Dictionary in finishes.values():
+		if spec.id == "exit": finishes[Rooms.EXIT] = spec
 	var folder := "res://pixel_top/foundry/floor-" if Options.foundry else "res://pixel_top/finishes/"
 	for spec:Dictionary in finishes.values():
 		spec.sheet=load(folder+str(spec.id)+".png")
@@ -247,7 +249,7 @@ func _draw_details(canvas:Node2D)->void:
 		_draw_room_plate(canvas,door)
 
 func plate_title(door:Array)->String:
-	return Rooms.EXIT if Rooms.GATES.has(door[3]) else door[3]
+	return Rooms.behind(door[3])
 
 # The wall can turn immediately outside one jamb. Choose the longer straight run.
 func plate_bounds(door:Array)->Rect2:

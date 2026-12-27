@@ -28,6 +28,12 @@ func spring_overlap(stage, actor, hud, drop) -> void:
 	drop.global_position += Vector2.RIGHT * 6
 	stage._item_area = Rect2()
 	await refresh()
+	actor.stamina = 0.0
+	actor.stamina = 10.0
+	check(stage.interaction_target() == spring and not stage.try_interact(drop, &"interact"), "recovery: an unreachable pickup does not mask a usable spring")
+	actor.stamina = actor.stamina_limit * 0.2
+	check(stage.interaction_target() == drop, "recovery: pickup returns at 20%")
+	actor.stamina = actor.stamina_limit
 	check(stage.interaction_target() == drop and hud.prompt_target == drop, "last reachable item under spring keeps its action")
 	check(stage.interaction_target(spring.global_position, true) == drop, "drop hit area takes priority inside spring")
 	var rim: Vector2 = spring.global_position + Vector2.LEFT * 9

@@ -1,5 +1,7 @@
 extends Node2D
 
+signal removed(strip: Rect2)
+
 const Terms := preload("res://factory/terms.gd")
 
 const Layout := preload("res://factory/line_layout.gd")
@@ -205,6 +207,7 @@ func bolt_hit(start:Vector2, end:Vector2, closest:float) -> Array:
 func destroy(d: Device, at: Vector2) -> void:
 	if d.spent:return
 	d.spent=true
+	removed.emit(d.strip)
 	d.flash_at=at
 	d.pulse=.45
 	if focus==d:stage.perception.close_detail()
@@ -220,6 +223,7 @@ func _blade() -> int:
 
 func _can_remove() -> bool:
 	if not focus or focus.kind!=0 or focus.spent or actor.locked or actor.restraint_controls or actor.escape.target or actor.transfer_destination>=0:return false
+	if actor.recovery_stage()<Actor.Recovery.ACTION:return false
 	return true
 
 func _within_reach(at:Vector2) -> bool:
@@ -252,7 +256,7 @@ func _spend_blade() -> void:
 
 func can_cut_anchor() -> bool:
 	var source = actor.tow_source
-	return is_instance_valid(source) and source.iron and not actor.locked and not actor.restraint_controls and _blade()!=-1
+	return is_instance_valid(source) and source.iron and not actor.locked and not actor.restraint_controls and actor.recovery_stage()>=Actor.Recovery.ACTION and _blade()!=-1
 
 func cut_anchor() -> void:
 	if not can_cut_anchor(): return

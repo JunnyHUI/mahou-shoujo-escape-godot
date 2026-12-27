@@ -1,4 +1,5 @@
 extends RefCounted
+const K9Save = preload("res://mods/k9/save_codec.gd")
 
 const Terms := preload("res://factory/terms.gd")
 
@@ -37,9 +38,9 @@ const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration",
 const WEAR := ["worn_fit","navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
 const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","direct_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
 	"spotted_for","memory_left","last_seen","noise_epoch","sound_origin","_look_time","_blocked_time","hunt_route","hunt_stop","hunt_lap","hunt_anchor","attack_wait","_box_remote",
-	"down_left","down_duration","_tilt","_distance","flight_height"] + preload("res://factory/patrol.gd").DAZZLE_FIELDS
+	"down_left","down_duration","_tilt","_distance","flight_height","retaliate_left","decoy_checked"] + preload("res://factory/patrol.gd").DAZZLE_FIELDS
 const SHIFT := ["special_wait","_quiet_seconds","_noise_cooldown","_noise_epoch","_passed_last_check","_cards_issued","_dispatch_origin","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
-	"_last_count","_last_locks","_recovering"]
+	"_last_count","_last_locks","_recovering","_summon_for_custody","_missing_reported"]
 
 static func _take(obj, names: Array) -> Dictionary:
 	var result := {}
@@ -71,9 +72,11 @@ static func capture(stage) -> Dictionary:
 	var data := {"time":Time.get_datetime_string_from_system(false,true),"debug":stage.debug_factory,"id":p.build.progress.run_id,
 		"custody_count":stage.custody_count,
 		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
-		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
+		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"scene_seed":stage.scene_seed,"vault_seed":stage.vault_seed,"layout_revision":stage.layout_revision,
 		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	if p.build.progress.preset: data.preset = true
+	if Terms.rank(K9Save.K.KEY):
+		data.k9 = {"version": K9Save.VERSION, "prone": p.get_meta(&"k9_prone", false), "ack": p.get_meta(&"k9_ack", false)}
 	# Keep the active rank with the run so a saved finale can resume independently.
 	var miracle_rank: int = p.build.skill(&"miracle")
 	if miracle_rank: data.build.skills[&"miracle"] = miracle_rank
@@ -94,6 +97,8 @@ static func capture(stage) -> Dictionary:
 			data.crouch_pickup = {"item":book.ids[pending.item], "slot":pending.slot}
 		elif is_instance_valid(pending.target) and pending.target is Track:
 			data.crouch_pickup = {"door":stage.openables.find(pending.target), "slot":pending.slot, "drag":pending.source == &"move_to_pointer"}
+	var feedback = stage.get_node("Overlay/Location").feedback
+	if feedback and feedback.pending_delay() >= 0.0: data.splash_delay = feedback.pending_delay()
 	data.survey = Survey.capture(stage,book)
 	var pick = stage.get_tree().get_first_node_in_group(&"active_lockpick")
 	if pick:
@@ -165,7 +170,6 @@ static func prepare(stage) -> void:
 		if tree.has_meta(Terms.DRAFT_SEED): tree.remove_meta(Terms.DRAFT_SEED)
 		stage.vault_seed = stage.run_seed
 		body.primary_family = Binding.Family.ROPE if stage.run_seed & 1 else Binding.Family.LEATHER
-		stage.prior_duct = tree.get_meta(&"last_tool_duct",[])
 		return
 	var data: Dictionary = tree.get_meta(Slots.PENDING)
 	tree.remove_meta(Slots.PENDING)
@@ -182,8 +186,6 @@ static func prepare(stage) -> void:
 	stage.run_seed = data.seed
 	stage.vault_seed = data.get("vault_seed", data.seed)
 	body.primary_family = data.get("primary_family", Binding.Family.LEATHER)
-	stage.layout_revision = data.get("layout_revision",1)
-	stage.prior_duct = data.prior
 	var p = actor
 	p.build.progress.run_id = data.id
 	p.build.points = data.build.points
@@ -200,85 +202,33 @@ static func prepare(stage) -> void:
 	p.build.restore_slots(data.build.get("extra_slots",0))
 	p.build.restore_spells(data.build.spells)
 
-# Keep the middle site's equipment when both legacy slots were occupied.
-const OLD_ARM := &"upper_arm_top"
-const ARM := &"mid_upper_arm"
+# Saves written by 0.04 have no scene seed. Their scenery continued the stream that had just stocked the boxes.
+# Return the seed that puts the shared generator at that point, so the run can be saved again with a scene seed.
+# This only works while the replayed stock matches. The first change to odds, weights or item lists must delete it,
+# _seed_for and the replay in factory.gd, and refuse saves without a scene seed.
+static func continued_seed(run_seed: int) -> int:
+	var next := [randi(), randi(), randi(), randi()]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed
+	for i in 1000000:
+		var state := rng.state
+		if rng.randi() != next[0]: continue
+		var resume := rng.state
+		if next.slice(1).all(func(value): return rng.randi() == value): return _seed_for(state)
+		rng.state = resume
+	push_error("Lost the random stream of an old save")
+	return run_seed
 
-static func _merge_arm(rows: Dictionary) -> bool:
-	if not rows.has(OLD_ARM):
-		return false
-	var duplicate := rows.has(ARM)
-	if not duplicate:
-		rows[ARM] = rows[OLD_ARM]
-	rows.erase(OLD_ARM)
-	return duplicate
-
-static func _migrate_arm(data: Dictionary) -> void:
-	var duplicate := _merge_arm(data.actor.wear)
-	# Do not finish a pending attempt on a different piece of equipment.
-	for key in ["action", "trial", "cast"]:
-		var field := "_cast_slot" if key == "cast" else "slot"
-		if data.has(key) and data[key].get(field) == OLD_ARM:
-			if duplicate:
-				data.erase(key)
-				if key == "action": data.erase("pick")
-			else:
-				data[key][field] = ARM
-	var shift: Dictionary = data.shift
-	_merge_arm(shift.loadout)
-	_merge_arm(shift.timers.get("_last_locks", {}))
-	if shift.has("decoy"):
-		_merge_arm(shift.decoy.locks)
-	if shift.has("escort"):
-		var queue: Array = shift.escort.fitting
-		if ARM in queue:
-			queue.erase(OLD_ARM)
-		elif OLD_ARM in queue:
-			queue[queue.find(OLD_ARM)] = ARM
-
-# Legacy chest ropes could exist without a front tie and had their own QTEs.
-# Keep unrelated actions, belt and ring states, and the separate inspection baseline.
-static func _migrate_chest_rope(data: Dictionary) -> void:
-	if data.get("binding_revision",1) >= Slots.CHEST_REVISION: return
-	var wear: Dictionary = data.actor.wear
-	var chest := Slots.chest_rope_slot(wear)
-	if data.has("trial") and Slots.chest_rope_trial(data.trial,chest):
-		data.erase("trial")
-	if chest != &"":
-		if not Binding.chest_rope_supported(wear):
-			wear.erase(chest)
-		if data.has("action") and data.action.slot == chest:
-			if not wear.has(chest) or data.action.method not in Binding.CHEST_ROPE_METHODS:
-				data.erase("action")
-	var shift: Dictionary = data.shift
-	var previous := Slots.chest_rope_slot(shift.loadout)
-	if previous != &"" and not Binding.chest_rope_supported(shift.loadout):
-		shift.loadout.erase(previous)
-		shift.timers.get("_last_locks",{}).erase(previous)
-
-# Wear, inspection baselines and detached results are separate snapshots.
-static func _migrate_durability(data: Dictionary) -> void:
-	if data.get("binding_revision",1) >= Slots.DURABILITY_REVISION: return
-	var rows: Array = data.actor.wear.values() + data.shift.loadout.values()
-	var trial: Dictionary = data.get("trial",{})
-	if trial.has("removed"): rows.append(trial.removed)
-	for row in rows:
-		var scale := Binding.durability_scale(row.kind)
-		if scale == 1.0: continue
-		var base: float = Binding.TYPES[row.kind].maximum
-		var slip := roundf(base * scale) / base
-		var pull := roundf(base * scale * Binding.STRUGGLE_SCALE) / (base * Binding.STRUGGLE_SCALE)
-		row.durability *= pull
-		row.max_durability *= pull
-		row.slip_durability *= slip
-		row.slip_max_durability *= slip
-		if row.has("storage_gains"):
-			for i in row.storage_gains.size():
-				row.storage_gains[i] *= Vector4(pull,pull,slip,slip)
-		if trial.get("slip",false) and is_same(row,data.actor.wear.get(trial.slot)):
-			trial.start *= slip
-			trial.state.displayed_durability *= slip
-	data.binding_revision = Slots.DURABILITY_REVISION
+# Seeding maps a seed to state = seed * step + origin, modulo 2^64. Invert it.
+static func _seed_for(state: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0
+	var origin := rng.state
+	rng.seed = 1
+	var step := rng.state - origin
+	var inverse := step
+	for i in 5: inverse *= 2 - step * inverse
+	return (state - origin) * inverse
 
 static func restore(stage) -> void:
 	var data: Dictionary = stage.resume_data
@@ -288,9 +238,6 @@ static func restore(stage) -> void:
 		stage.get_tree().set_meta(&"load_error","存档与当前地图不匹配")
 		stage.get_tree().change_scene_to_file.call_deferred("res://factory/title_screen.tscn")
 		return
-	_migrate_arm(data)
-	_migrate_chest_rope(data)
-	_migrate_durability(data)
 	# Legacy handcuffs allowed oil and slipping. Cancel only those pending
 	# attempts, leaving the held tool, stamina and valid unlocks untouched.
 	if data.has("action") and data.action.slot == &"wrist" and data.actor.wear[&"wrist"].kind == Binding.Kind.HANDCUFFS:
@@ -300,8 +247,11 @@ static func restore(stage) -> void:
 	if data.get("pickup_lines") is Dictionary:
 		stage.get_node("Overlay/Location").hero_voice.pickup_lines = data.pickup_lines.duplicate()
 	_restore_actor(stage.player,data.actor)
-	if stage.layout_revision < 4:
-		book.merge_legacy_keys(data)
+	if data.has("k9"):
+		stage.player.set_meta(&"k9_ack", data.k9.ack)
+		if data.k9.prone and stage.player.body.K9.active(stage.player.body):
+			stage.player.k9_prone = true
+			stage.player.apply_fitted_posture(stage.player.Posture.SUPINE, stage.player.global_position)
 	book.restore(stage,data.items)
 	_restore_world(stage,book,data.world)
 	if data.actor.has("seat"):
@@ -337,6 +287,8 @@ static func restore(stage) -> void:
 		stage.player.conjure_knife(uses)
 	stage._refresh_counter()
 	stage.mission._update_goal()
+	var feedback = stage.get_node("Overlay/Location").feedback
+	if feedback and data.get("splash_delay") is float: feedback.restore(data.splash_delay)
 	stage.minimap.follow(stage.player.position,stage.player.marker.global_rotation)
 
 # Rebind to the restored objects without replaying action requests or costs.
@@ -475,7 +427,7 @@ static func _restore_trial(stage, sheet, saved: Dictionary) -> void:
 
 static func _matches(stage,data: Dictionary,book: Items) -> bool:
 	var w: Dictionary = data.world
-	if data.shift.has("turrets") and data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
+	if data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
 	if w.has("hooks"):
 		if not w.hooks is Array or w.hooks.size() != stage.player.hook_sources.size(): return false
 		for i in w.hooks.size():
@@ -507,6 +459,7 @@ static func _matches(stage,data: Dictionary,book: Items) -> bool:
 
 static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 	var row := _take(item,WEAR)
+	if item.wet_left > 0.0: row.wet_left = item.wet_left
 	if item.charm:
 		row.charm = item.charm
 		row.charm_elapsed = item.charm_elapsed
@@ -518,7 +471,8 @@ static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 	if item.zipper_open: row.zipper_open = true
 	if item.liner: row.liner = _binding_state(item.liner, section)
 	if item.kind == Binding.Kind.LATEX_SUIT: row.suit_locks = item.suit_locks
-	if item.kind == Binding.Kind.VIBRATION_EGG: row.egg_site = item.egg_site
+	K9Save.tag(row, item)
+	if item.kind in [Binding.Kind.VIBRATION_EGG, Binding.Kind.K9_TAIL]: row.egg_site = item.egg_site
 	if item.motor: row.motor = item.motor.snapshot()
 	row.kind = item.kind
 	row.level = item._practice_level
@@ -544,7 +498,7 @@ static func _upper_rope(section: Dictionary) -> Upper:
 	return Upper.new(methods.x,methods.y,methods.z)
 
 static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
-	var item := Binding.new(row.kind,row.level,row.advanced)
+	var item:= Binding.new(row.kind, row.level, row.advanced, row.get("k9_spec", ""))
 	if item.kind == Binding.Kind.UPPER_ROPE: item.upper_rope = rope
 	if item.kind == Binding.Kind.LATEX_SUIT_II:
 		if row.get("leaking",false):
@@ -559,7 +513,7 @@ static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
 	if not row.has("worn_fit"):
 		# Older saves only know the fit at save time.
 		item.worn_fit = Vector2(item.durability,item.slip_durability)
-	_put(item,["charm","charm_elapsed"],row)
+	_put(item,["charm","charm_elapsed","wet_left"],row)
 	if row.has("storage_gains"): item.storage_gains.assign(row.storage_gains)
 	# An unlocked shackle has already fallen off and cannot be in a worn snapshot.
 	if item.is_shackle and not item.has_hand_fastening:
@@ -579,6 +533,8 @@ static func _actor(p) -> Dictionary:
 		"balance":_take(p.balance,BALANCE),
 		"cooldowns":_take(p.techniques,TECHNIQUES),"step":_take(p.step,STEP),"motion":_take(p,MOTION),
 		"rng":[p.spell_rng.state,p.pleasure.rng.state,p.balance.rng.state]}
+	var tolerance: Dictionary = p.pleasure.tolerance_snapshot()
+	if not tolerance.is_empty(): data.effects.tolerance = tolerance
 	if p.bells.hand >= 0: data.bell_hand = p.bells.hand
 	data.wear = _bindings(p.body._worn,data,p.body.active_gear)
 	if p.zipper_hook:
@@ -612,7 +568,7 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	for slot in sites:
 		var row: Dictionary = data.wear[slot]
 		var item := _binding(row,rope)
-		body._install_binding(slot,item)
+		body._install_binding(slot, item, true)
 		if row.has("timing") and body.active_gear.has(item):
 			var gear: Binding.SensitiveEquipment = body.active_gear[item]
 			_put(gear,["spent","elapsed"],row.timing)
@@ -640,6 +596,7 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p.sync_skill_room()
 	p.pleasure.set_block_signals(true)
 	_put(p.pleasure,EFFECTS,data.effects)
+	p.pleasure.restore_tolerance(data.effects.get("tolerance",{}))
 	p.pleasure.set_block_signals(false)
 	p._last_stamina_limit = p.stamina_limit
 	p.set_block_signals(true)
@@ -821,13 +778,14 @@ static func _shift(stage,book: Items) -> Dictionary:
 	var units := targets.filter(func(unit): return unit.kind != unit.Kind.TURRET)
 	var data := {"alert":e.alert.value,"timers":_take(e,SHIFT),"rng":e.rng.state,
 		"visitor":units.find(e._visitor),
-		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[]}
-	if not e.mount_indices.is_empty(): data.mount_indices = e.mount_indices.duplicate()
+		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[],
+		"mount_indices":e.mount_indices.duplicate()}
 	if not e.iron_mounts.is_empty():
 		data.iron_sites = e.iron_mounts.map(func(mount): return mount.global_position)
 	for mount in e.turrets:
 		data.turrets.append(_take(mount, mount.SAVE_FIELDS))
 	data.destroyed = e.destroyed
+	data.field = e.field.snapshot(units)
 	if e.iron_unit: data.iron_support = e.support.snapshot(units)
 	data.security = _take(e.security,e.security.SAVE_FIELDS)
 	data.loadout = _bindings(e._last_loadout,data)
@@ -880,7 +838,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	e.alert.value = data.alert
 	e.destroyed = data.get("destroyed",0)
 	stage.miracle.refresh()
-	var mounts: Array = data.get("turrets", [])
+	var mounts: Array = data.turrets
 	for i in e.turrets.size():
 		var mount = e.turrets[i]
 		mount.apply_alert(e.alert.tier)
@@ -890,8 +848,8 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			mount.health = mini(mount.health, mount.max_health)
 			mount.restore_flight(mounts[i])
 	_put(e.security,e.security.SAVE_FIELDS,data.get("security",{}))
-	# Old saves counted objects. Rebuild both snapshots after slot migrations,
-	# independently of the actor's current equipment and any cached counts.
+	# Old saves counted objects. Rebuild both snapshots independently
+	# of the actor's current equipment and any cached counts.
 	data.timers._last_count = Body.inspection_total(data.loadout)
 	_put(e,SHIFT,data.timers)
 	var rope := _upper_rope(data)
@@ -966,6 +924,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			e._dispatch = unit
 		if i == data.visitor:
 			e._visitor = unit
+	e.field.restore(data.get("field",{}),e.units)
 	if data.has("iron_support"): e.support.restore(data.iron_support,e.units)
 	if data.has("escort"):
 		# Arrival can already have committed the alert increase and confiscation.

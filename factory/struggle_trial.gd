@@ -82,6 +82,7 @@ var footer := HBoxContainer.new()
 var action_row := HBoxContainer.new()
 var _entry_tween: Tween
 var _switching_round := false
+var _release_voiced := false
 var portrait := preload("res://factory/qte_portrait.gd").new()
 @onready var device = $"../../../InputDevice"
 @onready var inspector: Inspector = $"../BodyInspector"
@@ -93,6 +94,7 @@ func _ready() -> void:
 	inspector.actor.escape.qte_stamina_spent.connect(_on_effort_spent)
 	inspector.actor.escape.forced_release.connect(func(side: int) -> void: released_until_up[side] = not sources[side].is_empty())
 	inspector.actor.escape.qte_interrupted.connect(_on_pleasure_interrupt)
+	get_parent().hero_voice.event_spoken.connect(_note_release_voice)
 	# The modal still catches input across the HUD. Only shade the disabled equipment buttons.
 	shade.draw.connect(func():
 		var console = get_parent().console
@@ -423,6 +425,7 @@ func _live_round() -> void:
 
 func present_round(slot: StringName, item: Binding, game: Round, slip: Slip) -> void:
 	live = true
+	_release_voiced = false
 	binding = item
 	_show_modal(slot)
 	if slip:
@@ -519,6 +522,13 @@ func _refresh_target(layout_changed := false) -> void:
 	condition.method = METHODS[int(slip_board.visible)]
 	condition.display(binding, live and inspector.body.binding_at(target_slot) != binding)
 	caption.text = ("" if live else "练习 · ") + str(inspector.full_names_by_point[target_slot])
+	if live and inspector.body.binding_at(target_slot) == binding:
+		var support := inspector.actor.environment_at(target_slot)
+		if slip_board.visible and support.y:
+			caption.text += tr(" · 灵巧 +%d") % support.y
+		elif not slip_board.visible and support.x:
+			caption.text += tr(" · 力量 +%d") % support.x
+		if binding.wet_left > 0.0: caption.text += tr(" · 湿紧")
 	gear_mark.tooltip_text = level
 	gear_mark.accessibility_name = level
 	gear_mark.queue_redraw()
@@ -538,6 +548,7 @@ func _refresh_target(layout_changed := false) -> void:
 	_refresh_tabs(layout_changed)
 
 func _show_drain(rate: float) -> void:
+	if live: rate *= inspector.actor.escape.effort_factor()
 	drain.text = "−%s/s" % String.num(rate * inspector.body.stamina_cost_factor, 2).trim_suffix(".0")
 	drain.tooltip_text = "持续滑脱消耗体力" if slip_board.visible else "持续挣扎消耗体力"
 	drain.accessibility_name = drain.tooltip_text + " " + drain.text
@@ -572,6 +583,7 @@ func _refresh_target_picker() -> void:
 			damage_factor.show()
 
 func _switch_target(index: int) -> void:
+	if live and inspector.actor.recovery_stage() < inspector.actor.Recovery.ACTION: return
 	var point: StringName = target_picker.get_item_metadata(index)
 	if point == target_slot or not inspector.body.arm_struggle_choices(inspector.actor.struggle_strength_at).has(point):
 		return
@@ -580,6 +592,10 @@ func _switch_target(index: int) -> void:
 func _refresh_tabs(layout_changed := false) -> void:
 	if not shade.visible or not binding:
 		return
+	var blocked := live and inspector.actor.recovery_stage() < inspector.actor.Recovery.ACTION
+	if target_picker.disabled != blocked:
+		target_picker.disabled = blocked
+		layout_changed = true
 	var same_target := not live or inspector.body.binding_at(target_slot) == binding
 	var removable := live and same_target and inspector.actor.escape.can_choose_qte_method(target_slot, Binding.Method.UNTIE)
 	if untie.visible != removable:
@@ -608,7 +624,7 @@ func _wire_focus() -> void:
 		if not button.disabled:
 			controls.append(button)
 	if untie.visible: controls.append(untie)
-	if target_picker.visible:
+	if target_picker.visible and not target_picker.disabled:
 		controls.append(target_picker)
 	controls.append(_active_board())
 	if settings.visible:
@@ -653,10 +669,15 @@ func _say(beat: Voice.Beat) -> void:
 	var still_bound: bool = inspector.body.has_bindings() if live else beat != Voice.Beat.FREED
 	voice.say(beat, binding.state(METHODS[int(slip_board.visible)]), inspector.actor, still_bound)
 
+# Removal emits its mouth line synchronously, before the scoring callback chooses a line.
+func _note_release_voice(family: StringName, _take: int, _seconds: float) -> void:
+	if live and family == &"gag_off" and inspector.body.binding_at(target_slot) != binding:
+		_release_voiced = true
+
 func _scored_line() -> void:
 	var freed := inspector.body.binding_at(target_slot) != binding if live else binding.remaining_for(METHODS[int(slip_board.visible)]) <= 0.0
-	# The mouth slot already emitted its own release voice and matching caption.
-	if live and freed and target_slot == &"mouth":
+	# The mouth release already has its own voice and matching caption.
+	if live and _release_voiced:
 		return
 	_say(Voice.Beat.FREED if freed else Voice.Beat.PROGRESS)
 
@@ -713,7 +734,7 @@ func _refresh_slip_result(slip: Slip) -> void:
 			_show_drain(inspector.actor.escape.FINISH_DRAIN)
 			_show_result(Binding.STATE_NAMES[stage])
 		else:
-			_show_result("任一耐久 ≤ %d%% 可滑脱" % roundi(100 * Binding.slip_threshold(slip.dexterity)))
+			_show_result("任一耐久 ≤ %d%% 可滑脱" % roundi(100 * slip.binding.effective_slip_threshold(slip.dexterity)))
 		result.add_theme_color_override("font_color", Board.MINT if stage >= Binding.State.LOOSE else Board.CORAL)
 	else:
 		_show_drain(Slip.STAMINA_RATE)

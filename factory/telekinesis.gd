@@ -41,7 +41,8 @@ func _cost(source: Variant) -> int:
 		return 1 + (Actor.POCKET_COST if source >= SLOTS.size() else 0)
 	return maxi(1, ceili(actor.global_position.distance_to(source.interaction_point()) / UNITS_PER_MANA))
 
-func _tool_error(item: Actor.Item, point: StringName) -> String:
+func _tool_error(item: Actor.Item, point: StringName, source: Variant) -> String:
+	if source is int and source == SLOTS.FEET and not actor.inventory.can_use_slot(source): return "足部受限"
 	if actor.body.suit_hand(point):
 		var suit := actor.body.binding_at(Actor.Body.Binding.SUIT_FRONT)
 		if item.can_use_on(suit,point): return ""
@@ -61,19 +62,21 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 	var bag := actor.inventory
 	var reason := _source_error(source, item)
 	if not reason.is_empty(): return {"reason":reason}
+	if actor.recovery_stage() < Actor.Recovery.ACTIVE: return {"reason":actor.recovery_block(Actor.Recovery.ACTIVE)}
 	if actor.busy_for_spell() or actor.restraint_controls or actor.transfer_destination >= 0 or stage.hold_target or stage.aimed_spell or stage.channel:
 		return {"reason":"动作进行中"}
 	var cost := _cost(source)
 	var label := "取用"
 	var extra := 0
 	if destination is StringName:
-		reason = _tool_error(item, destination)
+		reason = _tool_error(item, destination, source)
 		match item.use_method:
 			Actor.Body.Binding.Method.CUT: label = "刺破" if actor.body.needs_puncture(destination) else "切割"
 			Actor.Body.Binding.Method.OIL: label = "润滑"
 			_: label = "开锁"
 	elif destination is WallCrevice:
 		if not source is int or source >= SLOTS.size() or not item.installable: reason = "从道具栏拖出工具"
+		elif not bag.can_install(source): reason = "脚趾受限"
 		elif destination.item: reason = "墙缝已有工具"
 		elif not survey.sight.can_see(destination.global_position, false, true): reason = "目标不在视野内"
 		cost = _cost(destination)
@@ -87,7 +90,7 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 					reason = "魔力不足" if actor.mana < Actor.POCKET_COST else "无法换位"
 				cost = 0
 				extra = Actor.POCKET_COST
-			elif not bag.slot_enabled(destination) or bag.handle_slot == destination:
+			elif not bag.can_swap_held(source, destination):
 				reason = "该栏不可用"
 			if destination >= SLOTS.size(): label = "存入背包"
 			elif source >= SLOTS.size(): label = "取到" + bag.slot_label(destination)
@@ -144,7 +147,7 @@ func _remove(source: Variant, item: Actor.Item, consumed := false) -> void:
 
 # Recheck the same object throughout the timed action, including the lockpick callback.
 func available(item: Actor.Item, point: StringName) -> bool:
-	return _source_error(origin, item).is_empty() and _tool_error(item, point).is_empty() and actor.mana >= _cost(origin)
+	return _source_error(origin, item).is_empty() and _tool_error(item, point, origin).is_empty() and actor.mana >= _cost(origin)
 
 func spend(item: Actor.Item) -> void:
 	actor.start_control_cooldown()

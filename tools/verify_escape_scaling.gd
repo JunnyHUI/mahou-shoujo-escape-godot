@@ -5,6 +5,43 @@ const Balance = preload("res://player/balance_struggle.gd")
 const Slip = preload("res://player/slip_practice.gd")
 const SITE := &"ankle"
 
+func check_bed(p, belt: Binding) -> void:
+	var floor_at: Vector2 = p.global_position
+	var trial = current_scene.get_node("Overlay/Location/StruggleTrial")
+	belt.has_lock = false
+	belt.oiled_slips = 0
+	p.stamina = 0.0
+	p.recover_stamina(1.0)
+	var base: float = p.stamina
+	for setup in [[true,p.Posture.SITTING], [true,p.Posture.SUPINE], [false,p.Posture.SUPINE]]:
+		var on_bed: bool = setup[0]
+		var pose: int = setup[1]
+		p.bed.on_surface = on_bed
+		p.apply_fitted_posture(pose, p.bed.global_position if on_bed else floor_at)
+		p.stamina = 0.0
+		p.recover_stamina(1.0)
+		var recovery := 1.75 if on_bed and pose == p.Posture.SUPINE else 1.0
+		check(is_equal_approx(p.stamina, base * recovery), "bed recovery %s/%s" % [on_bed,pose])
+		for way in [Method.STRUGGLE, Method.SLIP]:
+			for loose in [false,true]:
+				var label := "bed %s/%s action %s loose %s" % [on_bed,pose,way,loose]
+				p.stamina = 60.0
+				belt.set_fit(0.4 if loose else 0.65)
+				if not p.escape.start(SITE, way):
+					check(false, label + " starts")
+					continue
+				if not loose:
+					if way == Method.SLIP:
+						p.escape.slip_round.press(p.escape.slip_round.lead,true)
+					else:
+						p.escape.balance.press(0,true)
+					check(trial.drain.visible and trial.drain.text == ("−2.8/s" if on_bed else "−4/s"), label + " HUD rate " + trial.drain.text)
+				p.escape.advance(0.1)
+				var cost := (0.3 if loose else 0.4) * (0.7 if on_bed else 1.0)
+				check(is_equal_approx(60.0 - p.stamina, cost), label + " actual cost")
+				if not loose: trial._close()
+				p.escape.cancel()
+
 func run() -> void:
 	var belt := Binding.new(Binding.Kind.BELT)
 	var game := Balance.new(belt, 0, 42)
@@ -57,7 +94,7 @@ func run() -> void:
 	var before := belt.slip_durability
 	p.escape.slip_round.stroke_resolved.emit(Slip.Grade.CLEAN)
 	check(is_equal_approx(before - belt.slip_durability, stroke * next_factor * 2), "recompute progress between strokes")
-	p.escape.cancel()
+	current_scene.get_node("Overlay/Location/StruggleTrial")._close()
 	belt.oiled_slips = 0
 	belt.set_fit(0.5)
 	var used: float = body.advance_loose_escape(SITE, Method.SLIP, p.struggle_strength_at, p.dexterity_at, 0.8, false, true)
@@ -89,6 +126,7 @@ func run() -> void:
 	game = Balance.new(belt, 5, 42)
 	body.resolve_escape(SITE, Method.STRUGGLE, p.struggle_strength_at, p.dexterity_at, game, Slip.Grade.CLEAN)
 	check(belt.durability == 54.0 and is_equal_approx(game.result_damage, 0.6), "lock floor still caps damage")
+	check_bed(p, belt)
 	current_scene.get_node("Overlay/Location/PauseMenu")._return_to_title()
 	await scene_changed
 	await create_timer(0.4).timeout

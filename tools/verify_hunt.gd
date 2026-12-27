@@ -59,13 +59,18 @@ func run() -> void:
 	p.global_position = vent.landing(p)
 	crawl(vent)
 	visit()
-	check(e._hunt_active and e.alert.value == 10, "first miss starts hunt once")
+	check(not e._hunt_active and e.alert.value == 10 and e._missing_reported, "first absence is reported without starting combat")
+	check(e._inspection_left == 240.0, "ordinary inspection interval after first absence")
+	visit()
+	check(e.alert.value == 10 and not e._hunt_active, "one report per absence")
+	e.field.alarm(p.global_position)
+	e._schedule_inspection()
 	check(e._inspection_left >= 144 and e._inspection_left <= 192, "open grille shortens interval")
 	var remaining: float = e._inspection_left
 	crawl(vent.other)
 	check(e._inspection_left == remaining, "silent return")
 	stage._refresh_counter()
-	check(stage.counter._visit == "追捕中" and e.inspection_seconds == e.HUNT_ACTIVE, "no visible time")
+	check(stage.counter._visit == "警戒中" and e.inspection_seconds == e.HUNT_ACTIVE, "no visible time")
 	var snap = stage.RunState.capture(stage)
 	if not Slots.load_run(self,snap):
 		check(false, "load hunt")
@@ -74,13 +79,13 @@ func run() -> void:
 	await scene_changed
 	await physics_frame
 	bind_stage()
-	check(e._hunt_active and absf(remaining - e._inspection_left) < 0.1, "save restores hidden timer")
+	check(e._hunt_active and e._missing_reported and absf(remaining - e._inspection_left) < 0.1, "save restores hidden timer and report")
 	check(e.security.execute(e.Security.Command.INSPECTION), "pause checks via console")
 	remaining = e._inspection_left
 	e._advance_inspection(119)
 	p.noise_made.emit(p.NoiseCue.FALL, p.global_position)
 	check(e._inspection_left == remaining and e.security.remaining == 120, "pause protects interval")
-	check(stage.counter._visit == "追捕中", "pause keeps timer hidden")
+	check(stage.counter._visit == "警戒中", "pause keeps timer hidden")
 	e.security.advance(120)
 	e._advance_inspection(1.0)
 	check(e._inspection_left == remaining - 1, "timer resumes")
@@ -103,11 +108,11 @@ func run() -> void:
 	p.invisible_left = 0.0
 	e._visibility_changed(false)
 	visit()
-	check(unit.sees_actor() and e._hunt_active and unit.mode != Patrol.Mode.CHASE, "return to ordinary spotting")
+	check(not e._missing_reported and e._hunt_active and unit.mode != Patrol.Mode.CHASE, "real room inspection completes during alert")
 	unit._update_behavior(0.4)
 	check(unit.mode != Patrol.Mode.CHASE, "reaction window")
 	unit._update_behavior(0.4)
-	check(unit.mode == Patrol.Mode.CHASE, "visible player detected after returning by duct")
+	check(unit.mode != Patrol.Mode.CHASE and not e.field.pending, "return by duct never triggers a second field check in the cell")
 	unit.disengage()
 	var before: int = e.alert.value
 	var at: Vector2 = p.global_position
@@ -139,6 +144,11 @@ func run() -> void:
 			samples[e._inspection_left] = true
 			check(e._inspection_left >= row[1]*0.8 and e._inspection_left <= row[2]*0.8, "interval at %d" % row[0])
 		check(samples.size() > 1, "variable delay")
+	e.field.alarm(p.global_position)
+	e.field.advance(29.9)
+	check(e._hunt_active,"alarm lasts until timeout")
+	e.field.advance(0.1)
+	check(not e._hunt_active and e.search_origin == Vector2.INF,"quiet returns after thirty seconds")
 	unload_current_scene()
 	await create_timer(0.4).timeout
 	print("HUNT ",checks," checks ",failures," failures")

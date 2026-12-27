@@ -17,18 +17,6 @@ const Tapes := [preload("res://items/tape_silver.svg"), preload("res://items/tap
 const Needle := preload("res://items/needle.tres")
 const Capsule = preload("res://items/shock_capsule.tres")
 const Remote := preload("res://items/remote.gd")
-const RARITY_REVISION := 8
-const REMOTE_REVISION := 9
-const SKILL_REVISION := 10
-const UNCOMMON_REVISION := 11
-const RARE_REVISION := 12
-const GARTER_REVISION := 13
-const ROOM_STOCK_REVISION := 14
-const GARTER_QUOTA_REVISION := 16
-const SUPPLY_REVISION := 17
-const RANDOM_SUPPLY_REVISION := 18
-const RELIC_REVISION := 19
-const SPRING_REVISION := 21
 const BINS_PER_EXTRA_SUPPLY := 2
 const Vaults := preload("res://factory/vaults.gd")
 const Skills := preload("res://player/skills.gd")
@@ -40,7 +28,7 @@ const MEDIA_END := 35
 const TOOL_START := 84
 # Percentages for recordings, documents and dedicated tools. The remainder
 # uses the shared utility pool (including keys and equipment at uncommon).
-static var ROOM_STOCK := _latest_stock()
+static var ROOM_STOCK := _room_stock()
 # Fixed placements retain their original box preferences.
 const PLACEMENT_WEIGHTS := [[80,19,1], [57,40,3], [35,55,10]]
 const ODDS := [[69,30,1], [57,40,3], [35,55,10]]
@@ -71,15 +59,14 @@ const EXTRA_TOOL_ROOMS := [
 	["旧工具间","零件库","退件库","旧件间","机体测试间","机体装配间","监控室","档案室","清洁杂物间"],
 	["试制间","清洁杂物间"]]
 
-static func _latest_stock()->Dictionary:
-	var stock:={}
-	for room:String in Rooms.with("stock"): stock[room]=_percent(Rooms.info(room).stock)
-	stock.make_read_only()
-	return stock
-
-# The table counts in hundredths of a percent. Released layouts draw whole percents.
-static func _percent(stock:Dictionary)->Vector3i:
-	return Vector3i(stock.tape,stock.paper,stock.tool)/100
+# The table counts in hundredths of a percent. Stock rolls draw whole percents.
+static func _room_stock()->Dictionary:
+	var rooms:={}
+	for room:String in Rooms.with("stock"):
+		var stock:Dictionary=Rooms.info(room).stock
+		rooms[room]=Vector3i(stock.tape,stock.paper,stock.tool)/100
+	rooms.make_read_only()
+	return rooms
 
 static func tool_rooms(index:int)->Array:
 	return TOOLS[index][5]+EXTRA_TOOL_ROOMS[index]
@@ -201,14 +188,13 @@ static func recording(skill:StringName,level:int)->Item:
 	item.installable=false
 	return item
 
-static func place(bins:Array, item:Item, eligible:Array, excluded:Array=[])->Fixture:
+static func place(bins:Array, item:Item, eligible:Array, excluded:Array=[])->void:
 	var best:Fixture
 	for bin:Fixture in bins:
 		if (not eligible.is_empty() and bin.room not in eligible) or bin.room in excluded:continue
 		if not best or bin.loot.size()<best.loot.size():best=bin
 	assert(best != null)
 	best.loot.append(item)
-	return best
 
 static func restraint_key()->Item:
 	var key:Item=BindingKey.duplicate()
@@ -295,7 +281,7 @@ static func enemy_key(rng:RandomNumberGenerator)->Item:
 
 static func access_card(room:String,code:StringName)->Item:
 	var card:Item=Card.duplicate()
-	card.tier=3 if Rooms.GATES.has(room) else 2
+	card.tier=3 if room==Rooms.GATE else 2
 	card.display_name=room+"钥匙卡"
 	card.inspection_note=""
 	card.key_for=code
@@ -326,136 +312,138 @@ static func rates(box_tier:int,lucky:bool,media_alert:int,hardcore:bool,danger:i
 	return Vector2i(uncommon,rare)
 
 # Prefer local stock within the chosen rarity. Never reroll the rarity for an empty local pool.
-static func _local_index(room:String, specs:Array, choices:Array, themed_tools:=false)->int:
-	var local:=[]
-	for i in choices:
-		var rooms:Array=tool_rooms(i) if themed_tools else specs[i].back()
-		if room in rooms: local.append(i)
-	return choices[randi_range(0,choices.size()-1)] if local.is_empty() else local.pick_random()
+static func _local_tool(room:String, choices:Array)->Item:
+	var local:=choices.filter(func(i): return room in tool_rooms(i))
+	return tool(choices[randi_range(0,choices.size()-1)] if local.is_empty() else local.pick_random())
 
-static func _paperwork(room:String, rarity:Item.Rarity, revision:int)->Item:
-	if revision>=ROOM_STOCK_REVISION:
-		var forms:=[]
-		for i in FILES.size():
-			if 1+floori(_form(i)/2.)==rarity and room in file_rooms(i): forms.append(i)
-		if not forms.is_empty(): return document(forms.pick_random())
-	return document(_local_index(room,FILES,range(2*rarity-2,2*rarity)))
+static func _local_forms(room:String, rarity:Item.Rarity)->Array:
+	var forms:=[]
+	for i in FILES.size():
+		if 1+floori(_form(i)/2.)==rarity and room in file_rooms(i): forms.append(i)
+	return forms
+
+static func _paperwork(room:String, rarity:Item.Rarity)->Item:
+	var forms:=_local_forms(room,rarity)
+	return document(forms.pick_random() if not forms.is_empty() else randi_range(2*rarity-2,2*rarity-1))
 
 # Map room weights into the existing reward bands before applying the alert bonus.
-static func _room_roll(box:Fixture, slot:int, roll:int, revision:int)->int:
+static func _room_roll(box:Fixture, slot:int, roll:int)->int:
 	if box.room==Rooms.ARCHIVE and slot==0: return VIDEO_END
 	if box.room==Rooms.MONITOR and box.kind=="safe" and slot==0: return 0
-	var info:=Rooms.info(box.room,revision)
-	if not info.has("stock"): return roll
-	var weights:=_percent(info.stock)
+	if not ROOM_STOCK.has(box.room): return roll
+	var weights:Vector3i=ROOM_STOCK[box.room]
 	if roll<weights.x: return 0
 	if roll<weights.x+weights.y: return VIDEO_END
 	if roll<weights.x+weights.y+weights.z: return TOOL_START
 	return randi_range(MEDIA_END,TOOL_START-1)
 
-static func _reward(room:String, rarity:Item.Rarity, roll:int, revision:int)->Item:
+static func _reward(room:String, rarity:Item.Rarity, roll:int)->Item:
 	if roll<VIDEO_END:
-		if revision<SKILL_REVISION: return recording(LEGACY_RECORDINGS.keys().pick_random(),rarity)
-		if revision>=RARE_REVISION and rarity==Item.Rarity.RARE: return recording(Skills.RARE.pick_random(),rarity)
-		if rarity==Item.Rarity.COMMON: return recording(Skills.COMMON.pick_random(),rarity)
-		if revision>=UNCOMMON_REVISION and rarity==Item.Rarity.UNCOMMON:
-			return recording(Skills.UNCOMMON.pick_random(),rarity)
-	if roll<MEDIA_END: return _paperwork(room,rarity,revision)
+		return recording([Skills.COMMON,Skills.UNCOMMON,Skills.RARE][rarity-1].pick_random(),rarity)
+	if roll<MEDIA_END: return _paperwork(room,rarity)
 	if rarity==Item.Rarity.UNCOMMON:
 		if roll<57: return Capsule.duplicate()
 		if roll<74: return restraint_key()
-		if GARTER_REVISION<=revision and revision<GARTER_QUOTA_REVISION and roll<TOOL_START: return garter()
-	# Existing saves rebuild their original item IDs from the old draw order.
-	var choices:Array=[[0,1,2,3],[4,5],[6,7]][rarity-1]
-	if rarity==Item.Rarity.UNCOMMON and revision>=SPRING_REVISION: choices.append(8)
-	return tool(_local_index(room,TOOLS,choices,revision>=ROOM_STOCK_REVISION))
+	return _local_tool(room,[[0,1,2,3],[4,5,8],[6,7]][rarity-1])
 
-# Roll the ordinary tool first so the original seeded stock stays reproducible.
-static func _box_reward(room:String, rarity:Item.Rarity, roll:int, revision:int, found:Dictionary)->Item:
-	var item:=_reward(room,rarity,roll,revision)
-	if revision<RELIC_REVISION or rarity!=Item.Rarity.RARE or roll<MEDIA_END or roll>=MEDIA_END+24:
+# Roll the ordinary tool first. A relic then takes its place, at most one of each per run.
+static func _box_reward(room:String, rarity:Item.Rarity, roll:int, found:Dictionary)->Item:
+	var item:=_reward(room,rarity,roll)
+	if rarity!=Item.Rarity.RARE or roll<MEDIA_END or roll>=MEDIA_END+24:
 		return item
 	var kind:=Item.Relic.ORB if roll<MEDIA_END+12 else Item.Relic.DAGGER
 	if found.has(kind): return item
 	found[kind]=true
 	return relic(kind)
 
-static func populate(bins:Array, gates:Dictionary, revision:=SPRING_REVISION, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->Fixture:
-	if revision<RARITY_REVISION:
-		return _legacy_stock(bins,gates,revision<4,debug_card)
+# The gate card always starts in the ordinary safe of the monitoring room.
+static func exit_safe(bins:Array)->Fixture:
+	for box:Fixture in bins:
+		if box.room==Rooms.MONITOR and box.kind=="safe" and box.passcode.is_empty(): return box
+	return null
+
+# Independent chances for a common document and a common recording, respectively.
+static func common_media_rates(alert:int)->Vector2:
+	if alert<20: return Vector2(0.10,0.15).lerp(Vector2(0.08,0.12),maxi(0,alert)/20.0)
+	if alert<40: return Vector2(0.08,0.12).lerp(Vector2(0.05,0.08),(alert-20)/20.0)
+	return Vector2(0.05,0.08)*maxi(0,70-alert)/30.0
+
+static func _add_common_media(bins:Array,gates:Dictionary,alert:int,run_seed:int)->void:
+	var chances:=common_media_rates(alert)
+	if chances==Vector2.ZERO: return
+	# Keep the world RNG untouched and the rolls aligned across alert levels.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=run_seed ^ 0x4d45444941
+	for box:Fixture in bins:
+		if box.kind=="safe" or gates.has(box.room): continue
+		var paper:=rng.randf()<chances.x
+		var tape:=rng.randf()<chances.y
+		var form_index:=rng.randi()
+		var skill_index:=rng.randi_range(0,Skills.COMMON.size()-1)
+		if paper:
+			var forms:=_local_forms(box.room,Item.Rarity.COMMON)
+			box.loot.append(document(form_index%2 if forms.is_empty() else forms[form_index%forms.size()]))
+		if tape:
+			box.loot.append(recording(Skills.COMMON[skill_index],Item.Rarity.COMMON))
+
+static func populate(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false, run_seed:=0)->void:
+	_supplied_stock(bins,gates,debug_card,lucky,initial_alert,hardcore)
+	_add_common_media(bins.filter(func(box):return box.passcode.is_empty()),gates,initial_alert,run_seed)
+
+# Everything except the independent common media.
+static func _supplied_stock(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->void:
+	var shuffled:=_base_stock(bins,gates,debug_card,lucky,initial_alert,hardcore)
+	for i in floori(shuffled.size()/float(BINS_PER_EXTRA_SUPPLY)):
+		var target:Fixture=shuffled.pick_random()
+		var rarity:=roll_rarity(target.tier,randi_range(0,9999)/100.0,lucky,0,hardcore,Terms.danger+Terms.alert_points(initial_alert))
+		target.loot.append(_reward(target.room,rarity,randi_range(MEDIA_END,99)))
+
+# Everything except the extra supplies. Returns the ordinary boxes in stocking order.
+static func _base_stock(bins:Array, gates:Dictionary, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->Array:
 	var ordinary:=bins.filter(func(box):return box.passcode.is_empty())
-	var stock:=_fill_boxes(ordinary,gates,revision,debug_card,lucky,initial_alert,hardcore)
+	var stock:=_fill_boxes(ordinary,gates,debug_card,lucky,initial_alert,hardcore)
 	var shuffled:Array=stock.bins
-	if revision>=REMOTE_REVISION:
-		# Keep the legacy draw sequence for indexed saves.
-		if revision<Vaults.REVISION and not stock.has_rare:
-			var box:=_weighted_box(shuffled,Item.Rarity.RARE)
-			if (revision<SKILL_REVISION or revision>=RARE_REVISION) and randi()%2:
-				var options:Array=Skills.RARE if revision>=RARE_REVISION else LEGACY_RECORDINGS.keys()
-				box.loot.append(recording(options.pick_random(),3))
-			else:
-				box.loot.append(_paperwork(box.room,Item.Rarity.RARE,revision))
-		var candidates:=shuffled.duplicate()
-		for i in 4:
-			var remote:=Remote.new(i==0)
-			if candidates.is_empty(): candidates=shuffled.duplicate()
-			var box:=_weighted_box(candidates,remote.rarity)
-			box.loot.append(remote)
-			candidates.erase(box)
+	var candidates:=shuffled.duplicate()
+	for i in 4:
+		var remote:=Remote.new(i==0)
+		if candidates.is_empty(): candidates=shuffled.duplicate()
+		var box:=_weighted_box(candidates,remote.rarity)
+		box.loot.append(remote)
+		candidates.erase(box)
 	for box:Fixture in bins:
 		if box.passcode.is_empty():continue
 		for i in (2 if initial_alert>=90 else 1):
-			var roll:=_room_roll(box,i,randi_range(0,99),revision)
-			box.loot.append(_box_reward(box.room,Item.Rarity.RARE,roll,revision,stock.relics))
-	if revision>=GARTER_QUOTA_REVISION and not shuffled.is_empty():
+			var roll:=_room_roll(box,i,randi_range(0,99))
+			box.loot.append(_box_reward(box.room,Item.Rarity.RARE,roll,stock.relics))
+	if not shuffled.is_empty():
 		# Separate rolls keep the quota independent of rarity and preserve progression items.
 		var available:=shuffled.duplicate()
 		for i in mini(available.size(),randi_range(1,2)):
 			var target:=_weighted_box(available,Item.Rarity.UNCOMMON)
 			target.loot.append(garter())
 			available.erase(target)
-	if revision>=SUPPLY_REVISION:
-		# Indexed saves need the original bin order and RNG sequence.
-		var available:=shuffled.duplicate() if revision<RANDOM_SUPPLY_REVISION else []
-		for i in floori(shuffled.size()/float(BINS_PER_EXTRA_SUPPLY)):
-			var target:Fixture
-			if revision>=RANDOM_SUPPLY_REVISION:
-				target=shuffled.pick_random()
-			else:
-				target=available[0]
-				for box:Fixture in available:
-					if box.loot.size()<target.loot.size(): target=box
-				available.erase(target)
-			var rarity:=roll_rarity(target.tier,randi_range(0,9999)/100.0,lucky,0,hardcore,Terms.danger+Terms.alert_points(initial_alert))
-			target.loot.append(_reward(target.room,rarity,randi_range(MEDIA_END,99),revision))
-	return stock.exit_safe
+	return shuffled
 
-static func _fill_boxes(bins:Array,gates:Dictionary,revision:int,debug_card:bool,lucky:=false,initial_alert:=0,hardcore:=false)->Dictionary:
-	var has_rare:=false
+static func _fill_boxes(bins:Array,gates:Dictionary,debug_card:bool,lucky:=false,initial_alert:=0,hardcore:=false)->Dictionary:
 	var relics:={}
-	var exit_safe:Fixture
 	var shuffled:=bins.duplicate()
 	shuffled.shuffle()
 	for box:Fixture in shuffled:
-		if box.room==Rooms.MONITOR and box.kind=="safe": exit_safe=box
 		var count:=2 if randf()<0.6 else 1
 		for i in count:
-			# Keep the original draw order and integer rolls for old saves.
 			var roll:=randi_range(0,9999)/100.0 if initial_alert>0 or Terms.danger>0 else float(randi_range(0,99))
-			var category:=randi_range(0,99)
-			if revision>=ROOM_STOCK_REVISION: category=_room_roll(box,i,category,revision)
-			var rarity:=roll_rarity(box.tier,roll,lucky and revision>=RARE_REVISION,initial_alert if category<MEDIA_END else 0,hardcore,Terms.danger+Terms.alert_points(initial_alert))
-			has_rare=has_rare or rarity==Item.Rarity.RARE
-			box.loot.append(_box_reward(box.room,rarity,category,revision,relics))
+			var category:=_room_roll(box,i,randi_range(0,99))
+			var rarity:=roll_rarity(box.tier,roll,lucky,initial_alert if category<MEDIA_END else 0,hardcore,Terms.danger+Terms.alert_points(initial_alert))
+			box.loot.append(_box_reward(box.room,rarity,category,relics))
 	# Preserve the key chain independently of slot rolls, even in a run with no rares.
 	var blocked:=gates.keys()+Rooms.with("no_card")
 	for room:String in gates:
 		if room==Rooms.GATE:
-			if not debug_card: exit_safe.loot.push_front(access_card(room,gates[room]))
+			if not debug_card: exit_safe(bins).loot.push_front(access_card(room,gates[room]))
 		else:
 			place(shuffled,access_card(room,gates[room]),[],blocked)
 	place_keys(shuffled,gates)
-	return {"relics":relics,"has_rare":has_rare,"bins":shuffled,"exit_safe":exit_safe}
+	return {"relics":relics,"bins":shuffled}
 
 static func _weighted_box(bins:Array,rarity:Item.Rarity)->Fixture:
 	var total:=0
@@ -465,61 +453,6 @@ static func _weighted_box(bins:Array,rarity:Item.Rarity)->Fixture:
 		roll-=PLACEMENT_WEIGHTS[box.tier-1][rarity-1]
 		if roll<0: return box
 	return bins.back()
-
-# Saves before revision 8 index their items, springs and hooks by the old random sequence.
-static func _legacy_stock(bins:Array, gates:Dictionary, legacy:bool, debug_card:bool)->Fixture:
-	var exit_safe:Fixture
-	var shuffled:=bins.duplicate()
-	shuffled.shuffle()
-	var premium_files:=[4,5]
-	premium_files.shuffle()
-	for bin:Fixture in shuffled:
-		if bin.room==Rooms.MONITOR and bin.kind=="safe":
-			exit_safe=bin
-		if bin.tier==3:
-			bin.loot.append(document(premium_files.pop_back()) if not premium_files.is_empty() else tool(7))
-	for index:int in premium_files:place(shuffled,document(index),FILES[index][2])
-	for index in [0,0,1,1,2,3]:place(shuffled,document(index),FILES[index][2])
-	var blocked:=gates.keys()
-	blocked.append_array(Rooms.with("no_card"))
-	for room:String in gates:
-		var excluded:=blocked.duplicate()
-		# Older saves index their item records by the original seeded placement.
-		if not legacy and debug_card and Rooms.GATES.has(room):continue
-		for copy in (randi_range(1,2) if legacy else 1):
-			var card:=access_card(room,gates[room])
-			if Rooms.GATES.has(room) and exit_safe:
-				exit_safe.loot.push_front(card)
-			else:
-				excluded.append(place(shuffled,card,[],excluded).room)
-	for i in randi_range(2,3):
-		place(shuffled,restraint_key(),["束具加工间","试制间","退件库"])
-	for i in [6,7]:place(shuffled,tool(i),TOOLS[i][5])
-	var count:=0
-	for bin:Fixture in shuffled:count+=bin.loot.size()
-	var budget:=roundi(bins.size()*1.6)
-	while count<budget or shuffled.any(func(bin):return bin.loot.is_empty()):
-		var best:Fixture=shuffled[0]
-		for bin:Fixture in shuffled:
-			if bin.loot.size()<best.loot.size():best=bin
-		var choices:Array=[]
-		for i in 6:
-			if best.room in TOOLS[i][5]:choices.append(i)
-		if choices.is_empty():
-			# Local paperwork also fills archive and laboratory shelves.
-			var local:Array=[]
-			for i in ORIGINAL_FILES:
-				if best.room in FILES[i][2]:local.append(i)
-			if local.is_empty():best.loot.append(tool(2))
-			else:best.loot.append(document(local.pick_random()))
-		else:best.loot.append(tool(choices.pick_random()))
-		count+=1
-	place_keys(shuffled,gates)
-	var drops := bins.duplicate()
-	drops.shuffle()
-	for bin:Fixture in drops.slice(0,randi_range(3,5)):
-		bin.loot.append(preload("res://items/shock_capsule.tres").duplicate())
-	return exit_safe
 
 static func _restock_weight(item:Item, room:String)->float:
 	if item.recording_id:

@@ -71,7 +71,7 @@ func alarm(at: Vector2) -> String:
 			return "无人机增援"
 	for unit: Patrol in encounter.units:
 		if unit.kind != Patrol.Kind.DRONE or unit.health <= 0 or unit.down_left > 0.0 or unit.is_queued_for_deletion(): continue
-		if unit.mode not in [Patrol.Mode.PATROL, Patrol.Mode.RETURN]: continue
+		if unit.mode not in [Patrol.Mode.PATROL, Patrol.Mode.RETURN] or encounter.on_assignment(unit): continue
 		if not encounter.can_support(unit, zone): continue
 		if not drone or unit.global_position.distance_squared_to(at) < drone.global_position.distance_squared_to(at):
 			drone = unit
@@ -123,7 +123,7 @@ func advance(delta: float) -> void:
 	for unit: Patrol in encounter.units:
 		if unit.is_queued_for_deletion(): continue
 		if unit.reinforcement and unit.kind == Patrol.Kind.DRONE:
-			if unit.mode == Patrol.Mode.CHASE:
+			if unit.mode == Patrol.Mode.CHASE or encounter.on_assignment(unit):
 				unit.retire_left = 120.0
 			elif unit.mode not in [Patrol.Mode.INVESTIGATE,Patrol.Mode.SEARCH]:
 				unit.retire_left -= delta

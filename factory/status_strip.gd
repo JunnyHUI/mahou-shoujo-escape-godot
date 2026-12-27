@@ -1,5 +1,7 @@
 extends Control
 
+signal contact_changed(slot: StringName)
+
 const Catalog := preload("res://player/status_effect.gd")
 const Id := Catalog.Id
 const Atlas := preload("res://factory/art/commands/status_atlas.png")
@@ -20,6 +22,8 @@ const Style := preload("res://factory/interface_finish.gd")
 const SidebarIconSize := 42
 const SheetIconSize := 46
 const IconGap := 6
+const ToleranceInk := Color("#9edfff")
+const ToleranceRanks := ["", "Ⅰ", "Ⅱ", "Ⅲ"]
 var buttons: Array[Button] = []
 var icons := HFlowContainer.new()
 var caption := Label.new()
@@ -31,6 +35,12 @@ var caption_width := 0
 var active_mask := -1
 var active_skills := 0
 var equipment_mask := 0
+var contact_marks: Dictionary[StringName, Vector2i] = {}
+var _occupied: Array[StringName] = []
+var _wet_times: Dictionary[StringName, int] = {}
+var _wet_seconds := 0
+var _contact_mask := 0
+var _contact_delay := 0.0
 var _points := Vector3i(-1,-1,-1)
 var _traits := 0
 var _skill_revision := -1
@@ -70,6 +80,11 @@ static func status_icon(index: int) -> AtlasTexture:
 	if index >= first_spell:
 		return CommandFace.spell_texture(SpellBuffs[index - first_spell])
 	var atlas := AtlasTexture.new()
+	if index >= Id.ROUGH and index <= Id.WET:
+		atlas.atlas = preload("res://factory/art/commands/environment_support.svg")
+		atlas.region = Rect2((index-Id.ROUGH)*64,0,64,64)
+		atlas.filter_clip = true
+		return atlas
 	if index == Id.NECK_PRESSURE:
 		atlas.atlas = preload("res://factory/art/commands/neck_pressure.svg")
 		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
@@ -157,6 +172,9 @@ func setup(inspector: Control) -> void:
 		b.focus_entered.connect(_show_name)
 		b.focus_exited.connect(_show_name, CONNECT_DEFERRED)
 		if i == Id.THIN_HOOK: b.draw.connect(_draw_hook_wear.bind(b))
+		if i == Id.AFTERGLOW: b.draw.connect(_draw_tolerance.bind(b))
+		if i in [Id.CORNER,Id.SCREW,Id.ROUGH,Id.FRICTION,Id.LIP,Id.WET]:
+			b.draw.connect(_draw_contact.bind(b,i))
 		icons.add_child(b)
 		buttons.append(b)
 	actor.body.equipment_changed.connect(_equipment_changed)
@@ -208,16 +226,95 @@ func _fit_icons() -> void:
 func _equipment_changed() -> void:
 	shown_count = -1
 	equipment_mask = 0
+	_occupied.clear()
+	for slot: StringName in sheet.points:
+		if actor.body.is_worn(slot): _occupied.append(slot)
 	for id in actor.body.active_effects:
 		equipment_mask |= 1 << id
 	_refresh()
 
-func _process(_delta: float) -> void:
-	_refresh()
+func _process(delta: float) -> void:
+	_contact_delay -= delta
+	_refresh(_contact_delay <= 0.0)
 	if caption.visible:
 		_place_name()
 
-func _refresh() -> void:
+# The grid and the strip share a visual sample. Actions still test contact live.
+func _sample_contacts() -> void:
+	_contact_delay = .08
+	var nearby: bool = not _occupied.is_empty() and actor.surface_source != null and actor.surface_source.has_surface_nearby()
+	var wet: bool = actor.body.has_wet_ropes()
+	if not nearby and not wet and not _contact_mask: return
+	var marks: Dictionary[StringName,Vector2i] = {}
+	var timers: Dictionary[StringName,int] = {}
+	var longest := 0
+	_contact_mask = 0
+	for slot in _occupied:
+		if wet:
+			var piece = actor.body.binding_at(slot)
+			if piece and piece.wet_left > 0.0:
+				timers[slot] = ceili(piece.wet_left)
+				longest = maxi(longest,timers[slot])
+				_contact_mask |= 1 << Id.WET
+		if not nearby: continue
+		var bonus: Vector2i = actor.surface_bonus_at(slot)
+		if bonus == Vector2i.ZERO: continue
+		marks[slot] = bonus
+		if bonus.x: _contact_mask |= 1 << (Id.ROUGH if bonus.x == 3 else Id.CORNER)
+		if bonus.y: _contact_mask |= 1 << (Id.LIP if bonus.y == 3 else Id.FRICTION)
+	if longest != _wet_seconds:
+		_wet_seconds = longest
+		buttons[Id.WET].queue_redraw()
+	if timers != _wet_times:
+		_wet_times = timers
+		if named == Id.WET: shown_count = -1
+	if marks == contact_marks: return
+	var previous := contact_marks
+	contact_marks = marks
+	for slot in previous:
+		if not marks.has(slot): contact_changed.emit(slot)
+	for slot in marks:
+		if previous.get(slot) != marks[slot]: contact_changed.emit(slot)
+	if named in [Id.CORNER,Id.ROUGH,Id.FRICTION,Id.LIP]: shown_count = -1
+
+func _contact_detail(index: int) -> String:
+	var names := PackedStringArray()
+	for slot in _occupied:
+		var value := contact_marks.get(slot,Vector2i.ZERO) as Vector2i
+		match index:
+			Id.ROUGH:
+				if value.x != 3: continue
+			Id.FRICTION:
+				if value.y != 2: continue
+			Id.LIP:
+				if value.y != 3: continue
+			Id.CORNER:
+				if value.x != 2 and not actor.has_sharp_corner(slot): continue
+			Id.SCREW:
+				if not actor.has_protruding_screw(slot): continue
+			Id.WET:
+				if not _wet_times.has(slot): continue
+		var label: String = sheet.names_by_point.get(slot,"")
+		if index == Id.WET: label += tr(" %d 秒") % _wet_times[slot]
+		names.append(label)
+	return "、".join(names)
+
+func _draw_contact(button: Button, index: int) -> void:
+	var edge := minf(button.size.x,button.size.y)
+	if edge < 22: return
+	var ink := Style.Mint if index in [Id.FRICTION,Id.LIP] else Style.Gold
+	var number := "+2" if index in [Id.FRICTION,Id.CORNER] else "+3"
+	if index == Id.WET:
+		ink = ToleranceInk
+		number = str(_wet_seconds)
+	var font := button.get_theme_font("font")
+	var height := roundi(edge * .35)
+	var width := ceili(font.get_string_size(number,HORIZONTAL_ALIGNMENT_LEFT,-1,height).x) + 5
+	var badge := Rect2(button.size-Vector2(width,height+3), Vector2(width,height+3))
+	button.draw_rect(badge,Style.Ink)
+	button.draw_string(font,badge.position+Vector2(0,height),number,HORIZONTAL_ALIGNMENT_CENTER,width,height,ink)
+
+func _refresh(sample := true) -> void:
 	var build: Build = actor.build
 	if _points != build.points:
 		_points = build.points
@@ -244,11 +341,14 @@ func _refresh() -> void:
 	if actor.pleasure.penalty()>0: mask |= 1 << Id.AROUSAL
 	if actor.pleasure.lock_left>0: mask |= 1 << Id.CLIMAX
 	if actor.pleasure.after_left>0: mask |= 1 << Id.AFTERGLOW
+	if actor.pleasure.tolerance_level or _tolerance_level: _sync_tolerance()
 	var item = actor.body.binding_at(sheet.selected)
 	if item and item.oiled_slips>0: mask |= 1 << Id.OIL
 	if actor.is_inside_tree() and actor.has_back_support(): mask |= 1 << Id.BRACED
 	if actor.has_protruding_screw(): mask |= 1 << Id.SCREW
 	if actor.has_sharp_corner(): mask |= 1 << Id.CORNER
+	if sample: _sample_contacts()
+	mask |= _contact_mask
 	if actor.pleasure.marked: mask |= 1 << Id.MARK
 	if actor.overdrive_left > 0.0: mask |= 1 << Id.OVERDRIVE
 	var hook = _active_hook()
@@ -263,7 +363,7 @@ func _refresh() -> void:
 		if _spell_count(spell) > 0 or (spell == Build.MUSCLE and actor.muscle_active):
 			mask |= 1 << (first_spell + i)
 	if mask == active_mask and skills == active_skills:
-		if named >= first_spell or named in [Id.NECK_PRESSURE, Id.INTERFERENCE, Id.AROUSAL, Id.CLIMAX, Id.OIL, Id.THIN_HOOK, Id.MARK, Id.AFTERGLOW, Id.TINGLE, Id.OVERDRIVE]:
+		if named >= first_spell or named in [Id.NECK_PRESSURE, Id.INTERFERENCE, Id.EXHAUSTED, Id.AROUSAL, Id.CLIMAX, Id.OIL, Id.THIN_HOOK, Id.MARK, Id.AFTERGLOW, Id.TINGLE, Id.OVERDRIVE, Id.CORNER, Id.SCREW, Id.ROUGH, Id.FRICTION, Id.LIP, Id.WET]:
 			_update_caption()
 		return
 	if mask != active_mask:
@@ -317,6 +417,36 @@ func _spell_count(spell: Resource) -> int:
 	return 0
 
 var _hook_ratio := -1.0
+var _tolerance_level := 0
+var _tolerance_tick := 0
+
+func _sync_tolerance() -> void:
+	# Keep the ring independent of the longer, variable afterglow timer.
+	var level: int = actor.pleasure.tolerance_level
+	var tick := ceili(actor.pleasure.tolerance_left * 10.0)
+	if level == _tolerance_level and tick == _tolerance_tick: return
+	if named == Id.AFTERGLOW and (level != _tolerance_level or ceili(tick / 10.0) != ceili(_tolerance_tick / 10.0)):
+		shown_count = -1
+	_tolerance_level = level
+	_tolerance_tick = tick
+	buttons[Id.AFTERGLOW].queue_redraw()
+
+func _draw_tolerance(button: Button) -> void:
+	if not _tolerance_level: return
+	var center := button.size * 0.5
+	var radius := minf(center.x, center.y) - 2.0
+	if radius < 1.0: return
+	var duration: float = actor.pleasure.TOLERANCE_SECONDS[_tolerance_level]
+	var fraction := clampf(_tolerance_tick / (10.0 * duration), 0.0, 1.0)
+	button.draw_arc(center, radius, -PI/2, TAU-PI/2, 48, Style.Ink, 3, true)
+	button.draw_arc(center, radius, -PI/2, TAU*fraction-PI/2, 48, ToleranceInk, 2, true)
+	var badge := minf(9.0, radius * 0.46)
+	var at := button.size - Vector2.ONE * badge
+	button.draw_circle(at, badge, Style.Ink, true, -1, true)
+	button.draw_circle(at, badge - 1, ToleranceInk, true, -1, true)
+	for i in _tolerance_level:
+		var x := at.x + (i - (_tolerance_level - 1) * 0.5) * badge * 0.39
+		button.draw_line(Vector2(x, at.y - badge * 0.5), Vector2(x, at.y + badge * 0.5), Style.Ink, badge * 0.2, true)
 
 func _active_hook():
 	if actor.zipper_hook: return actor.zipper_hook
@@ -351,9 +481,14 @@ func _update_caption() -> void:
 	elif named >= first_spell:
 		count = _spell_count(SpellBuffs[named - first_spell])
 	elif named == Id.INTERFERENCE:
-		count = roundi(100 * actor.body.binding_at(&"mouth").gag_cast_chance())
+		var gag = actor.body.effective_gag()
+		if not gag: return
+		count = roundi(100 * gag.gag_cast_chance())
 	elif named == Id.NECK_PRESSURE:
 		count = roundi(100 * (actor.body.stamina_cost_factor - 1.0))
+	elif named == Id.EXHAUSTED:
+		if not actor.exhausted: return
+		count = actor.recovery_stage()
 	elif named == Id.AROUSAL:
 		count = actor.pleasure.penalty()
 	elif named == Id.CLIMAX:
@@ -371,11 +506,12 @@ func _update_caption() -> void:
 		if not item:
 			return
 		count = item.oiled_slips
-	if named != Id.THIN_HOOK and count == shown_count:
+	if named not in [Id.THIN_HOOK,Id.CORNER,Id.SCREW] and count == shown_count:
 		return
 	shown_count = count
 	var detail: String = Catalog.IMPACT.get(named, "")
 	if named == Id.NECK_PRESSURE: detail = "行动体力消耗 +%d%%" % count
+	if named == Id.EXHAUSTED: detail = Catalog.NEXT_RECOVERY[count]
 	if skill:
 		var rank: int = actor.build.skill(skill)
 		detail = tr("%d 级") % rank + " · "
@@ -396,7 +532,7 @@ func _update_caption() -> void:
 		elif skill == &"toes":
 			detail += "脚趾敏感度 +%d" % Skills.TOE_BONUS[rank]
 			if rank >= 3: detail += " · 脚趾自由时可施法"
-			elif rank == 2: detail += " · 手能碰到脚趾时，可辅助挣扎"
+			elif rank == 2: detail += tr(" · 脚趾自由且能碰到手部时，可辅助挣扎")
 			else: detail += " · 脚趾可用工具解开能碰到的手部拘束"
 		elif skill == &"luck":
 			detail += Skills.rank_effect(skill, rank)
@@ -423,7 +559,7 @@ func _update_caption() -> void:
 	elif named >= first_trait:
 		detail = Build.trait_detail(named - first_trait)
 	elif named == Id.INTERFERENCE:
-		var gag = actor.body.binding_at(&"mouth")
+		var gag = actor.body.effective_gag()
 		var parts := "口部和手部" if gag.kind == actor.body.Binding.Kind.CLOTH_GAG else "口部"
 		detail = "%s · %s施法基础成功率 %d%%" % [gag.display_name, parts, count] if count else "%s阻止口部施法" % gag.display_name
 	elif named == Id.AROUSAL:
@@ -444,7 +580,10 @@ func _update_caption() -> void:
 	elif named == Id.TINGLE:
 		detail = "快感自然消退速度 -%d%%" % count if count else "乳头敏感度每增加 1 点，快感自然消退速度降低 10%。"
 	elif named == Id.AFTERGLOW:
-		detail = "快感增量、体力上限、移速和体术伤害 -50%%，体术攻击间隔 +50%%　%02d:%02d" % [count/60,count%60]
+		detail = tr("%02d:%02d\n快感获取、体力上限、移速 -50%%\n体术伤害 -50%%，攻击间隔 +50%%") % [count/60,count%60]
+		if _tolerance_level:
+			var percent := roundi(actor.pleasure.TOLERANCE_REDUCTION[_tolerance_level] * 100)
+			detail += tr("\n临时耐受 %s · %02d 秒\n快感获取额外 -%d%%") % [ToleranceRanks[_tolerance_level], ceili(_tolerance_tick / 10.0), percent]
 	elif named == Id.MARK:
 		detail = "快感增量 ×1.5　整局" if count == 0 else "快感增量 ×1.5　%02d:%02d" % [count/60,count%60]
 	elif named == Id.OVERDRIVE:
@@ -452,6 +591,9 @@ func _update_caption() -> void:
 	elif named == Id.OIL:
 		detail = "滑脱伤害 ×2 · 剩余 %d 次" % count
 	if named == Id.THIN_HOOK and _active_hook(): detail += " · " + _active_hook().condition()
+	if named in [Id.CORNER,Id.SCREW,Id.ROUGH,Id.FRICTION,Id.LIP,Id.WET]:
+		var parts := _contact_detail(named)
+		if parts: detail += "\n" + parts
 	var button := buttons[named]
 	var message: String = detail if named == Id.BRACED else button.accessibility_name + (" · " + detail if detail else "")
 	if caption.text != message:

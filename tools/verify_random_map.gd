@@ -91,17 +91,16 @@ func check_crevices(stage) -> void:
 	for room in ["旧工具间","零件库","机体装配间","员工休息室","清洁杂物间"]:
 		check(counts.get(room)==1,"one guaranteed crevice in "+room)
 
-func check_crevice_save(revision: int, count: int) -> void:
+func check_crevice_save() -> void:
 	var stage = load(Slots.DEBUG_MAP).instantiate()
-	stage.layout_revision = revision
 	# A central wall hook used to leave no space in the compact break room.
 	seed(25)
 	root.add_child(stage)
 	current_scene = stage
 	await physics_frame
-	if revision == FloorPlan.CREVICE_REVISION: check_crevices(stage)
+	check_crevices(stage)
 	var slot = stage.player.inventory.Slot.MOUTH
-	check(stage.crevices.size()==count and stage.crevices.back().install_from_slot(stage.player,slot),"install before save")
+	check(stage.crevices.size()==12 and stage.crevices.back().install_from_slot(stage.player,slot),"install before save")
 	var before: Array = stage.crevices.map(func(site): return [site.position,site.inward,site.height])
 	var snapshot = stage.RunState.capture(stage)
 	if not Slots.load_run(self,bytes_to_var(var_to_bytes(snapshot))):
@@ -131,9 +130,8 @@ func check_plates(floor_node):
 
 func check_corner_spring() -> void:
 	# A low cabinet and a parts tray seal the north-east corner of the assembly room.
-	current = 63
+	current = 71
 	var stage = load(Slots.DEBUG_MAP).instantiate()
-	stage.layout_revision = 14
 	var build = stage.get_node("Player").build
 	build.skills.clear()
 	build.skills[&"affinity"] = 2
@@ -141,11 +139,11 @@ func check_corner_spring() -> void:
 	root.add_child(stage)
 	current_scene = stage
 	await physics_frame
-	check(stage.run_seed == 1493757781 and stage.mana_springs.size() == 15, "spring roll count")
-	var spring = stage.mana_springs[0]
+	check(stage.run_seed == 837329523 and stage.mana_springs.size() == 15, "spring roll count")
+	var spring = stage.mana_springs[1]
 	var floor_node = stage.get_node("Floor")
-	var corner := Vector2(3172.3, 580.5)
-	check(spring.rolled_position.is_equal_approx(corner) and spring.grade == spring.Size.SMALL, "preserve legacy spring identity")
+	var corner := Vector2(3487.3, 600)
+	check(spring.rolled_position.is_equal_approx(corner) and spring.grade == spring.Size.MEDIUM, "seeded spring identity")
 	check(spring.position.distance_to(corner) > spring.REACH and floor_node.location_at(spring.position) == "机体装配间", "move sealed spring within room")
 	for point in stage.traps.sites:
 		check(point.distance_to(corner) > 16, "no teleport or plate in sealed corner")
@@ -271,8 +269,7 @@ func run() -> void:
 	check(escaped.size()==4,"four interactive exit directions")
 	print("ESCAPED ",escaped.keys())
 	print("LIVE 10 maps ",digest.finish().hex_encode()," partners ",partners.keys()," failures ",failures)
-	await check_crevice_save(FloorPlan.CREVICE_REVISION-1,5)
-	await check_crevice_save(FloorPlan.CREVICE_REVISION,12)
+	await check_crevice_save()
 	await check_branch_spawns()
 	await check_corner_spring()
 	print("CORNER failures ",failures)

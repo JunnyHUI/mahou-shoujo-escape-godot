@@ -35,22 +35,24 @@ func sweep() -> void:
 			check(not area.grow(21).has_point(Vector2(gate[0],gate[1])), "door " + room)
 	for i in 250:
 		seed(i)
-		var legacy := Tables.roll(plan, i, 4, Stage.FIXTURE_SCALE)
+		var rooms := Tables.roll(plan, i, Stage.FIXTURE_SCALE)
 		var next := randi()
 		seed(i)
-		var rooms := Tables.roll(plan, i, 5, Stage.FIXTURE_SCALE)
-		check(next == randi(), "loot stream")
-		seed(i)
-		check(rooms == Tables.roll(plan, i, 5, Stage.FIXTURE_SCALE), "repeatable layout")
+		check(rooms == Tables.roll(plan, i, Stage.FIXTURE_SCALE) and next == randi(), "repeatable layout")
 		var count := 0
 		for room: String in rooms:
 			var layout: Array = rooms[room]
-			check(layout.size() == legacy[room].size() and layout.size() in [1,2,3], "box count")
+			# Every room keeps an authored layout, except for the one box moved to its table.
+			var authored: Array = plan.wall_layouts[room].filter(func(option): return (
+				option.size() == layout.size() and range(option.size()).all(func(j): return option[j][0] == layout[j][0])
+				and range(option.size()).filter(func(j): return option[j] != layout[j]).size() <= 1))
+			check(not authored.is_empty() and layout.size() in [1,2,3], "authored boxes in order")
+			if authored.is_empty(): continue
+			var base: Array = layout if layout in authored else authored[0]
 			var moved := 0
 			for j in layout.size():
 				var spot: Array = layout[j]
-				check(spot[0] == legacy[room][j][0], "kind and order")
-				if spot == legacy[room][j]: continue
+				if spot == base[j]: continue
 				moved += 1
 				sites[room] = true
 				check(spot[0] in ["toolbox","crate"] and spot[3] == 0 and spot[4], "table selection")
@@ -105,24 +107,9 @@ func interact(stage, box) -> void:
 	stage._advance_hold(2.0)
 	check(not box.loot.has(item) and p.inventory.item_at(hand) == item, "take " + box.kind)
 
-func check_legacy() -> void:
-	var stage = load(State.Slots.DEBUG_MAP).instantiate()
-	stage.layout_revision = 4
-	root.add_child(stage)
-	current_scene = stage
-	await physics_frame
-	var data := State.capture(stage)
-	check(data.layout_revision == 4 and not stage.containers.any(func(box): return box.table != null), "legacy wall boxes")
-	set_meta(State.Slots.PENDING, data)
-	change_scene_to_file(State.Slots.DEBUG_MAP)
-	await scene_changed
-	await physics_frame
-	check(not has_meta(&"load_error") and current_scene.run_seed == data.seed and current_scene.layout_revision == 4, "legacy reload")
-
 func run() -> void:
 	if not OS.get_cmdline_user_args().is_empty(): output = OS.get_cmdline_user_args()[0]
 	sweep()
-	await check_legacy()
 	var tested := {}
 	for n in 8:
 		seed(31415+n)

@@ -2,20 +2,22 @@ extends "res://factory/floor.gd"
 
 const Rooms := preload("res://factory/rooms.gd")
 static var SERVICE_ROOMS := Rooms.with("service")
-static var SERVICE_SITES := SERVICE_ROOMS.map(func(room): return Rooms.info(room).service)
+static var SERVICE_SITES := _service_sites()
 const JOINT := Vector2(720,336)
-const RANDOM_REVISION := 7
-const DUCT_REVISION := 20
-const CREVICE_REVISION := 22
+# Saves with another number describe a different map and are refused. Raise it when geometry or placement changes.
+const LAYOUT_REVISION := 23
 const RandomLayout := preload("res://factory/random_layout.gd")
-const MONITOR_REVISION := 6
-static var original:Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://layout.json"))
 static var plan := _with_monitoring_room()
 var active_plan := plan
 
-# Old saves index doors, walls and loot by the original generation order.
+static func _service_sites() -> Array:
+	var sites := SERVICE_ROOMS.map(func(room): return Rooms.info(room).service)
+	sites.make_read_only()
+	return sites
+
+# Doors, walls and loot are indexed by this order, in seeded draws and in saves.
 static func _with_monitoring_room() -> Dictionary:
-	var next := original.duplicate(true)
+	var next: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://layout.json"))
 	var room: Dictionary = next.monitoring
 	var label: String = room.floor[4]
 	next.floors.append(room.floor)
@@ -60,12 +62,9 @@ func _ready()->void:
 		var area:=Rect2(world(r[0],r[1]), Vector2(r[2],r[3])*PLAN_SCALE)
 		var sheet:Texture2D=preload("res://prop-art/deck-store.png")
 		var period:=Vector2(240,144)
-		if r[4] == Rooms.HALL or r[4] in Rooms.GATES.values():
+		if r[4] == Rooms.HALL or r[4] == Rooms.EXIT:
 			sheet=preload("res://prop-art/deck-hall.png")
 			period=Vector2(576,96)
-		elif Rooms.info(r[4]).get("floor") == "cell":
-			sheet=preload("res://prop-art/deck-cell.png")
-			period=Vector2(192,144)
 		_register_patch({"area":area,"name":r[4],"sheet":sheet,"period":period*PLAN_SCALE/2.5})
 	var middle := Vector2(_map_bounds.get_center())
 	support_split = Vector3(middle.x, middle.y, middle.y)

@@ -41,6 +41,18 @@ func _init(title: String, kind: int, tone: Color, mark := -1.0) -> void:
 	focus_entered.connect(queue_redraw)
 	focus_exited.connect(queue_redraw)
 
+func display_stamina(player: CharacterBody2D) -> void:
+	var maximum: float = player.stamina_limit
+	if player.exhausted:
+		var stage: int = player.recovery_stage()
+		threshold = player.recovery_threshold(stage + 1, maximum) / maximum
+		var hint: String = player.body.Status.NEXT_RECOVERY[stage]
+		if tooltip_text != hint: tooltip_text = hint
+	else:
+		if warning: tooltip_text = caption
+		threshold = player.RESUME_FRACTION
+	display(player.stamina, maximum, player.exhausted)
+
 func display(current: float, maximum: float, alert := false, base := 0.0) -> void:
 	var portion := clampf(base / maximum, 0.0, 1.0)
 	if current == _last_value and maximum == _last_max and warning == alert and base_ratio == portion:
@@ -56,8 +68,9 @@ func display(current: float, maximum: float, alert := false, base := 0.0) -> voi
 		set_process(true)
 	ratio = next
 	warning = alert
-	reading = "%s / %s" % [String.num(current, 1).trim_suffix(".0"), String.num(maximum, 1).trim_suffix(".0")]
-	accessibility_description = reading
+	var amount := "%.1f" % current if glyph == 0 else String.num(current, 1).trim_suffix(".0")
+	reading = "%s / %s" % [amount, String.num(maximum, 1).trim_suffix(".0")]
+	accessibility_description = reading + " · " + tooltip_text if glyph == 0 and warning else reading
 	queue_redraw()
 
 func _process(delta: float) -> void:
@@ -89,16 +102,19 @@ func _draw() -> void:
 	symbol(self, glyph, Vector2(13, 19), 26, tint)
 	if recovery_lock > 0.0:
 		draw_arc(Vector2(13,19),15,-PI/2,TAU*recovery_lock-PI/2,48,Style.Gold,2,true)
-	if warning or selected:
+	if selected or (warning and glyph != 0):
 		var value := reading
 		var points := 16
-		var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		# Reserve the full stamina range so the title and font size stay fixed while recovering.
+		var sample := "%.1f / %s" % [_last_max, String.num(_last_max, 1).trim_suffix(".0")] if glyph == 0 else value
+		var width := font.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 		if width > rail.size.x and value.contains(" / "):
 			value = reading.replace(" / ", "/")
-			width = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+			sample = sample.replace(" / ", "/")
+			width = font.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 		if width > rail.size.x:
 			points = 14
-			width = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+			width = font.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 		var label_width := rail.size.x - width - 6
 		draw_string(font, Vector2(GAUGE_LEFT, 13), value, HORIZONTAL_ALIGNMENT_RIGHT, rail.size.x, points, Style.Print)
 		var title := tr(caption)

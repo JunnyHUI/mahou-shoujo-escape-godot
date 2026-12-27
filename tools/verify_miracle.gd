@@ -78,13 +78,14 @@ func check_iron_priority(e,p,boss) -> void:
 	p.stamina = p.stamina_limit
 	boss.global_position = center+Vector2.RIGHT*view.size.x*.6
 
-func check_iron_custody() -> void:
+func check_iron_custody(alert: int) -> void:
 	var p = current_scene.player
 	var e = current_scene.get_node("PatrolEncounter")
 	var b = e.iron_unit
 	p.apply_fitted_posture(p.Posture.STANDING,Vector2(1487,302))
 	b.global_position = p.global_position+Vector2.RIGHT*16
 	b.take_hit(25,false)
+	e.alert.value = alert
 	b.upgrade = 4
 	p.body.equip_binding(&"suit",p.body.Binding.Kind.LATEX_SUIT,false,true)
 	b.grab()
@@ -95,6 +96,18 @@ func check_iron_custody() -> void:
 	for i in 175: await physics_frame
 	check(not e._carrier and p.capture_arm==b,"no early custody")
 	for i in 10: await physics_frame
+	if alert < 90:
+		check(e._carrier and not e._carrier.iron and e._carrier.kind==b.Kind.BOX,"low alert hands completed grip to box")
+		check(p.being_escorted and not p.capture_arm and not p.exhausted and not e.awaiting_pickup(),"handoff preserves stamina and releases grip")
+		if not e._carrier: return
+		await reload_stage()
+		e = current_scene.get_node("PatrolEncounter")
+		check(e._carrier and not e._carrier.iron and current_scene.player.being_escorted,"box handoff resumes after loading")
+		for i in 3000:
+			if not e._carrier or e._stage==e.Transfer.FITTING: break
+			await physics_frame
+		check(e._stage==e.Transfer.FITTING and e.alert.value==99 and not current_scene.player.body.sealed_suit,"box completes transfer without iron equipment")
+		return
 	check(e._carrier==b and e.is_towing() and not p.capture_arm and not p.exhausted,"full grip starts iron escort at full stamina")
 	if not e._carrier: return
 	var before = e.alert.value
@@ -339,11 +352,11 @@ func run() -> void:
 	check(profile.defeat_iron()==4 and profile.archive.shards[2]==shards+1 and profile.tapes[&"miracle"]==6,"max rank reward")
 	unload_current_scene()
 	await process_frame
-	for trigger in ["alert","card"]:
+	for trigger in ["alert","card","low_grip","low_hit"]:
 		preload("res://factory/alert_rules.gd").initial = 100 if trigger=="alert" else 0
 		s = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 		# Reuse the corridor layout where the failed handoff was reproduced.
-		if trigger=="card": seed(812)
+		if trigger!="alert": seed(812)
 		root.add_child(s)
 		current_scene = s
 		await physics_frame
@@ -377,8 +390,18 @@ func run() -> void:
 		var first = e.iron_unit
 		e._check_iron()
 		check(e.iron_unit==first,"once per run")
-		if trigger=="card":
-			await check_iron_custody()
+		if trigger=="low_hit":
+			p.apply_fitted_posture(p.Posture.STANDING,Vector2(1487,302))
+			first.global_position = p.global_position+Vector2.RIGHT*16
+			first.begin_chase(false)
+			check(e.field.consider(e.units[0]),"unprovoked iron pursuit does not turn patrols hostile")
+			e.alert.value = 89
+			first._hit_player(p.stamina,false)
+			check(not e._carrier and first in e._pending_defeat,"low alert direct hit cannot bypass escort threshold")
+			e._physics_process(0.0)
+			check(e._dispatch and not e._dispatch.iron and not e._carrier,"low alert nearby iron leaves pickup to box")
+		elif trigger!="alert":
+			await check_iron_custody(90 if trigger=="card" else 89)
 		else:
 			check_iron_priority(e,p,first)
 			first.begin_chase(false)
