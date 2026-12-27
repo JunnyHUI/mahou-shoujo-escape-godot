@@ -18,6 +18,8 @@ static func readable() -> bool:
 # The tables populate() reads, in file order: bands and both odds rows, every item's id/kind/rarity/
 # weight/share/once, every room's role/stock/tools/papers/no_card. Names, notes, uses, effect, time,
 # base, art and star_pool are not read by the replay, so tuning them leaves old saves readable.
+# The wording of these lines is part of the fingerprint: changing it, even without changing the values, refuses
+# every 0.03-fix3 and fix4 save. To change it, recompute FIX4_TABLES on the tables of 6eeab20.
 static func _tables() -> String:
 	var lines := PackedStringArray()
 	var chances: Dictionary = Catalog._table.get("chances", {})

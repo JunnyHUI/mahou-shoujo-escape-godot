@@ -308,5 +308,5 @@ func run() -> void:
 	await create_timer(0.5).timeout
 	OS.remove_logger(faults)
 	check(faults.count == 0, "%d script errors" % faults.count)
-	print("SAVE STOCK %d checks %d errors" % [checks, errors])
+	print("SAVE STOCK %d checks %d errors, legacy saves %s" % [checks, errors, "readable" if OldSaves.readable() else "refused"])
 	quit(int(errors > 0))

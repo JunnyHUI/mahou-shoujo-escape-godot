@@ -122,12 +122,13 @@ static func make(id: StringName) -> Item:
 		item.key_for = &""
 	return item
 
-# The item the table gives a shard of this rarity, or a relic of this kind.
+# The shard the table gives this rarity, or null.
 static func shard(rarity: int) -> Item:
 	for id: StringName in SHARDS:
 		if _rows[id].rarity == rarity: return make(id)
 	return null
 
+# The relic of this kind, from RELICS.
 static func relic(kind: int) -> Item:
 	return make(RELICS.find_key(kind))
 
