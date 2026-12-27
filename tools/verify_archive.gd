@@ -203,7 +203,12 @@ func projector(menu: Menu) -> void:
 	var stage := menu.stage
 	for id in Pool.COMMON:
 		menu._reveal([{"id":id,"stars":3}])
-		check(stage.grade==3 and stage.awards[0].icon is AtlasTexture,"projector tool %s"%id)
+		var icon: Texture2D = stage.awards[0].icon
+		# The four framed tools keep their sheet frame; any other id falls back to its own icon.
+		if Menu.ToolFrames.has(id):
+			check(stage.grade==3 and icon is AtlasTexture,"projector tool %s"%id)
+		else:
+			check(stage.grade==3 and icon!=null and icon==Catalog.supply(id).icon,"projector tool %s"%id)
 		stage._process(2.4)
 		check(menu.view==Menu.View.REVEAL and stage.next_chime==0,"skip missed beats past single impact")
 		stage._process(.61)
