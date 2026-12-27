@@ -34,6 +34,8 @@ static var TOOL_START: int = MEDIA_END + _table.chances.bands.general / PERCENT
 # Random slots and fixed placements, per box tier then rarity.
 static var ODDS := _percent(_table.chances.rarity)
 static var PLACEMENT_WEIGHTS := _percent(_table.chances.placement)
+# Extra common media: [alert, paper, tape] points in ten-thousandths, straight lines between them.
+static var COMMON_MEDIA: Array = _table.chances.common_media
 
 # Ids of one kind, in file order.
 static func ids(kind: String) -> Array:

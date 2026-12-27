@@ -1,7 +1,7 @@
 extends RefCounted
 
 # Picks one candidate by weight. The three entries stay separate on purpose: each spends a different number of
-# random calls, and 0.03-fix3/fix4 saves replay their draws, so merging them would change the restored items.
+# random calls, and 0.04 saves without a scene seed replay their draws, so merging them would change the restored items.
 # A null rng means the shared stream.
 
 # Equal weights take the plain pick: pick_random() on the shared stream, randi_range() on a given one.

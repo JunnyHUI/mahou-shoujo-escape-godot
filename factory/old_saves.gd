@@ -1,27 +1,27 @@
 extends RefCounted
 
-# Only for saves written by 0.03-fix3 and fix4. They carry no scene seed and no list of their stock, so loading one
+# Only for saves written by 0.04. They carry no scene seed and no list of their stock, so loading one
 # replays the box rolls from its seed. That gives the saved items back only while the tables those rolls read are as
-# fix4 shipped them. Once they are not, the save is refused and its file is left alone.
+# 0.04 shipped them. Once they are not, the save is refused and its file is left alone.
 const Catalog := preload("res://items/catalog.gd")
 const Rooms := preload("res://factory/rooms.gd")
 const Skills := preload("res://player/skills.gd")
-# Fingerprint of those tables as fix4 shipped them.
-const FIX4_TABLES := "ccb5fcefd547f206c4e5434b649c8d3b15ebd9fdf496db89489103c519215fd4"
+# Fingerprint of those tables as 0.04 shipped them.
+const TABLES_004 := "6555be0a1c310b43f2fdc1503b728670c8b07e132d8432a85d8551784a26d7f7"
 
 # Worked out once; null until then.
 static var _readable: Variant = null
 
 static func readable() -> bool:
-	if _readable == null: _readable = _tables().sha256_text() == FIX4_TABLES
+	if _readable == null: _readable = _tables().sha256_text() == TABLES_004
 	return _readable
 
-# The tables populate() reads, in file order: bands and both odds rows, every item's id/kind/rarity/
-# weight/share/once, every room's role/stock/tools/papers/no_card, and the recording lists in player/skills.gd.
+# The tables populate() reads, in file order: bands, both odds rows and the extra drop rows, every item's id/kind/
+# rarity/weight/share/once, every room's role/stock/tools/papers/no_card, and the recording lists in player/skills.gd.
 # Names, notes, uses, effect, time, base, art and star_pool are not read by the replay, so tuning them leaves
 # old saves readable.
 # The wording of these lines is part of the fingerprint: changing it, even without changing the values, refuses
-# every 0.03-fix3 and fix4 save. To change it, recompute FIX4_TABLES on the tables of 6eeab20.
+# every 0.04 save without a scene seed. To change it, recompute TABLES_004 on the tables of cf29093.
 static func _tables() -> String:
 	var lines := PackedStringArray()
 	var chances: Dictionary = Catalog._table.get("chances", {})
@@ -29,6 +29,7 @@ static func _tables() -> String:
 	lines.append("bands %s %s %s %s" % [bands.get("tape"), bands.get("paper"), bands.get("general"), bands.get("tool")])
 	for row_name in ["rarity", "placement"]:
 		for row in chances.get(row_name, []): lines.append("%s %s" % [row_name, str(row)])
+	for row in Catalog.COMMON_MEDIA: lines.append("media %s" % str(row))
 	for id: StringName in Catalog._rows:
 		var row: Dictionary = Catalog._rows[id]
 		# The defaults are the same values catalog.gd falls back to, so writing one out changes nothing.

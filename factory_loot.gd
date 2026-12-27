@@ -161,9 +161,17 @@ static func exit_safe(bins:Array)->Fixture:
 
 # Independent chances for a common document and a common recording, respectively.
 static func common_media_rates(alert:int)->Vector2:
-	if alert<20: return Vector2(0.10,0.15).lerp(Vector2(0.08,0.12),maxi(0,alert)/20.0)
-	if alert<40: return Vector2(0.08,0.12).lerp(Vector2(0.05,0.08),(alert-20)/20.0)
-	return Vector2(0.05,0.08)*maxi(0,70-alert)/30.0
+	var steps:=Catalog.COMMON_MEDIA
+	for i in range(1,steps.size()):
+		if alert>=steps[i][0]: continue
+		var low:Array=steps[i-1]
+		var from:=Vector2(low[1]/10000.0,low[2]/10000.0)
+		var to:=Vector2(steps[i][1]/10000.0,steps[i][2]/10000.0)
+		var span:=float(steps[i][0]-low[0])
+		# Scaling what is left, not lerping, keeps a fall to zero bit-identical to 0.04.
+		if to==Vector2.ZERO: return from*(steps[i][0]-maxi(low[0],alert))/span
+		return from.lerp(to,maxi(0,alert-low[0])/span)
+	return Vector2.ZERO
 
 static func _add_common_media(bins:Array,gates:Dictionary,alert:int,run_seed:int)->void:
 	var chances:=common_media_rates(alert)
