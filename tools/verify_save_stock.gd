@@ -210,7 +210,7 @@ func check_legacy() -> void:
 
 func check_layout() -> void:
 	var data := State.capture(await start(11))
-	for revision in [data.layout_revision, data.layout_revision - 1, data.layout_revision + 1, 1, str(data.layout_revision), null]:
+	for revision in [data.layout_revision, data.layout_revision - 1, data.layout_revision + 1, 1, str(data.layout_revision), null, float(data.layout_revision), 9223372036854775807]:
 		var saved := data.duplicate(true)
 		if revision == null: saved.erase("layout_revision")
 		else: saved.layout_revision = revision
@@ -227,6 +227,7 @@ func check_overwrite() -> void:
 	var current: int = data.layout_revision
 	var cases := {
 		"older layout": [func(saved): saved.layout_revision = current - 1, true],
+		"older layout, K9 version": [func(saved): saved.layout_revision = current - 1; saved.k9 = {"version": K9Save.VERSION + 1}, true],
 		"first layout": [func(saved): saved.layout_revision = 1, true],
 		"no layout": [func(saved): saved.erase("layout_revision"), true],
 		"newer layout": [func(saved): saved.layout_revision = current + 1, false],
@@ -248,14 +249,28 @@ func check_overwrite() -> void:
 		var shown := Slots.read(slot)
 		var kept := FileAccess.get_sha256(path)
 		var replaceable: bool = cases[label][1]
+		# Count only what this write moved aside. Earlier runs may have left their own files in the folder.
+		var aside_before := _aside_of(path)
 		check(Slots.write(slot, data, shown) == replaceable, "overwrite: %s write" % label)
 		if not replaceable:
 			check(FileAccess.get_sha256(path) == kept, "overwrite: %s file changed" % label)
 			continue
 		check(Slots.read(slot).has("data"), "overwrite: %s new run unreadable" % label)
 		var folder := path.get_base_dir()
-		var aside := Array(DirAccess.get_files_at(folder)).filter(func(name): return name.begins_with(path.get_file() + ".bad."))
+		var aside := _aside_of(path).filter(func(name): return not aside_before.has(name))
 		check(aside.size() == 1 and FileAccess.get_sha256(folder.path_join(aside[0])) == kept, "overwrite: %s old file lost" % label)
+
+# Each check assumes its slots start empty. Earlier runs in the same save folder may have left refused runs behind.
+func clear_slots() -> void:
+	for slot in range(1, 11):
+		var path := Slots.path(slot)
+		for file in [path, path + ".bak"]:
+			if FileAccess.file_exists(file): DirAccess.remove_absolute(file)
+		for name in _aside_of(path): DirAccess.remove_absolute(path.get_base_dir().path_join(name))
+
+# Files a refused run was moved aside to, found by name in the slot's folder.
+func _aside_of(path: String) -> Array:
+	return Array(DirAccess.get_files_at(path.get_base_dir())).filter(func(name): return name.begins_with(path.get_file() + ".bad."))
 
 func check_damage() -> void:
 	var data := State.capture(await start(11))
@@ -278,17 +293,24 @@ func check_damage() -> void:
 		"crevice holds an unknown item": func(saved): saved.items.sites[0][0] = saved.items.records.size() + 1,
 		"no turret list": func(saved): saved.shift.erase("turrets"); saved.shift.erase("mount_indices"),
 		"unknown recording": func(saved): saved.items.records.filter(func(row): return row[9] != &"")[0][9] = &"no_such_skill",
-		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1]}
+		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1],
+		"records short": func(saved): saved.items.records.pop_back(),
+		"huge item id": func(saved): saved.items.initial[0].append(9223372036854775807),
+		"k9 not a dictionary": func(saved): saved.k9 = 1,
+		"k9 version not an int": func(saved): saved.k9 = {"version": "2"}}
 	check(Slots._can_restore(data), "damage: intact save")
 	if not data.has("scene_seed") or not data.items.has("initial"): return check(false, "damage: save lacks the stock list")
 	for label in edits:
 		var saved := data.duplicate(true)
 		edits[label].call(saved)
 		Slots._write_temp(Slots.path(2), saved)
+		var kept := FileAccess.get_sha256(Slots.path(2))
 		check(Slots.read(2).get("error") == "存档数据异常", "damage: " + label)
+		check(FileAccess.get_sha256(Slots.path(2)) == kept, "damage: %s file changed" % label)
 
 func run() -> void:
 	OS.add_logger(faults)
+	clear_slots()
 	await check_weights()
 	for dexterity in [0, 10]: await check_kinds(dexterity)
 	await check_custody()

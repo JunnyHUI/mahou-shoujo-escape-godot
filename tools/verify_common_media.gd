@@ -6,7 +6,8 @@ func run() -> void:
 	var prefix := "user://media_%d_" % OS.get_process_id()
 	Build.storage_path = prefix + "build.cfg"
 	Build.Progress.storage_path = prefix + "progress.cfg"
-	for point in [[0,10,15],[10,9,13.5],[20,8,12],[30,6.5,10],[40,5,8],[55,2.5,4],[70,0,0],[100,0,0]]:
+	# Boundary alerts: -1 (clamped to 0), 19 and 39 (last points before the next lerp segment), 69 (last point before the zero at 70).
+	for point in [[-1,10,15],[0,10,15],[10,9,13.5],[19,8.1,12.15],[20,8,12],[30,6.5,10],[39,5.15,8.2],[40,5,8],[55,2.5,4],[69,0.16667,0.26667],[70,0,0],[100,0,0]]:
 		check(Loot.common_media_rates(point[0]).is_equal_approx(Vector2(point[1],point[2])/100.0),"media odds at alert %d" % point[0])
 	var scene = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 	set_meta(Loot.Terms.DRAFT_SEED, 183)
@@ -34,8 +35,14 @@ func run() -> void:
 
 func compare_rolls(scene) -> void:
 	var both := false
-	for n in 64:
-		var alert: int = [0,10,20,40,55,69,70,100][n%8]
+	# Run seeds 0, negative and the largest int roll like any other, at every alert boundary.
+	var pairs := []
+	for n in 64: pairs.append([n,[0,10,20,40,55,69,70,100][n%8]])
+	for n in [0,-1,-9223372036854775807-1,9223372036854775807]:
+		for alert in [-1,0,19,20,39,40,69,70,100]: pairs.append([n,alert])
+	for pair in pairs:
+		var n: int = pair[0]
+		var alert: int = pair[1]
 		var original := {}
 		for box in scene.containers: box.loot.clear()
 		seed(n)
