@@ -18,7 +18,6 @@ const LEGACY_RECORDINGS := {&"punch":"近身打", &"kick":"飞踢"}
 # Behaviour stays in code; the table only describes these.
 const RELICS := {&"orb":Item.Relic.ORB, &"dagger":Item.Relic.DAGGER}
 const SHARDS := [&"pointed_shard", &"sharp_shard"]
-const DEFAULT_WEIGHT := 1000
 # The table counts in hundredths of a percent; every draw still rolls whole percents.
 const PERCENT := 100
 
@@ -76,7 +75,13 @@ static func rooms_of(id: StringName) -> Array:
 	return _homes.get(id, _read_only([]))
 
 static func weights(list: Array) -> Array:
-	return _read_only(list.map(func(id): return _rows[id].get("weight", DEFAULT_WEIGHT)))
+	return _read_only(list.map(_weight))
+
+# There is no default: a drawn row without a weight is named here, then fails.
+static func _weight(id: StringName) -> Variant:
+	var row: Dictionary = _rows[id]
+	if not row.has("weight"): push_error("items.json: %s 缺少 weight" % id)
+	return row.weight
 
 # The general item covering this point of the general band, empty past the last share.
 static func general_at(rarity: int, offset: int) -> StringName:

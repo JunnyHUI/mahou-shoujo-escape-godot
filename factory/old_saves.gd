@@ -6,8 +6,9 @@ extends RefCounted
 const Catalog := preload("res://items/catalog.gd")
 const Rooms := preload("res://factory/rooms.gd")
 const Skills := preload("res://player/skills.gd")
-# Fingerprint of those tables as 0.04 shipped them.
-const TABLES_004 := "6555be0a1c310b43f2fdc1503b728670c8b07e132d8432a85d8551784a26d7f7"
+# Fingerprint of those tables as 0.04 shipped them. 0.04 drew evenly, which the table writes as weight 1000 on every
+# tool, paper and star pool item; no other row has a weight.
+const TABLES_004 := "e24cd5fbba921f3da9303e37d7e22e675bc7ece13a53dc3f69dc5b4ed2162bdd"
 
 # Worked out once; null until then.
 static var _readable: Variant = null
@@ -32,9 +33,9 @@ static func _tables() -> String:
 	for row in Catalog.COMMON_MEDIA: lines.append("media %s" % str(row))
 	for id: StringName in Catalog._rows:
 		var row: Dictionary = Catalog._rows[id]
-		# The defaults are the same values catalog.gd falls back to, so writing one out changes nothing.
+		# A field the row does not write is read as "none": weight prints "-", share 0 and once false.
 		lines.append("item %s %s %s %s %s %s" % [id, row.get("kind", ""), row.get("rarity", 0),
-			row.get("weight", Catalog.DEFAULT_WEIGHT), row.get("share", 0), row.get("once", false)])
+			row.get("weight", "-"), row.get("share", 0), row.get("once", false)])
 	for room: String in Rooms._table:
 		var info := Rooms.info(room)
 		# A missing stock field keeps the room out of ROOM_STOCK, which is not the same as a zero stock.

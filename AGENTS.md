@@ -14,10 +14,10 @@
 
 加一件工具或资料：在 `items.json` 写一行，在收它的房间里列上 id（资料都要列进档案室的 `papers`），放好素材，素材连同 Godot 生成的 `.import` 一起提交，不改 `.gd`。id 用英文，存档记它，发布后不得改名。
 
-- 工具：`{"name": "生锈的锯条", "kind": "tool", "rarity": 1, "base": "rusty_saw", "uses": 3, "effect": 0.05, "time": 1}`。`base` 是 `items/` 下的 `.tres` 模板名，决定用法；`icon`（相对 `items/`）、`model`（相对 `items/models/gear/`）、`note` 不写就用模板的。
-- 资料：`{"name": "装箱单", "kind": "paper", "rarity": 1}`。图标随稀有度，模型缺省是 `items/models/gear/doc_<id>.glb`。
-- `rarity` 是 1 普通、2 罕见、3 稀有。`weight` 是同一批候选里的相对权重，整数，不写为 1000。
-- 要进星辉池，把 id 写进 `star_pool`，只收普通和罕见。
+- 工具：`{"name": "生锈的锯条", "kind": "tool", "rarity": 1, "weight": 1000, "base": "rusty_saw", "uses": 3, "effect": 0.05, "time": 1}`。`base` 是 `items/` 下的 `.tres` 模板名，决定用法；`icon`（相对 `items/`）、`model`（相对 `items/models/gear/`）、`note` 不写就用模板的。
+- 资料：`{"name": "装箱单", "kind": "paper", "rarity": 1, "weight": 1000}`。图标随稀有度，模型缺省是 `items/models/gear/doc_<id>.glb`。
+- `rarity` 是 1 普通、2 罕见、3 稀有。`weight` 是同一批候选里的相对权重，正整数。工具、资料和列进 `star_pool` 的物品必须写，没有缺省值，漏写即报错；其余物品不得写。现有各件都是 1000，它只是现用的基准值。
+- 要进星辉池，把 id 写进 `star_pool`，只收普通和罕见；写进去的物品行也要有 `weight`。
 - 房间里的清单次序参与抽取。每间房的 `tools` 要三档齐全，会出资料的房间 `papers` 也要三档齐全。
 - 概率与 `share` 写万分比，且须是 100 的整数倍，因为抽取按整百分点。
 - `chances.common_media` 是普通资料和录像带的额外掉落，每行 `[警戒, 资料, 录像带]`：后两项写万分比整数（按随机小数抽，不受整百限制），行与行之间按直线过渡。首行警戒为 0，警戒逐行递增，末行两个概率都是 0。
