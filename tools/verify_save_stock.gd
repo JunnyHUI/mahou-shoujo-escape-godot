@@ -245,7 +245,7 @@ func check_changed_tables() -> void:
 	check_refused("changed extra drops")
 	Catalog.COMMON_MEDIA = kept_media
 	var tilted: Dictionary = kept_rows.duplicate(true)
-	tilted[&"saw"]["weight"] = Catalog.DEFAULT_WEIGHT + 1
+	tilted[&"saw"]["weight"] += 1
 	Catalog._rows = tilted
 	OldSaves._readable = null
 	check_refused("changed tables")

@@ -2,7 +2,7 @@ extends SceneTree
 
 # Checks items/items.json and the item lists in factory/rooms.json.
 # Reads the files directly, so a broken table is named here instead of failing somewhere in the game.
-# No item carries a weight yet, so weighted draws are checked against an edited copy of the table.
+# Every weight in the table is the same, so uneven draws are checked against an edited copy of the table.
 const RoomsCheck := preload("res://tools/verify_rooms.gd")
 const ITEMS := "res://items/items.json"
 const ROOMS := "res://factory/rooms.json"
@@ -127,6 +127,10 @@ func problems(table, rooms) -> Array[String]:
 		var stocked: bool = row.get("kind") == "tool" or (row.get("kind") == "general" and not row.has("once"))
 		if not stocked or row.rarity > 2: found.append("star_pool 里的 %s 不是可造的普通或罕见物品" % str(id))
 		if pool.count(id) > 1: found.append("star_pool 重复 " + str(id))
+	# weight has no default: every row that some draw reads writes it, and no other row does.
+	for id: String in rows:
+		var drawn: bool = rows[id].kind in ["tool", "paper"] or id in pool
+		if drawn != rows[id].has("weight"): found.append("%s %s weight" % [id, "缺少" if drawn else "不该写"])
 	var homes := {}
 	for room: String in rooms:
 		var info: Dictionary = rooms[room]
@@ -167,6 +171,11 @@ func check_detection(source: Dictionary, rooms: Dictionary) -> void:
 		["saw.name 应为非空文字", func(t, _r): t["items"].saw.name = 3.0],
 		["saw.uses 应为正整数", func(t, _r): t["items"].saw.uses = 2.5],
 		["saw.weight 应为正整数", func(t, _r): t["items"].saw.weight = 1500.5],
+		["saw 缺少 weight", func(t, _r): t["items"].saw.erase("weight")],
+		["packing 缺少 weight", func(t, _r): t["items"].packing.erase("weight")],
+		["capsule 缺少 weight", func(t, _r): t["items"].capsule.erase("weight")],
+		["orb 不该写 weight", func(t, _r): t["items"].orb.weight = 1000.0],
+		["garter 不该写 weight", func(t, _r): t["items"].garter.weight = 1000.0],
 		["saw.effect 应在 0 到 1 之间", func(t, _r): t["items"].saw.effect = 5.0],
 		["saw.time 应为正数", func(t, _r): t["items"].saw.time = 0.0],
 		["saw 缺少 base", func(t, _r): t["items"].saw.erase("base")],
