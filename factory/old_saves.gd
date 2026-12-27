@@ -5,8 +5,9 @@ extends RefCounted
 # fix4 shipped them. Once they are not, the save is refused and its file is left alone.
 const Catalog := preload("res://items/catalog.gd")
 const Rooms := preload("res://factory/rooms.gd")
+const Skills := preload("res://player/skills.gd")
 # Fingerprint of those tables as fix4 shipped them.
-const FIX4_TABLES := "1dbbdb9fab4cc55e4647e9f681ed5163d369dc27bf8007325e874706a2398caf"
+const FIX4_TABLES := "ccb5fcefd547f206c4e5434b649c8d3b15ebd9fdf496db89489103c519215fd4"
 
 # Worked out once; null until then.
 static var _readable: Variant = null
@@ -16,8 +17,9 @@ static func readable() -> bool:
 	return _readable
 
 # The tables populate() reads, in file order: bands and both odds rows, every item's id/kind/rarity/
-# weight/share/once, every room's role/stock/tools/papers/no_card. Names, notes, uses, effect, time,
-# base, art and star_pool are not read by the replay, so tuning them leaves old saves readable.
+# weight/share/once, every room's role/stock/tools/papers/no_card, and the recording lists in player/skills.gd.
+# Names, notes, uses, effect, time, base, art and star_pool are not read by the replay, so tuning them leaves
+# old saves readable.
 # The wording of these lines is part of the fingerprint: changing it, even without changing the values, refuses
 # every 0.03-fix3 and fix4 save. To change it, recompute FIX4_TABLES on the tables of 6eeab20.
 static func _tables() -> String:
@@ -40,6 +42,10 @@ static func _tables() -> String:
 		if stock is Dictionary: kept = "stock %s %s %s" % [stock.get("tape"), stock.get("paper"), stock.get("tool")]
 		lines.append("room %s %s %s tools %s papers %s no_card %s" % [room, info.get("role", ""), kept,
 			str(info.get("tools", [])), str(info.get("papers", [])), info.has("no_card")])
+	# Tapes are picked from these by position, so order counts too.
+	lines.append("common %s" % str(Skills.COMMON))
+	lines.append("uncommon %s" % str(Skills.UNCOMMON))
+	lines.append("rare %s" % str(Skills.RARE))
 	return "\n".join(lines)
 
 # Their scenery continued the stream that had just stocked the boxes. Return the seed that puts the shared

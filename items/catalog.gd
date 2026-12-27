@@ -236,6 +236,7 @@ static func _recording_names() -> Dictionary:
 	var names := {}
 	for id in Skills.COMMON + Skills.UNCOMMON + Skills.RARE:
 		names[id] = Skills.NAMES[id]
+	names.make_read_only()
 	return names
 
 static func _read_only(list: Array) -> Array:
