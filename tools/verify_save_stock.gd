@@ -2,6 +2,7 @@ extends SceneTree
 
 # Runs carry their own stock and scene seed. Tuning odds must never change a saved run.
 const Catalog := preload("res://items/catalog.gd")
+const Skills := preload("res://player/skills.gd")
 const OldSaves := preload("res://factory/old_saves.gd")
 const Vaults := preload("res://factory/vaults.gd")
 const Remote := preload("res://items/remote.gd")
@@ -228,6 +229,8 @@ func check_legacy() -> void:
 
 # Swap one weight in the loaded table, as an edited items.json would, then put the table and the answer back.
 func check_changed_tables() -> void:
+	# The replay picks tapes from these lists, so their names and order are part of the fingerprint.
+	for names in [Skills.COMMON, Skills.UNCOMMON, Skills.RARE]: check(str(names) in OldSaves._tables(), "changed tables: recording list %s must be fingerprinted" % str(names))
 	var kept_rows: Dictionary = Catalog._rows
 	var kept_answer: Variant = OldSaves._readable
 	var tilted: Dictionary = kept_rows.duplicate(true)
@@ -286,9 +289,17 @@ func check_damage() -> void:
 		"no turret list": func(saved): saved.shift.erase("turrets"); saved.shift.erase("mount_indices"),
 		"turret list type": func(saved): saved.shift.turrets = {}; saved.shift.erase("mount_indices"),
 		"unknown recording": func(saved): saved.items.records.filter(func(row): return row[9] != &"")[0][9] = &"no_such_skill",
-		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1]}
+		"stack holds an unknown item": func(saved): saved.items.records[0][3] = [saved.items.records.size() + 1],
+		"paper id type": func(saved): saved.items.records.filter(func(row): return row[8] != &"")[0][8] = 1}
 	check(Slots._can_restore(data), "damage: intact save")
 	if not data.has("scene_seed") or not data.items.has("initial"): return check(false, "damage: save lacks the stock list")
+	# A paper id may also be plain text or empty.
+	var legal := data.duplicate(true)
+	var papers: Array = legal.items.records.filter(func(row): return row[8] != &"")
+	if papers.is_empty(): return check(false, "damage: save holds no paper")
+	papers[0][8] = String(papers[0][8])
+	legal.items.records.filter(func(row): return row[8] == &"")[0][8] = null
+	check(Slots._can_restore(legal), "damage: paper id as text or empty")
 	for label in edits:
 		var saved := data.duplicate(true)
 		edits[label].call(saved)

@@ -272,6 +272,7 @@ func check_catalog(table: Dictionary, rooms: Dictionary) -> void:
 	check(catalog.rooms_of(catalog.ids("tool")[0]).is_read_only(), "房间归属应只读")
 	check(catalog.ODDS.is_read_only() and catalog.ODDS[0].is_read_only(), "概率表应只读")
 	check(catalog._rows.is_read_only(), "物品行字典应只读")
+	check(catalog.RECORDINGS.is_read_only(), "录像带名单应只读")
 	var supplies = preload("res://player/star_pool.gd")
 	check(supplies.COMMON == catalog.pool(1) and supplies.UNCOMMON == catalog.pool(2), "星辉池名单应取自物品表且保持次序")
 	for rarity in [1, 2, 3]:
