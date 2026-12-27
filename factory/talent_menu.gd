@@ -233,7 +233,9 @@ func _open_presets() -> void:
 	_label(preset_panel,Rect2(976,115,280,60),"当前配点",25,Art.Jade)
 	preset_list = PresetList.new()
 	_place(preset_panel,preset_list,Rect2(32,190,916,520))
-	preset_list.setup(PresetList.Presets.new(build.preset_path(),"talents"),_describe_preset)
+	var slots_file := PresetList.Presets.new(build.preset_path(),"talents")
+	for key in slots_file.entries: slots_file.entries[key] = Build.preset_data(slots_file.entries[key])
+	preset_list.setup(slots_file,_describe_preset)
 	preset_list.applied.connect(_apply_preset)
 	preset_list.refresh(build.snapshot(),build.can_save())
 	for i in 3:

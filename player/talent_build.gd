@@ -329,8 +329,19 @@ static func _config(data: Dictionary) -> ConfigFile:
 		cfg.set_value("sensitivity",site,data.sensitivity[site])
 	return cfg
 
+# Version 0.04 preset slots name spells by file path, while snapshot() uses ids.
+# An unknown name is left as it is, so its slot is still rejected.
+static func preset_data(data: Dictionary) -> Dictionary:
+	if not data.get("spells") is Array: return data
+	var result := data.duplicate()
+	result.spells = data.spells.map(func(saved):
+		var spell := find(saved) if saved is String else null
+		return spell.id if spell else saved)
+	return result
+
 # Validate against current unlocks before replacing the editor's draft.
 func preset_draft(data: Dictionary):
+	data = preset_data(data)
 	if not data.get("sensitivity") is Dictionary: return null
 	for key in data:
 		if not key is String: return null
