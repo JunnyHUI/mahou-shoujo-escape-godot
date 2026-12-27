@@ -27,6 +27,7 @@ func run() -> void:
 		check(data.world.boxes[i].loot == restored.world.boxes[i].loot, "restore box contents")
 	compare_rolls(scene)
 	check_empty_room_fallback(scene)
+	check_weighted_paper(scene)
 	unload_current_scene()
 	await process_frame
 	print("COMMON MEDIA ",checks," checks ",errors," errors")
@@ -135,3 +136,61 @@ func check_empty_room_fallback(scene) -> void:
 		Loot._add_common_media([box],scene.card_rooms,0,7)
 		check(box.loot.size() == 1 and box.loot[0].document_id in first,"a room without papers drops one of the two first common forms: %s got %s" % [room,box.loot.map(func(item): return item.document_id)])
 	Catalog.COMMON_MEDIA = kept
+
+# The extra paper follows the candidates' weights, both for a room's own common papers and for the two
+# fallback forms. It is picked with the number already rolled for the box, four rolls a box: while the weights
+# are equal every box gets what 0.04 gave it. One box is listed many times so that an extra roll would show.
+func check_weighted_paper(scene) -> void:
+	var odds: Array = Catalog.COMMON_MEDIA
+	var rows: Dictionary = Catalog._rows
+	var lists: Dictionary = Catalog._lists
+	Catalog.COMMON_MEDIA = [[0,10000,0],[100,0,0]]
+	var common: Array = Catalog.ids("paper").filter(func(id): return Catalog.rarity(id) == Loot.Item.Rarity.COMMON)
+	var groups := {}
+	for box in scene.containers:
+		if box.kind == "safe" or scene.card_rooms.has(box.room): continue
+		var own := not Catalog.local("paper",box.room,Loot.Item.Rarity.COMMON).is_empty()
+		if not groups.has(own): groups[own] = [box,common.slice(0,3 if own else 2)]
+	check(groups.has(true),"a room with common papers of its own")
+	# No room open to extra drops holds two common papers in the shipped lists, so a copy gives one three.
+	if groups.has(true):
+		var edited: Dictionary = lists.duplicate(true)
+		edited[groups[true][0].room]["paper"] = groups[true][1]
+		Catalog._lists = edited
+	for own: bool in groups:
+		var box = groups[own][0]
+		var forms: Array = groups[own][1]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7 ^ 0x4d45444941
+		var even: Array = []
+		for i in 400:
+			rng.randf()
+			rng.randf()
+			even.append(forms[rng.randi()%forms.size()])
+			rng.randi_range(0,Loot.Skills.COMMON.size()-1)
+		# Any equal value counts as equal, not only the shipped one.
+		for weight in [1000.0,7.0]:
+			check(media_drops(scene,box,forms,forms.map(func(_id): return weight)) == even,"equal weights give 0.04's extra papers, room %s weight %d" % [box.room,weight])
+		for heavy in forms.size():
+			var tilted: Array = forms.map(func(_id): return 1000.0)
+			tilted[heavy] = 3000.0
+			var share := 3.0/(forms.size()+2)
+			var seen := media_drops(scene,box,forms,tilted).count(forms[heavy])
+			check(absf(seen-400*share) <= 6.0*sqrt(400*share*(1.0-share)),"extra papers follow the weights, room %s: %s %d/400, expected %.0f" % [box.room,forms[heavy],seen,400*share])
+	Catalog._rows = rows
+	Catalog._lists = lists
+	Catalog.COMMON_MEDIA = odds
+
+# The extra papers of one box listed 400 times, with these weights on the candidates in an edited copy of the table.
+func media_drops(scene, box, forms: Array, weights: Array) -> Array:
+	var kept: Dictionary = Catalog._rows
+	var edited: Dictionary = kept.duplicate(true)
+	for i in forms.size(): edited[forms[i]]["weight"] = weights[i]
+	Catalog._rows = edited
+	box.loot.clear()
+	var boxes: Array = []
+	boxes.resize(400)
+	boxes.fill(box)
+	Loot._add_common_media(boxes,scene.card_rooms,0,7)
+	Catalog._rows = kept
+	return box.loot.map(func(item): return item.document_id)
