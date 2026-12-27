@@ -296,10 +296,12 @@ func check_damage() -> void:
 		"crevice entry lacks a height": func(saved): saved.items.sites[0].resize(1)}
 	check(Slots._can_restore(data), "damage: intact save")
 	# A listed document is accepted whether its ID was stored as String or StringName.
-	for id: Variant in [Loot.FILES[0][0], String(Loot.FILES[0][0])]:
-		var listed := data.duplicate(true)
-		listed.items.records[0][8] = id
-		check(Slots._can_restore(listed), "damage: listed document as " + type_string(typeof(id)))
+	var id: Variant = Loot.FILES[0][0]
+	var listed := data.duplicate(true)
+	listed.items.records[0][8] = id
+	check(Slots._can_restore(listed), "damage: listed document as StringName")
+	listed.items.records[0][8] = String(id)
+	check(Slots._can_restore(listed), "damage: listed document as String")
 	if not data.has("scene_seed") or not data.items.has("initial"): return check(false, "damage: save lacks the stock list")
 	for label in edits:
 		var saved := data.duplicate(true)
