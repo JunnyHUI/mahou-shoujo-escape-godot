@@ -2,6 +2,7 @@ extends RefCounted
 
 const Skills := preload("res://player/skills.gd")
 const Catalog := preload("res://items/catalog.gd")
+const Draw := preload("res://items/draw.gd")
 # Lists come from items.json, in file or list order.
 static var COMMON := Catalog.pool(1)
 static var UNCOMMON := Catalog.pool(2)
@@ -100,6 +101,9 @@ static func roll(data: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 		if tape and rng.randi_range(0,1) == 0:
 			return {"stars":4,"id":COMMON_CHOICE}
 		pool = Skills.UNCOMMON if tape else UNCOMMON
+	# Item lists follow the table's weights; recordings and cards have none.
+	if pool == COMMON or pool == UNCOMMON:
+		return {"stars":stars,"id":Draw.one(pool,Catalog.weights(pool),rng)}
 	return {"stars":stars,"id":pool[rng.randi_range(0,pool.size()-1)]}
 
 static func grant(data: Dictionary, tapes: Dictionary, prize: Dictionary) -> void:
