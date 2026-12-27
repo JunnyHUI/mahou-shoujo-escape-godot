@@ -104,6 +104,9 @@ var _detour_left := 0.0
 var _pursuit_goal := Vector2.INF
 var _best_gap := INF
 var _flank_side := 1
+var _pass_frame := -2
+var _pass_reverse_after := 0
+var _pass_axis := Vector2.ZERO
 var encounter: Node
 @onready var actor: Actor = $"../../Player"
 var special := preload("res://factory/patrol_move.gd").new()
@@ -832,7 +835,27 @@ func _pass_unit(hit: KinematicCollision2D, motion: Vector2, waypoint: Vector2, g
 		side *= hull_radius + other.hull_radius + safe_margin
 		if not grid.clear_between(global_position, center + side) and grid.clear_between(global_position, center - side):
 			tangent = -tangent
-	return tangent * step
+	# Adjacent hulls can suggest opposite slides on successive ticks. Stay on
+	# the chosen side while rounding the group, unless the lane closes.
+	var frame := Engine.get_physics_frames()
+	# Oncoming traffic already slides past on the right. Forcing a previous
+	# direction on that pair can send both units sideways together.
+	if frame <= other._travel_frame + 1 and motion.dot(other.transform.x) < -0.5 * step:
+		_pass_frame = -2
+		return tangent * step
+	var passing := frame <= _pass_frame + 1
+	if passing and tangent.dot(_pass_axis) < 0.0:
+		tangent = -tangent
+	_pass_frame = frame
+	_pass_axis = tangent
+	# Wait in a narrow pocket instead of bouncing between its edges.
+	var probe := 2.0 * step
+	if test_move(global_transform, tangent * probe):
+		if (passing and frame < _pass_reverse_after) or test_move(global_transform, -tangent * maxf(hull_radius, probe)):
+			return Vector2.ZERO
+		_pass_reverse_after = frame + ceili(0.5 * Engine.physics_ticks_per_second)
+		_pass_axis = -tangent
+	return _pass_axis * step
 
 # Only the last leg of a normal chase may stop short. Door queues and
 # assignments still require the exact waypoint supplied by the encounter.
@@ -879,6 +902,7 @@ func _travel_target(target: Vector2, delta: float) -> Vector2:
 	var task := -1 if encounter.on_assignment(self) else int(mode)
 	if frame > _travel_frame + 1 or _travel_mode != task or target == Vector2.INF:
 		_pursuit_goal = Vector2.INF
+		_pass_frame = -2
 		_travel_mode = task
 		_travel_origin = global_position
 		_stall = 0.0
