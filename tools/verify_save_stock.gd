@@ -5,6 +5,7 @@ const Slots := preload("res://factory/save_slots.gd")
 const State := preload("res://factory/run_state.gd")
 const K9Save := preload("res://mods/k9/save_codec.gd")
 const Loot := preload("res://factory_loot.gd")
+const Build := preload("res://player/talent_build.gd")
 const Item := Loot.Item
 # Written by 0.04 (cf29093) through State.capture and Slots.write: seed 1493757781, alert 10.
 # Pockets, a wall crevice, the ground and two patrols hold items. Deflated, then base64.
@@ -12,6 +13,8 @@ const LEGACY := "eJztPQt0HNV1T5b/Nh/jDx87YALhk0LqD7aB0FiWdjEUp8kpLYUDnMlod3Z3qtm
 const LEGACY_BYTES := 60188
 var checks := 0
 var errors := 0
+# Every file this run writes starts with this. The player's own slots are never touched.
+var prefix := "user://save_stock_%d_%d_" % [OS.get_process_id(), Time.get_ticks_usec()]
 var faults := Faults.new()
 
 # A script error ends its function early and reads as a refusal, so count them.
@@ -249,24 +252,14 @@ func check_overwrite() -> void:
 		var shown := Slots.read(slot)
 		var kept := FileAccess.get_sha256(path)
 		var replaceable: bool = cases[label][1]
-		# Count only what this write moved aside. Earlier runs may have left their own files in the folder.
-		var aside_before := _aside_of(path)
 		check(Slots.write(slot, data, shown) == replaceable, "overwrite: %s write" % label)
 		if not replaceable:
 			check(FileAccess.get_sha256(path) == kept, "overwrite: %s file changed" % label)
 			continue
 		check(Slots.read(slot).has("data"), "overwrite: %s new run unreadable" % label)
 		var folder := path.get_base_dir()
-		var aside := _aside_of(path).filter(func(name): return not aside_before.has(name))
+		var aside := _aside_of(path)
 		check(aside.size() == 1 and FileAccess.get_sha256(folder.path_join(aside[0])) == kept, "overwrite: %s old file lost" % label)
-
-# Each check assumes its slots start empty. Earlier runs in the same save folder may have left refused runs behind.
-func clear_slots() -> void:
-	for slot in range(1, 11):
-		var path := Slots.path(slot)
-		for file in [path, path + ".bak"]:
-			if FileAccess.file_exists(file): DirAccess.remove_absolute(file)
-		for name in _aside_of(path): DirAccess.remove_absolute(path.get_base_dir().path_join(name))
 
 # Files a refused run was moved aside to, found by name in the slot's folder.
 func _aside_of(path: String) -> Array:
@@ -310,7 +303,9 @@ func check_damage() -> void:
 
 func run() -> void:
 	OS.add_logger(faults)
-	clear_slots()
+	Build.Progress.profile_prefix = prefix
+	Build.Progress.storage_path = prefix + "progress.cfg"
+	Build.storage_path = prefix + "talents.cfg"
 	await check_weights()
 	for dexterity in [0, 10]: await check_kinds(dexterity)
 	await check_custody()
@@ -324,3 +319,8 @@ func run() -> void:
 	check(faults.count == 0, "%d script errors" % faults.count)
 	print("SAVE STOCK %d checks %d errors" % [checks, errors])
 	quit(int(errors > 0))
+
+# Runs on every quit, passed or failed.
+func _finalize() -> void:
+	for name in DirAccess.get_files_at("user://"):
+		if name.begins_with(prefix.get_file()): DirAccess.remove_absolute("user://" + name)
