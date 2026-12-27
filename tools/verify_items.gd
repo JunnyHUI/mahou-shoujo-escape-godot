@@ -180,13 +180,29 @@ func check_detection(source: Dictionary, rooms: Dictionary) -> void:
 		check(found.any(func(text: String): return text.begins_with(edit[0])), "没有指出「%s」，实际 %s" % [edit[0], found])
 	for broken in [null, {}]: check(not problems(broken, rooms).is_empty(), "空表须判红")
 
-func count_saws() -> int:
+# Box draws take the room list and the table's weights. The seed is fixed, so the counts are stable.
+func local_counts(kind: String, room: String, rarity: int, heavy: StringName) -> Dictionary:
 	var loot = load("res://factory_loot.gd")
+	var catalog = load("res://items/catalog.gd")
+	var kept: Dictionary = catalog._rows
+	if heavy != &"":
+		var tilted: Dictionary = kept.duplicate(true)
+		tilted[heavy]["weight"] = 1000000
+		catalog._rows = tilted
 	seed(1)
-	var saws := 0
+	var counts := {}
 	for i in 200:
-		if loot._local_item("tool","旧工具间", 1).supply_id == &"saw": saws += 1
-	return saws
+		var id: StringName = loot._local_item(kind, room, rarity).supply_id
+		counts[id] = counts.get(id, 0) + 1
+	catalog._rows = kept
+	return counts
+
+# The first room and rarity holding more than one tool; only there can a weight be seen at work.
+func weight_group(catalog) -> Array:
+	for room: String in catalog._lists:
+		for rarity in [1, 2, 3]:
+			if catalog.local("tool", room, rarity).size() > 1: return [room, rarity]
+	return []
 
 # Equal weights keep the caller's own random call, so old seeds stay the same.
 func check_draws() -> void:
@@ -204,30 +220,73 @@ func check_draws() -> void:
 	rng.seed = 7
 	check(drawn == range(20).map(func(_i): return names[rng.randi_range(0, 2)]), "等权须与 randi_range 同法同次数")
 	check(range(50).all(func(_i): return draw.one(names, [1, 5000000, 1], rng) == "b"), "不等权须按权重抽")
-	var plain := count_saws()
-	var kept: Dictionary = catalog._rows
-	var heavy: Dictionary = kept.duplicate(true)
-	heavy[&"saw"]["weight"] = 1000000
-	catalog._rows = heavy
-	var weighted := count_saws()
-	catalog._rows = kept
-	check(plain > 60 and plain < 140 and weighted > 190, "表里的 weight 须进入箱内抽取：不写时 %d/200，写大后 %d/200" % [plain, weighted])
+	# The table's weight column must reach the room draw, so counts follow the written weights.
+	var group := weight_group(catalog)
+	if group.is_empty():
+		print("Items: 表里没有同房同档的两件工具，权重只在 draw.one 上验证")
+		return
+	var ids: Array = catalog.local("tool", group[0], group[1])
+	var weights: Array = catalog.weights(ids)
+	var total := 0.0
+	for weight in weights: total += weight
+	var counts := local_counts("tool", group[0], group[1], &"")
+	var off: Array[String] = []
+	for i in ids.size():
+		var chance: float = weights[i] / total
+		var seen: int = counts.get(ids[i], 0)
+		if absf(seen - 200.0 * chance) > 6.0 * sqrt(200.0 * chance * (1.0 - chance)) + 1.0:
+			off.append("%s %d/200 应为 %.1f" % [ids[i], seen, 200.0 * chance])
+	check(off.is_empty(), "箱内抽取应按表里的权重分：%s" % ", ".join(off))
+	var heavy: StringName = ids[0]
+	var tilted := local_counts("tool", group[0], group[1], heavy)
+	check(tilted.get(heavy, 0) > 190, "表里的 weight 须进入箱内抽取：给 %s 写大后 %d/200" % [heavy, tilted.get(heavy, 0)])
 
-# Band edges, read-only lists and one uneven-weight sequence. Old saves replay these draws, so each is pinned.
-func check_catalog() -> void:
+# general_at walks the general rows of one rarity in file order; the edges come from their shares.
+func general_edges(items: Dictionary) -> Array:
+	var edges := []
+	for rarity in [1, 2, 3]:
+		var offset := 0
+		for id: String in items:
+			var row: Dictionary = items[id]
+			if row.kind != "general" or row.rarity != rarity: continue
+			var span := int(row.share) / 100
+			if span < 1: continue
+			edges.append([rarity, offset, StringName(id)])
+			edges.append([rarity, offset + span - 1, StringName(id)])
+			offset += span
+		edges.append([rarity, offset, &""])
+	return edges
+
+# Band edges, read-only lists, the table's own order in pool() and local(), and one uneven-weight sequence.
+func check_catalog(table: Dictionary, rooms: Dictionary) -> void:
 	var catalog = load("res://items/catalog.gd")
 	var draw = load("res://items/draw.gd")
-	for edge in [[2, 0, &"capsule"], [2, 21, &"capsule"], [2, 22, &"binding_key"], [2, 38, &"binding_key"], [2, 39, &""],
-			[3, 0, &"orb"], [3, 11, &"orb"], [3, 12, &"dagger"], [3, 23, &"dagger"], [3, 24, &""], [1, 0, &""]]:
+	var rows: Dictionary = table["items"]
+	for edge in general_edges(rows):
 		check(catalog.general_at(edge[0], edge[1]) == edge[2], "通用段 %d/%d 应为 %s" % [edge[0], edge[1], edge[2]])
 	check(catalog.general_at(2, -1) == &"", "通用段负偏移应为空")
 	check(catalog.ids("tool").is_read_only() and catalog.ids("paper").is_read_only(), "名单应只读")
-	check(catalog.local("tool", "旧工具间", 1).is_read_only(), "本房名单应只读")
+	check(catalog.local("tool", catalog._lists.keys()[0], 1).is_read_only(), "本房名单应只读")
 	check(catalog.weights(catalog.ids("tool")).is_read_only(), "权重名单应只读")
 	check(catalog.pool(1).is_read_only() and catalog.pool(2).is_read_only(), "星辉池名单应只读")
-	check(catalog.rooms_of(&"saw").is_read_only(), "房间归属应只读")
+	check(catalog.rooms_of(catalog.ids("tool")[0]).is_read_only(), "房间归属应只读")
 	check(catalog.ODDS.is_read_only() and catalog.ODDS[0].is_read_only(), "概率表应只读")
 	check(catalog._rows.is_read_only(), "物品行字典应只读")
+	var supplies = preload("res://player/star_pool.gd")
+	check(supplies.COMMON == catalog.pool(1) and supplies.UNCOMMON == catalog.pool(2), "星辉池名单应取自物品表且保持次序")
+	for rarity in [1, 2, 3]:
+		var expected: Array = []
+		for id in table.star_pool:
+			if rows[id].rarity == rarity: expected.append(StringName(id))
+		check(catalog.pool(rarity) == expected, "星辉池第 %d 档应等于 star_pool 按稀有度筛后的次序" % rarity)
+	for room: String in rooms:
+		for pair in [["tools", "tool"], ["papers", "paper"]]:
+			var listed: Array = rooms[room].get(pair[0], [])
+			for rarity in [1, 2, 3]:
+				var expected: Array = []
+				for id in listed:
+					if rows[id].rarity == rarity: expected.append(StringName(id))
+				check(catalog.local(pair[1], room, rarity) == expected, "%s.%s 第 %d 档应等于房间表按稀有度筛后的次序" % [room, pair[0], rarity])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
 	var drawn := range(40).map(func(_i): return draw.proportional(["a", "b", "c"], [2, 3, 5], rng))
@@ -243,6 +302,6 @@ func run() -> void:
 	if found.is_empty():
 		check_detection(table, rooms)
 		check_draws()
-		check_catalog()
+		check_catalog(table, rooms)
 	print("Items: %d items, %d failures" % [table["items"].size() if table is Dictionary and table.get("items") is Dictionary else 0, failures])
 	quit(1 if failures else 0)

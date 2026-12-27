@@ -5,19 +5,12 @@ const Build := preload("res://player/talent_build.gd")
 const Progress := Build.Progress
 const Slots := preload("res://factory/save_slots.gd")
 const Loot := preload("res://factory_loot.gd")
-# 星辉池名单的次序参与抽取，固定种子下的预备物资逐件钉住；换次序即红。
-const GOLDEN_POOL := {0: "0f199e5240379c6c774cdda20610fb89058ad2ff5d7b4cb9c0ff17392098c2cc",
-	7: "8cfef1cdab53fe713fc337cc1010893b9cfc382ba9c26e57337daf5f1633edfd"}
 
 func nearby(stage) -> Array:
 	return stage.get_node("GroundItems").get_children().filter(func(g):
 		return g.item and not g.item.is_room_key() and not g.is_queued_for_deletion() and g.global_position.distance_to(stage.player.global_position) <= 21.0)
 
 func run() -> void:
-	for sd in GOLDEN_POOL:
-		var drops := Loot.prepared_supplies(3, sd)
-		var keys := ",".join(drops.map(func(it): return "%s,%d,%d" % [it.display_name, it.rarity, it.maximum_uses]))
-		check(keys.sha256_text() == GOLDEN_POOL[sd], "种子 %d 的星辉池预备物资变了" % sd)
 	var prefix := "user://prepared_test_%d_" % OS.get_process_id()
 	Progress.storage_path = prefix + "progress.cfg"
 	Build.storage_path = prefix + "talents.cfg"
