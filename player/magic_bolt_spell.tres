@@ -1,11 +1,23 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/bolt.wav" id="2"]
 
 [resource]
 resource_name = "魔法弹"
 script = ExtResource("1")
+id = "magic_bolt_spell"
 conditions = 3
 mana_cost = 5
 cooldown = 0.6
 effect = 2
+hint = "按住蓄力，松开施放。"
+brief = "伤害 {low}～{high}，按住蓄力，松开发射。"
+symbol = &"bolt"
+sound = ExtResource("2")
+voice = &"bolt"
+tint = Color(0.780392157, 0.650980392, 1, 1)
+damage = 4
+charge_casts = 5.0
+charge_multiplier = 3
+blind_deviation = 0.15

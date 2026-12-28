@@ -1,12 +1,24 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/dazzle.wav" id="2"]
 
 [resource]
 resource_name = "耀光"
 script = ExtResource("1")
+id = "dazzle_spell"
 conditions = 1
 slot_cost = 2
 mana_cost = 20
 cooldown = 3.0
 effect = 10
+instant = true
+hint = "瞬发。{reach} 米内无遮挡的敌人依次眩晕 {stuns}，随后免疫。{resist_seconds} 秒未命中后重置。"
+brief = "使 {reach} 米内无遮挡的敌人眩晕，连续命中效果递减。"
+symbol = &"dazzle"
+sound = ExtResource("2")
+voice = &"dazzle"
+tint = Color(1, 0.874509804, 0.541176471, 1)
+reach = 1.0
+stun_seconds = Array[float]([3.0, 1.5, 0.5, 0.0])
+resist_seconds = 15.0

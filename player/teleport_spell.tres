@@ -1,12 +1,18 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/teleport.wav" id="2"]
 
 [resource]
 resource_name = "不稳定的传送"
 script = ExtResource("1")
+id = "teleport_spell"
 conditions = 0
 slot_cost = 2
 mana_cost = 20
 cooldown = 180.0
 effect = 9
+hint = "随机传送到基地内的房间或走廊。"
+symbol = &"teleport"
+sound = ExtResource("2")
+tint = Color(0.635294118, 0.968627451, 0.937254902, 1)

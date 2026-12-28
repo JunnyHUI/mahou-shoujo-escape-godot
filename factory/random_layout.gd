@@ -1,10 +1,11 @@
 extends RefCounted
 
 # Layout coordinates use the same units as layout.json. All geometry is local to one run.
-const CORNERS := ["清洁杂物间", "包装杂物间", "员工休息室", "旧件间"]
+const Rooms := preload("res://factory/rooms.gd")
+static var CORNERS := Rooms.with("corner")
 # The first two regular posts are a drone and a box. Both rooms open south.
-const PATROL_ROOMS := ["监控室", "档案室"]
-const HALL := "环廊"
+static var PATROL_ROOMS := _patrol_rooms()
+const HALL := Rooms.HALL
 const HALF := 30
 const SPUR := 16
 const SPUR_NECK := 33
@@ -20,6 +21,11 @@ var exits := []
 var required := {}
 var lanes := []
 var mouths := []
+
+static func _patrol_rooms() -> Array:
+	var names := [Rooms.MONITOR, Rooms.ARCHIVE]
+	names.make_read_only()
+	return names
 
 func shuffle(values: Array) -> void:
 	for i in range(values.size() - 1, 0, -1):
@@ -45,7 +51,7 @@ func generate(source: Dictionary, run_seed: int) -> Dictionary:
 		# Add usable floor beyond the authored minimum. Keep fixed bed/workbench groups intact.
 		var base: Rect2 = bounds[room]
 		var growth := Vector2(rng.randi_range(0,int(base.size.x * 0.15)), rng.randi_range(0,int(base.size.y * 0.15)))
-		if room in ["旧工具间","员工休息室"]:
+		if Rooms.info(room).has("grow_left"):
 			base = base.grow_side(SIDE_LEFT, growth.x)
 		else:
 			base.size += growth
@@ -67,7 +73,8 @@ func generate(source: Dictionary, run_seed: int) -> Dictionary:
 		_shift(f,plan.shifts[f[3]])
 	for d in plan.doors:
 		var room: String = d[3]
-		if room == "东侧大门":
+		# The exit gate is the only door without a room of its own.
+		if not rooms.has(room):
 			_exit(d)
 			continue
 		var base: Rect2 = bounds[room]
@@ -83,7 +90,7 @@ func generate(source: Dictionary, run_seed: int) -> Dictionary:
 		p += plan.shifts[room]
 		d[0] = p.x
 		d[1] = p.y
-		if room == "监控室": plan.monitoring.door = d
+		if room == Rooms.MONITOR: plan.monitoring.door = d
 		if room in ends:
 			_spur(room,p,normal,branches[room][0])
 			continue
@@ -113,7 +120,7 @@ func _turret_candidates() -> Array:
 	var junctions := []
 	for d in plan.doors:
 		var room: String = d[3]
-		if room == "旧工具间" or branches.has(room): continue
+		if room == Rooms.START or branches.has(room): continue
 		var p := Vector2(d[0],d[1])
 		var normal: Vector2 = -plan.exit_direction
 		if rooms.has(room):
@@ -230,9 +237,9 @@ func _exit(d: Array) -> void:
 	d[0] = gate.x
 	d[1] = gate.y
 	d[2] = direction.x!=0
-	d[3] = "基地大门"
+	d[3] = Rooms.GATE
 	var across := direction.orthogonal().abs()*NECK_HALF
-	_floor(Rect2(gate-across,direction*43+across*2).abs(),"出口")
+	_floor(Rect2(gate-across,direction*43+across*2).abs(),Rooms.EXIT)
 	_neck(gate,-direction,length)
 
 func _place(room: String, center: Vector2) -> void:
@@ -313,9 +320,8 @@ func _details() -> void:
 				var pos := mid+n*(19 if rng.randi()%2 else -19)-size*0.5
 				plan.cover.append([pos.x,pos.y,size.x,size.y])
 			break
-	for entry in [["零件库",418],["机体装配间",419]]:
-		var room: String = entry[0]
-		plan.crevices.push_front(Vector2(rooms[room].end.x,entry[1])+plan.shifts[room])
+	for room: String in Rooms.with("crevice_y"):
+		plan.crevices.push_front(Vector2(rooms[room].end.x,Rooms.info(room).crevice_y)+plan.shifts[room])
 
 # Sweep both axes in tenths. Only the exterior of the union is solid, including at elbows.
 func _outline() -> void:

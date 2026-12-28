@@ -1,5 +1,6 @@
 extends "res://tools/verify_touch.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Security := preload("res://factory/security.gd")
 const Patrol := Security.Patrol
 const Terminal := preload("res://factory/security_terminal.gd")
@@ -79,7 +80,7 @@ func _shutdown():
 	unit.take_hit(999,false)
 	check(stage.get_node("GroundItems").get_child_count()==count+1 and stage.get_node("GroundItems").get_child(-1).item.is_shard,"security: repeat drone drops only a shard")
 	check(unit.repair_left==240 and unit.repair_count==1,"security: second repair adds three minutes")
-	unit.cargo.append(stage.Loot.master_key())
+	unit.cargo.append(Catalog.make(&"master_key"))
 	s.advance(239.9)
 	check(unit.health==0 and unit.boot_left==0,"security: second repair waits full time")
 	s.advance(0.11)
@@ -205,10 +206,10 @@ func run() -> void:
 	var left = bag.Slot.LEFT_HAND
 	var right = bag.Slot.RIGHT_HAND
 	for i in 3:
-		check(bag.receive(stage.Loot.shard(2),left,1),"security: collect shard")
-	check(bag.item_at(left).quantity==3 and not bag.can_receive(left,stage.Loot.shard(2)),"security: stack capped at three")
-	check(bag.receive(stage.Loot.shard(2),right,1) and bag.item_at(right).quantity==1,"security: fourth shard uses a new slot")
-	check(not bag.can_stack(bag.item_at(right),stage.Loot.shard(3)),"security: shard grades do not mix")
+		check(bag.receive(Catalog.make(&"pointed_shard"),left,1),"security: collect shard")
+	check(bag.item_at(left).quantity==3 and not bag.can_receive(left,Catalog.make(&"pointed_shard")),"security: stack capped at three")
+	check(bag.receive(Catalog.make(&"pointed_shard"),right,1) and bag.item_at(right).quantity==1,"security: fourth shard uses a new slot")
+	check(not bag.can_stack(bag.item_at(right),Catalog.make(&"sharp_shard")),"security: shard grades do not mix")
 	bag.use_held(right)
 	check(not bag.item_at(right),"security: single-use shard removed")
 	await _terminal(Security.Command.MAINTENANCE)

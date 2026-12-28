@@ -2,6 +2,7 @@ extends RefCounted
 
 const Progress := preload("res://player/escape_progress.gd")
 const Skills := Progress.Skills
+const Spell := preload("res://player/spell.gd")
 var progress: Progress
 var extra_slots := 0
 var extra_spell_slots := 0
@@ -57,30 +58,25 @@ const SENSITIVE_SITES := {&"nipples": "乳头", &"vagina": "小穴", &"anus": "�
 const SENSITIVITY_CAP := 10
 const EXCHANGE_CAP := 5
 var exchanged := 0
-const MUSCLE := preload("res://player/muscle_spell.tres")
-const DECOY := preload("res://player/decoy_spell.tres")
-const INVISIBLE := preload("res://player/invisible_spell.tres")
-const CALM := preload("res://player/calm_spell.tres")
-const REMOTE := preload("res://player/remote_spell.tres")
-const BURST := preload("res://player/burst_spell.tres")
-const BLADE := preload("res://player/blade_spell.tres")
-const TELEPORT := preload("res://player/teleport_spell.tres")
-const DAZZLE := preload("res://player/dazzle_spell.tres")
-const BLINK := preload("res://player/blink_spell.tres")
-const OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK]
-const KNIFE_HINT := "召唤一把可切割 %d 次的小刀。最多同时拥有两把，收押时消失。"
-const HINTS := [
-	"下 3 次挣扎时，力量和灵巧各 +2。",
-	"替身留在原地 90 秒。敌人同时看见你和替身时，优先追踪较近的目标。",
-	"隐身 15 秒，期间可穿过敌人。",
-	"10 秒内，快感降至施法时的 20%，期间不会增加。",
-	"替换开锁术。可打开视野内的房门锁和身上的拘束具锁。",
-	"引爆目标位置，伤害附近的敌人。",
-	KNIFE_HINT % 2,
-	"随机传送到基地内的房间或走廊。",
-	"瞬发。1 米内无遮挡的敌人依次眩晕 3 秒、1.5 秒、0.5 秒，随后免疫。15 秒未命中后重置。",
-	"瞬移至 1.5 米内的空地，可穿墙。"
-]
+# The only list of spells. Its order sets every spell list on screen.
+# Keep these static var. On a const, GDScript freezes BLINK.reach and the like when it compiles,
+# so a change made at run time would reach the text but not the effect.
+static var PERCEPTION: Spell = preload("res://player/perception_spell.tres")
+static var UNLOCK: Spell = preload("res://player/unlock_spell.tres")
+static var BOLT: Spell = preload("res://player/magic_bolt_spell.tres")
+static var MUSCLE: Spell = preload("res://player/muscle_spell.tres")
+static var DECOY: Spell = preload("res://player/decoy_spell.tres")
+static var INVISIBLE: Spell = preload("res://player/invisible_spell.tres")
+static var CALM: Spell = preload("res://player/calm_spell.tres")
+static var REMOTE: Spell = preload("res://player/remote_spell.tres")
+static var BURST: Spell = preload("res://player/burst_spell.tres")
+static var BLADE: Spell = preload("res://player/blade_spell.tres")
+static var TELEPORT: Spell = preload("res://player/teleport_spell.tres")
+static var DAZZLE: Spell = preload("res://player/dazzle_spell.tres")
+static var BLINK: Spell = preload("res://player/blink_spell.tres")
+static var BASICS := [PERCEPTION, UNLOCK, BOLT]
+static var OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT, DAZZLE, BLINK]
+static var SPELLS := BASICS + OPTIONS
 static var storage_path := Progress.profile_prefix + "talents.cfg"
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
@@ -103,18 +99,20 @@ var sensitivity: Dictionary[StringName, int] = {}
 var loadout: Array[Resource] = []
 
 func spell_cost(spell: Resource) -> int:
-	return spell.mana_cost * (2 if spell == BLADE and skill(&"blade") >= 3 else 1)
+	return spell.mana_cost * (Skills.DIRECT_BLADE_COST if spell == BLADE and skill(&"blade") >= 3 else 1)
+
+func decoy_seconds() -> float:
+	return DECOY.duration + (Skills.PROJECTION_SECONDS if skill(&"projection") else 0.0)
 
 func spell_hint(spell: Resource) -> String:
 	if spell == DECOY and skill(&"projection"):
-		var hint := "替身持续 120 秒。敌人同时看见你和替身时，优先追踪较近的目标。"
+		var hint := "替身持续 %d 秒。敌人同时看见你和替身时，优先追踪较近的目标。" % decoy_seconds()
 		if skill(&"projection") >= 2: hint += Skills.rank_effect(&"projection",2)
 		if skill(&"projection") >= 3: hint += Skills.rank_effect(&"projection",3)
 		return hint
 	var rank := skill(&"blade") if spell == BLADE else 0
 	if rank == 3: return Skills.rank_effect(&"blade", rank) + "次数用完后可再次施放。"
-	if rank: return KNIFE_HINT % (2 + rank)
-	return HINTS[OPTIONS.find(spell)]
+	return spell.text(spell.hint, {"uses": Skills.blade_uses(rank)} if rank else {})
 
 func missing_gun_slots() -> int:
 	return maxi(0, Skills.Firearm.RESERVED_SLOTS - points.z - extra_spell_slots)
@@ -147,22 +145,33 @@ func adjust_spell_slots(delta: int) -> bool:
 	trim_spells()
 	return true
 
-func restore_spells(paths: Array) -> void:
-	loadout = spells_from_paths(paths)
+func restore_spells(ids: Array) -> void:
+	loadout = spells_from_ids(ids)
 	trim_spells()
 
 static func trait_detail(index:int)->String:
 	var text:=String(TranslationServer.translate(DETAILS[index]))
 	return text % MANA_PER_TRAIT if index>=4 else text
 
-static func spells_from_paths(paths: Array) -> Array[Resource]:
+static func _static_init() -> void:
+	for table in [BASICS, OPTIONS, SPELLS]: table.make_read_only()
+
+# Returns null for an unknown id.
+static func find(saved: String) -> Resource:
+	var id := Spell.id_of(saved)
+	for spell in SPELLS:
+		if spell.id == id: return spell
+	return null
+
+# A saved spell is a name: an id, or a 0.04 file path. Anything else names no spell.
+static func _spell_of(saved: Variant) -> Resource:
+	return find(saved) if saved is String else null
+
+static func spells_from_ids(ids: Array) -> Array[Resource]:
 	var spells: Array[Resource] = []
-	for path in paths:
-		if not path is String: continue
-		for spell in OPTIONS:
-			if spell.resource_path == path and spell not in spells:
-				spells.append(spell)
-				break
+	for id in ids:
+		var spell := _spell_of(id)
+		if spell in OPTIONS and spell not in spells: spells.append(spell)
 	return spells
 
 static func slot_cost(spells: Array, limit := -1) -> int:
@@ -222,7 +231,7 @@ func _read_config(cfg: ConfigFile) -> void:
 		if selected is Array:
 			for id in selected:
 				if Skills.NAMES.has(id): set_skill(id,true)
-		var ids = cfg.get_value("build", "spells", [MUSCLE.resource_path] if cfg.get_value("build", "muscle", false) else [])
+		var ids = cfg.get_value("build", "spells", [MUSCLE.id] if cfg.get_value("build", "muscle", false) else [])
 		if ids is Array: restore_spells(ids)
 
 static func stamina_capacity(force: int) -> int:
@@ -313,8 +322,18 @@ func snapshot() -> Dictionary:
 	return {
 		"points":points, "extra_slots":extra_slots, "extra_spell_slots":extra_spell_slots,
 		"skills":skills.keys(), "rank_choices":rank_choices.duplicate(), "exchanged":exchanged,
-		"spells":loadout.map(func(spell): return spell.resource_path), "sensitivity":sites
+		"spells":loadout.map(func(spell): return spell.id), "sensitivity":sites
 	}
+
+# The 0.04 profile and presets compare the whole dictionary. Keep their
+# original wire format even if an asset moves. Run saves use the bare id.
+static func portable(data: Dictionary) -> Dictionary:
+	if not data.get("spells") is Array: return data
+	var result := data.duplicate()
+	result.spells = data.spells.map(func(saved):
+		var spell := _spell_of(saved)
+		return "res://player/%s.tres" % spell.id if spell else saved)
+	return result
 
 static func _config(data: Dictionary) -> ConfigFile:
 	var cfg := ConfigFile.new()
@@ -324,8 +343,19 @@ static func _config(data: Dictionary) -> ConfigFile:
 		cfg.set_value("sensitivity",site,data.sensitivity[site])
 	return cfg
 
+# Version 0.04 preset slots name spells by file path, while snapshot() uses ids.
+# An unknown name is left as it is, so its slot is still rejected.
+static func preset_data(data: Dictionary) -> Dictionary:
+	if not data.get("spells") is Array: return data
+	var result := data.duplicate()
+	result.spells = data.spells.map(func(saved):
+		var spell := _spell_of(saved)
+		return spell.id if spell else saved)
+	return result
+
 # Validate against current unlocks before replacing the editor's draft.
 func preset_draft(data: Dictionary):
+	data = preset_data(data)
 	if not data.get("sensitivity") is Dictionary: return null
 	for key in data:
 		if not key is String: return null
@@ -341,7 +371,7 @@ func preset_path() -> String:
 
 func save() -> bool:
 	if not can_save(): return false
-	var cfg := _config(snapshot())
+	var cfg := _config(portable(snapshot()))
 	if cfg.save(Progress.profile_path(storage_path,progress.preset)) != OK:
 		push_warning("Could not save talent settings.")
 		return false

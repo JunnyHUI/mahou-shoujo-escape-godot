@@ -1,12 +1,23 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/muscle.wav" id="2"]
 
 [resource]
 resource_name = "活动肌肉"
 script = ExtResource("1")
+id = "muscle_spell"
 conditions = 3
 mana_cost = 10
 slot_cost = 1
 cooldown = 8.0
 effect = 3
+instant = true
+hint = "下 {uses} 次挣扎时，力量和灵巧各 +{bonus}。"
+status_text = "挣扎时力量、灵巧各 +{bonus}，{left}"
+symbol = &"muscle"
+sound = ExtResource("2")
+voice = &"muscle"
+tint = Color(1, 0.71372549, 0.556862745, 1)
+uses = 3
+bonus = 2

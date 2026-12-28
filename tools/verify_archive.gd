@@ -1,5 +1,6 @@
 extends "res://tools/touch_input.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Menu := preload("res://factory/archive_menu.gd")
 const Build := preload("res://player/talent_build.gd")
 const State := preload("res://factory/run_state.gd")
@@ -85,6 +86,29 @@ func rates() -> void:
 		else: violations += 1
 	check(violations == 0,"legacy guarantee survives gold and pays out once on purple")
 	check(guaranteed[0] > 0 and absf(float(guaranteed[0]) / (guaranteed[0]+guaranteed[1]) - 0.5) < 0.02,"legacy tape split")
+	# The table's weight decides which item of a rarity wins; stars, recordings and cards stay pull for pull.
+	# Every listed prize is set to the same weight first, so the expected share holds whatever the shipped ones are.
+	var kept: Dictionary = Catalog._rows
+	var runs: Array = []
+	for weight in [1000,9000]:
+		var tilted: Dictionary = kept.duplicate(true)
+		for names: Array in [Pool.COMMON,Pool.UNCOMMON]:
+			for id in names: tilted[id]["weight"] = 1000
+			tilted[names[1]]["weight"] = weight
+		Catalog._rows = tilted
+		rng.seed = 40517
+		var data := Pool.initial()
+		runs.append(range(40000).map(func(_i): return Pool.roll(data,rng)))
+	Catalog._rows = kept
+	var items: Array = Pool.COMMON+Pool.UNCOMMON
+	var rest: Array = runs.map(func(run): return run.map(func(r): return [r.stars,&"item" if r.id in items else r.id]))
+	check(rest[0]==rest[1],"weights leave stars, recordings and cards as they were")
+	for tier in [1,2]:
+		var names: Array = [Pool.COMMON,Pool.UNCOMMON][tier-1]
+		var won: Array = runs[1].filter(func(r): return r.id in names)
+		var expected := 9000.0/(9000+1000*(names.size()-1))
+		var share := float(won.filter(func(r): return r.id==names[1]).size())/won.size()
+		check(absf(share-expected)<.03,"rarity %d item share follows its weight: %.3f, expected %.3f" % [tier,share,expected])
 
 func economy() -> void:
 	var cfg := ConfigFile.new()
@@ -94,7 +118,7 @@ func economy() -> void:
 	var p := Progress.new()
 	p.run_id = "edge"
 	var bag := Progress.Inventory.new()
-	check(Loot.Wire.maximum_uses==2 and Loot.stocked("wire/1").remaining_uses==1 and Loot.stocked("wire/3")==null,"two uses per wire")
+	check(Catalog.template(&"wire").maximum_uses==2 and Loot.stocked("wire/1").remaining_uses==1 and Loot.stocked("wire/3")==null,"two uses per wire")
 	check(Loot.stocked("picks/5").remaining_uses==1 and Loot.stocked("picks/8")==null,"six uses per pick set")
 	for key in ["wire/2","picks/6","picks/7","wire/3/last","picks/8/last"]:
 		check(Loot.stocked(key).remaining_uses==1,"legacy pick wear "+key)
@@ -114,20 +138,20 @@ func economy() -> void:
 		check(last and last.remaining_uses==1,"retain last bonus use in warehouse")
 		last.use_once()
 		check(last.remaining_uses==0,"last use is consumed")
-	check(Loot.stocked("knife/1",10).maximum_uses==6 and Loot.Wire.maximum_uses==2,"unaffected tools and shared wire")
-	var knife := Loot.tool(4)
-	check(knife.maximum_uses==6 and Loot.Knife.maximum_uses==6,"six uses per knife")
+	check(Loot.stocked("knife/1",10).maximum_uses==6 and Catalog.template(&"wire").maximum_uses==2,"unaffected tools and shared wire")
+	var knife := Catalog.make(Catalog.ids("tool")[4])
+	check(knife.maximum_uses==6 and Catalog.template(&"knife").maximum_uses==6,"six uses per knife")
 	check(Loot.stocked("knife/6").remaining_uses==1 and Loot.stocked("knife/9").remaining_uses==1 and Loot.stocked("knife/10")==null,"legacy knife wear")
-	check(Loot.tool(6).maximum_uses==6 and Loot.tool(6).effect_fraction==0.15,"six uses per leather shears")
+	check(Catalog.make(Catalog.ids("tool")[6]).maximum_uses==6 and Catalog.make(Catalog.ids("tool")[6]).effect_fraction==0.15,"six uses per leather shears")
 	check(Loot.stocked("shears/6").remaining_uses==1 and Loot.stocked("shears/7").remaining_uses==1 and Loot.stocked("shears/8")==null,"legacy shears wear")
 	knife.uses_spent = 4
-	bag.pockets.assign([knife,Loot.Capsule.duplicate()])
-	bag.thighs[0] = Loot.master_key()
-	bag.thighs[1] = Loot.restraint_key()
-	bag._contents[0] = Loot.document(0)
-	bag._contents[1] = Loot.document(2)
-	bag._contents[2] = Loot.document(4)
-	bag._contents[3] = Loot.access_card("test",&"exit")
+	bag.pockets.assign([knife,Catalog.template(&"capsule").duplicate()])
+	bag.thighs[0] = Catalog.make(&"master_key")
+	bag.thighs[1] = Catalog.make(&"binding_key")
+	bag._contents[0] = Catalog.make(Catalog.ids("paper")[0])
+	bag._contents[1] = Catalog.make(Catalog.ids("paper")[2])
+	bag._contents[2] = Catalog.make(Catalog.ids("paper")[4])
+	bag._contents[3] = Catalog.access_card("test",&"exit")
 	var cargo := Progress.Cargo.new(bag,&"exit")
 	check(cargo.tiers==[1,1,1] and cargo.supplies.size()==4 and not cargo.supplies.has("exit/0"),"all inventory locations; no access cards")
 	check(p.conversion(cargo,0)==[0,1,1] and p.conversion(cargo,100)==[1,1,1],"cap crossover")
@@ -202,7 +226,12 @@ func projector(menu: Menu) -> void:
 	var stage := menu.stage
 	for id in Pool.COMMON:
 		menu._reveal([{"id":id,"stars":3}])
-		check(stage.grade==3 and stage.awards[0].icon is AtlasTexture,"projector tool %s"%id)
+		var icon: Texture2D = stage.awards[0].icon
+		# The four framed tools keep their sheet frame; any other id falls back to its own icon.
+		if Menu.ToolFrames.has(id):
+			check(stage.grade==3 and icon is AtlasTexture,"projector tool %s"%id)
+		else:
+			check(stage.grade==3 and icon!=null and icon==Catalog.supply(id).icon,"projector tool %s"%id)
 		stage._process(2.4)
 		check(menu.view==Menu.View.REVEAL and stage.next_chime==0,"skip missed beats past single impact")
 		stage._process(.61)
@@ -359,7 +388,7 @@ func common_choice() -> void:
 	menu._reveal([prize])
 	menu.stage.end()
 	await process_frame
-	check(menu.view==Menu.View.RESULT and menu._name(prize)=="普通录像带自选" and menu.stage.awards[0].icon==Loot.Tapes[0],"common choice result")
+	check(menu.view==Menu.View.RESULT and menu._name(prize)=="普通录像带自选" and menu.stage.awards[0].icon==Catalog.Tapes[0],"common choice result")
 	for button in menu.sheet.get_children():
 		if button is Button and button.text.begins_with("普通自选"):
 			press(button)
@@ -402,7 +431,7 @@ func packing_controls() -> void:
 	menu.view = Menu.View.PACK
 	var card := Pool.stock_key(Pool.CARDS[0])
 	var stock := {"knife/4":1,"knife/0":2,"master_key/0":1,"capsule/0":2}
-	for tool in Pool.TOOLS: stock[Pool.stock_key(tool)] = 1
+	for tool in Catalog.ids("tool"): stock[Pool.stock_key(tool)] = 1
 	stock[card] = 2
 	menu.profile.archive.stock = stock.duplicate()
 	root.add_child(menu)
@@ -721,12 +750,14 @@ func pick_durability() -> void:
 	var wire = bag.pockets[0]
 	check(wire.wear_label()=="2/3","reload without stacking dexterity bonus")
 	var found := false
+	var full := true
 	for box in stage.containers:
 		for item in box.loot:
 			if item.supply_id==&"wire":
 				found = true
-				check(item.wear_label()=="3/3","generated wire has bonus")
+				full = full and item.wear_label()=="3/3"
 	check(found,"starting wire")
+	check(full,"generated wire has bonus")
 	var cargo := Progress.Cargo.new(bag,stage.exit_gate.access_code)
 	stage.report.present(stage.player.build.progress,cargo,0,0,true)
 	check(stage.report.entries.any(func(entry):return entry[2]=="耐久　2 / 3"),"show final wear with trait")

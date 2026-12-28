@@ -242,6 +242,7 @@ func verify() -> void:
 	hook_trial.reveal_hook = false
 	var expected := "机械生产基地" if whitebox else "逃出地下工厂"
 	check(OS.get_user_data_dir().ends_with(" · " + expected), "save directory")
+	check(ResourceLoader.exists("res://mods/modforge/moonlight/entry.gd") == whitebox, "workshop script inclusion")
 	check(ResourceLoader.exists(slots.DEBUG_MAP) == whitebox, "debug scene inclusion")
 	check(ResourceLoader.exists("res://pixel_top/debug_post.gd") == whitebox, "practice post script inclusion")
 	var language = load("res://factory/game_language.gd")
@@ -259,7 +260,7 @@ func verify() -> void:
 	check(title.has_node("Menu/Actions/Debug") == whitebox, "home actions")
 	title.get_node("Menu/Community").pressed.emit()
 	var community = title.get_node("CommunityMenu")
-	check(community.choices.size() == 2 and community.visible, "community options")
+	check(community.choices.has("moonlight") == whitebox and community.choices.has_all(["imbalance_fx","k9"]) and community.visible, "community options")
 	community.find_child("Back", true, false).pressed.emit()
 	await process_frame
 	check(title.get_node("Menu/Community").is_visible_in_tree(), "return from community menu")

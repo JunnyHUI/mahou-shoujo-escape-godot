@@ -9,7 +9,7 @@ $entry = (Resolve-Path .\contrib\modforge\example.gd).Path
 & '.\build\基地白盒.exe' -- "--modforge=$entry"
 ```
 
-接入 Moonlight ModForge 时，将 $entry 换成框架入口 modforge18.gd 的本地绝对路径。入口脚本须直接继承 Node，支持无参实例化。加载器读取脚本文本，资源依赖请使用本体已有的 res:// 路径或显式文件路径。框架自行处理 .mfmod 文件。
+内置[月光工坊](../../mods/modforge/moonlight/README.md)可在标题页的「社区模组」中启用。显式传入 $entry 时优先加载指定入口。入口脚本须直接继承 Node，支持无参实例化。加载器读取脚本文本，资源依赖请使用本体已有的 res:// 路径或显式文件路径。框架自行处理 .mfmod 文件。
 
 ## 会话
 

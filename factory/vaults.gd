@@ -1,10 +1,21 @@
 extends RefCounted
 
 const Item := preload("res://items/item.gd")
+const Rooms := preload("res://factory/rooms.gd")
+# The online branch compares its layout with this.
 const REVISION := 15
 # Room order matches the two carrier kinds, drone then box.
-const ROOMS := ["监控室", "档案室"]
-const SITES := [Vector3(665, 190, 3), Vector3(933, 201, 2)]
+static var ROOMS := Rooms.with("vault")
+static var SITES := _sites()
+
+static func _sites() -> Array:
+	var sites := ROOMS.map(_site)
+	sites.make_read_only()
+	return sites
+
+static func _site(room: String) -> Vector3:
+	var spot: Array = Rooms.info(room).vault
+	return Vector3(spot[0], spot[1], spot[2])
 
 static func code(run_seed: int, room: String) -> String:
 	var first := hash([run_seed, "monitor"]) % 10000

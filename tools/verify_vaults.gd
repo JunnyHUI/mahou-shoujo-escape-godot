@@ -1,8 +1,10 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
+const Remote := preload("res://items/remote.gd")
 const Alert := preload("res://factory/alert_rules.gd")
 const Loot := preload("res://factory_loot.gd")
-const Vaults := Loot.Vaults
+const Vaults := preload("res://factory/vaults.gd")
 var errors := 0
 var checks := 0
 
@@ -120,9 +122,9 @@ func test_keypad(box):
 	check(s.interaction_target() == door and s.lock_in_reach(door), box.room + " reachable")
 	check(not p._valid_cast_lock(p.UNLOCK,&"",door) and not p._valid_cast_lock(p.Talents.REMOTE,&"",door), "no magic")
 	check(not s.try_interact(door,&"mouth_nudge",true) and not paused, "shortcut blocked")
-	check(not door.unlock() and not Loot.master_key().opens_lock(door.lock_kind) and not Loot.Wire.opens_lock(door.lock_kind), "no mechanical bypass")
+	check(not door.unlock() and not Catalog.make(&"master_key").opens_lock(door.lock_kind) and not Catalog.template(&"wire").opens_lock(door.lock_kind), "no mechanical bypass")
 	var hand = p.Inventory.Slot.LEFT_HAND
-	var wire = Loot.Wire.duplicate()
+	var wire = Catalog.template(&"wire").duplicate()
 	var held = p.inventory.item_at(hand)
 	p.inventory._contents[hand] = wire
 	s.begin_door_pick(door,hand)
@@ -187,7 +189,7 @@ func check_loot_pool():
 	var s = current_scene
 	var ordinary = s.containers.filter(func(b):return b.passcode.is_empty())
 	seed(s.run_seed)
-	var layout = s.TableLayout.roll(s.get_node("Floor").active_plan,s.run_seed,s.layout_revision,s.FIXTURE_SCALE)
+	var layout = s.TableLayout.roll(s.get_node("Floor").active_plan,s.run_seed,s.FIXTURE_SCALE)
 	var total := 0
 	for room in layout: total += layout[room].size()
 	check(ordinary.size() == total, "ordinary quota preserved")
@@ -195,24 +197,24 @@ func check_loot_pool():
 	for n in 64:
 		for box in s.containers: box.loot.clear()
 		seed(n)
-		var stock = Loot._fill_boxes(ordinary,s.card_rooms,s.layout_revision,false)
-		if stock.has_rare:continue
+		Loot._fill_boxes(ordinary,s.card_rooms,false)
+		if ordinary.any(func(box):return box.loot.any(func(item):return item.rarity==Loot.Item.Rarity.RARE)):continue
 		dry = true
 		for box in s.containers: box.loot.clear()
 		seed(n)
-		Loot.populate(s.containers,s.card_rooms,Loot.GARTER_QUOTA_REVISION)
+		Loot._base_stock(s.containers,s.card_rooms)
 		var original_sizes := {}
 		for box in ordinary:
-			check(not box.loot.any(func(item):return not item is Loot.Remote and item.rarity==Loot.Item.Rarity.RARE),"no bonus on dry roll")
+			check(not box.loot.any(func(item):return not item is Remote and item.rarity==Loot.Item.Rarity.RARE),"no bonus on dry roll")
 			original_sizes[box] = box.loot.size()
 		for box in s.containers: box.loot.clear()
 		seed(n)
-		Loot.populate(s.containers,s.card_rooms,s.layout_revision)
+		Loot.populate(s.containers,s.card_rooms)
 		for box in ordinary:
 			for i in box.loot.size():
 				var item = box.loot[i]
-				if item is Loot.Remote or item.rarity!=Loot.Item.Rarity.RARE: continue
-				check(i>=original_sizes[box] and item.supply_id in Loot.Supplies.TOOLS,"only extra tools may roll rare on dry stock")
+				if item is Remote or item.rarity!=Loot.Item.Rarity.RARE: continue
+				check(i>=original_sizes[box] and item.supply_id in Catalog.ids("tool"),"only extra tools may roll rare on dry stock")
 		check_stock(1)
 		break
 	check(dry,"dry roll exercised")
@@ -246,7 +248,7 @@ func check_card_owners():
 	var index = safe.loot.find_custom(func(item):return item.key_for==exit_code)
 	check(index>=0,"exit card in mission safe")
 	bag._merge_stack(old,safe.loot.pop_at(index))
-	var key = Loot.master_key()
+	var key = Catalog.make(&"master_key")
 	bag.pockets[1] = key
 	await reload_run()
 	check(current_scene.player.inventory.pockets[0].has_key(exit_code) and current_scene.player.inventory.pockets[0].is_vault_card(),"mixed card stack survives load")
@@ -255,7 +257,7 @@ func check_card_owners():
 	check(bag.pockets[0].key_for==exit_code and bag.pockets[0].quantity==1 and bag.pockets[1].key_for == key.key_for, "only expired PIN returned, access card and key preserved across reload")
 	e = current_scene.get_node("PatrolEncounter")
 	var guard = e.units[0]
-	var normal = Loot.restraint_key()
+	var normal = Catalog.make(&"binding_key")
 	var guard_card = e._reserve[1].cargo.pop_back()
 	guard.cargo.append_array([guard_card,normal])
 	guard.sensed_cargo = guard.cargo.size()
@@ -286,7 +288,7 @@ func test_fixture_pick(door):
 	var p = s.player
 	p.apply_fitted_posture(p.Posture.STANDING,p.global_position)
 	var hand = p.Inventory.Slot.LEFT_HAND
-	var wire = Loot.Wire.duplicate()
+	var wire = Catalog.template(&"wire").duplicate()
 	p.inventory._contents[hand] = wire
 	p.inventory.select(hand)
 	await approach(door)
@@ -338,7 +340,7 @@ func run():
 	check(patrol.alert.value == 11, "reopening the same safe adds no alert")
 	safe_door.opened = false
 	await test_fixture_pick(safe_door)
-	await test_fixture_pick(current_scene.new_doors.keys().filter(func(d):return d.has_lock and Loot.Wire.opens_lock(d.lock_kind)).front())
+	await test_fixture_pick(current_scene.new_doors.keys().filter(func(d):return d.has_lock and Catalog.template(&"wire").opens_lock(d.lock_kind)).front())
 	await start(30)
 	var initial = current_scene.vault_seed
 	var enc = current_scene.get_node("PatrolEncounter")
@@ -403,7 +405,7 @@ func run():
 	await approach(ordinary)
 	var p = s.player
 	check(s.lock_in_reach(ordinary) and not p._valid_cast_lock(p.UNLOCK,&"",ordinary) and not p._valid_cast_lock(p.Talents.REMOTE,&"",ordinary), "ordinary safe rejects both spells")
-	check(Loot.master_key().opens_lock(ordinary.lock_kind) and Loot.Wire.opens_lock(ordinary.lock_kind),"ordinary mechanical methods")
+	check(Catalog.make(&"master_key").opens_lock(ordinary.lock_kind) and Catalog.template(&"wire").opens_lock(ordinary.lock_kind),"ordinary mechanical methods")
 	for box in vaults(): await test_keypad(box)
 	await reload_run(true)
 	check(current_scene.vault_seed == current_scene.run_seed, "old save retains original PINs")

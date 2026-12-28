@@ -1,22 +1,27 @@
 extends RefCounted
 
 const FloorPlan := preload("res://search_floor.gd")
+const Rooms := preload("res://factory/rooms.gd")
 const Fixture := preload("res://search_fixture.gd")
 # Authored in floor-plan units. Front edges face open floor to the south.
 const SIZE := Vector2(32, 20)
-const SITES := {
-	"退件库": Vector2(461, 862), "零件库": Vector2(430, 415),
-	"机体装配间": Vector2(884, 362), "束具加工间": Vector2(459, 635),
-	"整机测试间": Vector2(916, 620), "发货间": Vector2(1084, 612)
-}
+static var SITES := _sites()
 
-static func roll(plan: Dictionary, run_seed: int, revision: int, scale: float) -> Dictionary:
+static func _sites() -> Dictionary:
+	var sites := {}
+	for room: String in Rooms.with("table"):
+		var at: Array = Rooms.info(room).table
+		sites[room] = Vector2(at[0], at[1])
+	sites.make_read_only()
+	return sites
+
+static func roll(plan: Dictionary, run_seed: int, scale: float) -> Dictionary:
 	var rooms := {}
 	var choices := {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed ^ 0x5441424c
 	for room: String in plan.wall_layouts:
-		# Preserve the original rolls and order for stock, key IDs and legacy saves.
+		# These rolls precede the stock on the shared stream. Changing them changes every seed.
 		var wanted: int = [1,2,2,3].pick_random()
 		var options: Array = plan.wall_layouts[room]
 		var sizes: Array = options.map(func(option): return option.size())
@@ -24,7 +29,7 @@ static func roll(plan: Dictionary, run_seed: int, revision: int, scale: float) -
 		if wanted not in sizes: wanted = sizes.min()
 		var layout: Array = options.filter(func(option): return option.size() == wanted).pick_random()
 		rooms[room] = layout
-		if revision < 5 or not SITES.has(room): continue
+		if not SITES.has(room): continue
 		var site: Vector2 = SITES[room] + plan.get("shifts",{}).get(room,Vector2.ZERO)
 		var area := Rect2(site - SIZE * 0.5, SIZE)
 		var candidates := []

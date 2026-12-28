@@ -1,12 +1,21 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/blade.wav" id="2"]
 
 [resource]
 resource_name = "魔力刃"
 script = ExtResource("1")
+id = "blade_spell"
 conditions = 2
 slot_cost = 1
 mana_cost = 30
 cooldown = 10.0
 effect = 8
+hint = "召唤一把可切割 {uses} 次的小刀。最多同时拥有两把，收押时消失。"
+brief = "召唤的小刀可切割 {uses} 次。"
+symbol = &"blade"
+sound = ExtResource("2")
+voice = &"blade"
+tint = Color(0.850980392, 0.792156863, 1, 1)
+uses = 2

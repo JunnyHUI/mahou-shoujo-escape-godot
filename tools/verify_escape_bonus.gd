@@ -1,7 +1,7 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Progress := preload("res://player/escape_progress.gd")
-const Loot := preload("res://factory_loot.gd")
 const Bonus := Progress.Bonus
 const Kind := Bonus.Binding.Kind
 var errors := 0
@@ -26,7 +26,7 @@ func check_custody_payout():
 	profile.credit = Progress.LIMIT
 	var cargo := Progress.Cargo.new(Progress.Inventory.new(),&"exit")
 	cargo.tiers = [1,1,0]
-	cargo.relics.append(Loot.relic(Loot.Item.Relic.ORB))
+	cargo.relics.append(Catalog.make(&"orb"))
 	# 4 from documents, 10 from the item and 9 from alert. Round only once.
 	for pair in [[0,23],[1,25],[2,27],[3,29],[4,32],[5,34],[9,34]]:
 		cargo.custody_count = pair[0]

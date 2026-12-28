@@ -1,12 +1,23 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/blink.wav" id="2"]
+[ext_resource type="Texture2D" path="res://factory/art/commands/blink.svg" id="3"]
 
 [resource]
 resource_name = "闪现"
 script = ExtResource("1")
+id = "blink_spell"
 conditions = 1
 slot_cost = 3
 mana_cost = 20
 cooldown = 240.0
 effect = 11
+instant = true
+hint = "瞬移至 {reach} 米内的空地，可穿墙。"
+aim_prompt = "点选闪现落点"
+artwork = ExtResource("3")
+sound = ExtResource("2")
+voice = &"blink"
+tint = Color(0.533333333, 0.929411765, 1, 1)
+reach = 1.5

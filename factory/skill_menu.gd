@@ -355,7 +355,7 @@ func _select(index: int) -> void:
 		status.text += tr("　·　差 %d 格") % missing if missing else tr("　·　%d 发") % build.magazine_capacity(selected)
 	status.add_theme_color_override("font_color", Style.Mint if build.skills.has(id) else Style.Quiet)
 	var count: int = build.progress.tapes.get(id, 0)
-	tape.texture = preload("res://factory_loot.gd").Tapes[category]
+	tape.texture = preload("res://items/catalog.gd").Tapes[category]
 	detail_action.visible = level > 0 and id != &"miracle"
 	var needed := _needed_slots()
 	detail_action.disabled = needed > 0 and not build.can_adjust_slots(needed)

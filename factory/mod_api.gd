@@ -1,6 +1,6 @@
 extends Node
 
-# Only an explicit, local entry point. The framework owns discovery of its mods.
+# A local override takes precedence over the bundled workshop.
 const Mode := preload("res://factory/build_mode.gd")
 const Build := preload("res://player/talent_build.gd")
 const Slots := preload("res://factory/save_slots.gd")
@@ -17,6 +17,9 @@ func _ready() -> void:
 		if arg.begins_with(PREFIX):
 			_start.call_deferred(arg.trim_prefix(PREFIX))
 			return
+	if preload("res://factory/display_options.gd").moonlight_enabled:
+		_attach.call_deferred(load("res://mods/modforge/moonlight/entry.gd"))
+		return
 	queue_free()
 
 func _start(path: String) -> void:
@@ -35,6 +38,9 @@ func _start(path: String) -> void:
 		push_warning("ModForge entry must extend Node")
 		queue_free()
 		return
+	_attach(entry)
+
+func _attach(entry: GDScript) -> void:
 	var core: Node = entry.new()
 	core.name = "ModForge"
 	add_child(core)
@@ -107,12 +113,12 @@ func loadout() -> Dictionary:
 	return {"skills":draft.skills.duplicate(), "skill_capacity":draft.capacity(),
 		"spells":draft.loadout.map(func(spell): return spell.resource_path), "spell_capacity":draft.spell_capacity()}
 
+# Mods address spells by file path, as catalog() and loadout() return them. An id works too.
 func set_spell(draft: Build, path: String, on: bool) -> bool:
-	for spell in Build.OPTIONS:
-		if spell.resource_path == path:
-			draft.equip(spell, on)
-			return draft.loadout.has(spell) == on
-	return false
+	var spell := Build.find(path)
+	if spell not in Build.OPTIONS: return false
+	draft.equip(spell, on)
+	return draft.loadout.has(spell) == on
 
 func save_info(slot: int) -> Dictionary:
 	if slot < 1 or slot > Slots.COUNT: return {}

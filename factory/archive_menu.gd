@@ -7,6 +7,7 @@ const Profile := preload("res://player/escape_progress.gd")
 const Pool := Profile.Pool
 const Skills := Profile.Skills
 const Loot := preload("res://factory_loot.gd")
+const Catalog := preload("res://items/catalog.gd")
 const Night := preload("res://factory/night_ui.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Stage := preload("res://factory/star_stage.gd")
@@ -328,16 +329,16 @@ func _award(prize: Dictionary) -> Dictionary:
 	var category := "稀 有 录 像 带"
 	if prize.id in Pool.CHOICE_GROUPS:
 		if prize.id == Pool.COMMON_CHOICE:
-			icon = Loot.Tapes[0]
+			icon = Catalog.Tapes[0]
 			category = "普 通 录 像 带"
 		else:
 			icon = Stage.Tape
 		label = "自选券"
 	elif Skills.NAMES.has(prize.id):
-		icon = Loot.Tapes[Skills.group(prize.id)]
+		icon = Catalog.Tapes[Skills.group(prize.id)]
 		label = Skills.NAMES[prize.id]
 	else:
-		var item := Loot.supply(prize.id)
+		var item := Catalog.supply(prize.id)
 		if ToolFrames.has(prize.id):
 			var art := AtlasTexture.new()
 			art.atlas = ProjectorArt
@@ -360,7 +361,7 @@ func _star(c: Control, at: Vector2, r: float, color: Color) -> void:
 func _name(prize: Dictionary) -> String:
 	if prize.id in Pool.CHOICE_GROUPS: return Loot.Item.RARITY_NAMES[Pool.CHOICE_GROUPS[prize.id]+1]+"录像带自选"
 	if Skills.NAMES.has(prize.id): return Skills.NAMES[prize.id]
-	return Loot.supply(prize.id).display_name
+	return Catalog.supply(prize.id).display_name
 
 func _icon(c: Control, tex: Texture2D, area: Rect2) -> TextureRect:
 	var pic := TextureRect.new()
@@ -578,7 +579,7 @@ func _exchange() -> void:
 		tape_cards[id] = b
 		b.disabled = rank==3
 		b.accessibility_name = Skills.NAMES[id]
-		_icon(b,Loot.Tapes[group],Rect2(14,6,70,70) if compact else Rect2(14,15,81,80))
+		_icon(b,Catalog.Tapes[group],Rect2(14,6,70,70) if compact else Rect2(14,15,81,80))
 		_label(b,Rect2(105,1 if compact else 14,197,43),Skills.NAMES[id],23,White,true)
 		_label(b,Rect2(105,38 if compact else 61,197,39),"%d 级　%s" % [rank,Skills.progress(count,id)],19,Fog)
 		if rank==3: b.modulate.a = .59
@@ -723,7 +724,7 @@ func _depot() -> void:
 			_label(sheet,Rect2(959,414,388,43),"钥匙卡每种限带 1 张，本局可反复刷卡",19,Fog)
 		_label(sheet,Rect2(959,466,380,55),"满级资料兑换",26,White,true)
 		for i in 3:
-			_icon(sheet,Loot.Papers[i],Rect2(960+i*126,544,75,61))
+			_icon(sheet,Catalog.Papers[i],Rect2(960+i*126,544,75,61))
 			_label(sheet,Rect2(960+i*126,607,105,41),"%d 币" % Pool.RATES[i],20,Style.QualityInk[i+1])
 		_btn(sheet,Rect2(960,703,365,73),"星轨抽取",_open.bind(View.BANNER),true,26)
 

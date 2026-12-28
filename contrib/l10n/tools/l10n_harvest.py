@@ -7,6 +7,8 @@ Each --exe gives a label and the game executable to read; the harvest is written
 <outdir>/strings_<label>.tsv. Default outdir is ../data relative to this script.
 """
 import argparse
+import glob
+import json
 import os
 import re
 import struct
@@ -24,6 +26,10 @@ EXES = [(path, label) for label, path in _ARGS.exe]
 if not EXES:
     _ap.error("at least one --exe LABEL PATH is required")
 OUTDIR = os.path.abspath(_ARGS.outdir)
+SPELLS = sorted(glob.glob(os.path.join(_HERE, os.pardir, os.pardir, os.pardir, "player", "*_spell.tres")))
+PLAYER = os.path.join(_HERE, os.pardir, os.pardir, os.pardir, "player", "player.gd")
+# Placeholders in items.json notes and the player constant that fills each one.
+NOTE_NUMBERS = {"dagger_cooldown": "DAGGER_COOLDOWN", "hit_lock": "HIT_LOCK_SECONDS"}
 CJK = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
 LIT = re.compile(r'"([^"\n\\]{1,120})"')
 UI_HINT = ("点击", "按钮", "确定", "取消", "返回", "关闭", "开始", "继续", "退出", "设置",
@@ -92,6 +98,29 @@ def walk(path):
     return ent, data
 
 
+def note_numbers():
+    with open(PLAYER, encoding="utf-8") as f:
+        text = f.read()
+    return {key: int(float(re.search(r"^const %s := ([\d.]+)" % name, text, re.M).group(1)))
+            for key, name in NOTE_NUMBERS.items()}
+
+
+def table_texts(path, table):
+    """Visible Chinese that lives in the two JSON tables instead of a script."""
+    if path.endswith("factory/rooms.json"):
+        for room, info in table.items():
+            yield room
+            if "summary" in info:
+                yield info["summary"]
+    elif path.endswith("items/items.json"):
+        numbers = note_numbers()
+        for row in table["items"].values():
+            if "name" in row:
+                yield row["name"]
+            if row.get("note"):
+                yield row["note"].format(**numbers)
+
+
 os.makedirs(OUTDIR, exist_ok=True)
 for exe, label in EXES:
     if not os.path.exists(exe):
@@ -119,6 +148,22 @@ for exe, label in EXES:
                 found += 1
         if found:
             files_with += 1
+    # Room names, item names and their notes live in the tables.
+    for e in ent.values():
+        if not e["path"].endswith(("factory/rooms.json", "items/items.json")):
+            continue
+        table = json.loads(blob[data + e["offset"]:data + e["offset"] + e["size"]].decode("utf-8"))
+        for s in table_texts(e["path"], table):
+            if CJK.search(s):
+                cnt[s] += 1
+                where[s].add(os.path.basename(e["path"]))
+    # Exports turn .tres into binary, so read the spell text from this checkout. Use the exported version.
+    for path in SPELLS:
+        with open(path, encoding="utf-8") as f:
+            for s in LIT.findall(f.read()):
+                if CJK.search(s):
+                    cnt[s] += 1
+                    where[s].add(os.path.basename(path))
     lines = ["count\tlen\tfiles\tsource\ttext"]
     for s, n in cnt.most_common():
         lines.append("%d\t%d\t%d\t%s\t%s" % (n, len(s), len(where[s]), ",".join(sorted(where[s])[:3]), s))

@@ -1,5 +1,6 @@
 extends "res://tools/verify_touch.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Book := preload("res://factory/field_guide.gd")
 const Security := Guide.SecurityGuide
 var book: Book
@@ -41,7 +42,7 @@ func check_original_pages() -> void:
 		check(kinds.has(kind), "guide missing binding: "+str(kind))
 	for entry in Guide.entries(Guide.Page.ITEMS):
 		var item = entry.item
-		if item.supply_id in Guide.Loot.Supplies.TOOLS:
+		if item.supply_id in Catalog.ids("tool"):
 			check(entry.facts["使用次数"]=="%d 次"%item.maximum_uses, "guide tool uses: "+entry.title)
 			if item.effect_fraction>0:
 				check(entry.facts["基础效果"]=="%d%%"%roundi(item.effect_fraction*100), "guide tool effect: "+entry.title)

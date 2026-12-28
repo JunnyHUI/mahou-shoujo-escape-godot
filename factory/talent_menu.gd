@@ -233,7 +233,11 @@ func _open_presets() -> void:
 	_label(preset_panel,Rect2(976,115,280,60),"当前配点",25,Art.Jade)
 	preset_list = PresetList.new()
 	_place(preset_panel,preset_list,Rect2(32,190,916,520))
-	preset_list.setup(PresetList.Presets.new(build.preset_path(),"talents"),_describe_preset)
+	var slots_file := PresetList.Presets.new(build.preset_path(),"talents")
+	slots_file.encode = Build.portable
+	# Normalise 0.04 path slots first: the list compares each slot with the current build to mark it saved.
+	for key in slots_file.entries: slots_file.entries[key] = Build.preset_data(slots_file.entries[key])
+	preset_list.setup(slots_file,_describe_preset)
 	preset_list.applied.connect(_apply_preset)
 	preset_list.refresh(build.snapshot(),build.can_save())
 	for i in 3:
@@ -434,7 +438,7 @@ func _make_spells() -> void:
 	spell_minus.accessibility_name = "退回一个额外法术栏"
 	spell_plus.accessibility_name = "兑换一个额外法术栏"
 	_label(allocation,Rect2(805,634,110,68),"基础法术",19,Style.Quiet)
-	var base := [preload("res://player/magic_bolt_spell.tres"),preload("res://player/unlock_spell.tres"),preload("res://player/perception_spell.tres")]
+	var base := [Build.BOLT,Build.UNLOCK,Build.PERCEPTION]
 	for i in 4:
 		var button := _button(allocation,Rect2(906+92*i,619,90,103),"",Callable(),false,true)
 		var caption: String = base[i].resource_name if i < base.size() else "魔力控物"
@@ -699,13 +703,14 @@ func _sync() -> void:
 		spell_names[i].add_theme_color_override("font_color", Style.Gold if on else (Style.Paper if button.toggle_mode else Color("#9692aa")))
 		button.accessibility_description = "%s　%d 个法术栏　%d 魔力　%s" % [spell.resource_name, spell.slot_cost, build.spell_cost(spell), spell.required_parts_text()]
 		if spell in [Build.TELEPORT, Build.INVISIBLE, Build.DAZZLE, Build.BLINK, Build.CALM]:
-			button.accessibility_description += ("　现身后冷却 %d 秒" if spell == Build.INVISIBLE else ("　效果结束后冷却 %d 秒" if spell == Build.CALM else "　冷却 %d 秒")) % spell.cooldown
+			button.accessibility_description += "　%s冷却 %d 秒" % [spell.cooldown_after, spell.cooldown]
 		button.accessibility_description += "\n" + build.spell_hint(spell)
 		button.accessibility_name = "%s，占用 %d 个法术栏" % [spell.resource_name, spell.slot_cost]
 		if not button.toggle_mode: button.accessibility_name += "，差 %d 栏" % missing
 	var upgraded := Build.REMOTE in build.loadout
-	base_icons[1].texture = CommandFace.spell_texture(Build.REMOTE if upgraded else preload("res://player/unlock_spell.tres"))
-	base_names[1].text = "高级开锁术" if upgraded else "开锁术"
+	var unlock: Resource = Build.REMOTE if upgraded else Build.UNLOCK
+	base_icons[1].texture = CommandFace.spell_texture(unlock)
+	base_names[1].text = unlock.resource_name
 	base_buttons[1].accessibility_name = base_names[1].text
 	_show_hint()
 

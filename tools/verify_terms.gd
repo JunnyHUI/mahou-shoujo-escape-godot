@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Terms := preload("res://factory/terms.gd")
 const Loot := preload("res://factory_loot.gd")
 var failures:=0
@@ -207,16 +208,23 @@ func _initialize()->void:
 		check(Terms.bonus(pair[0])==Vector2i(floori(pair[0]/5.0)*300,pair[1]),"danger steps")
 	for raw in [0,3,39,40,41,100,190]:
 		check(Terms.effective(raw,true)==raw+40 and Terms.effective(raw,false)==raw,"flat hardcore danger %d"%raw)
-	check(Loot.rates(1,false,0,true,3)==Vector2i(5400,1500),"flat bonus before rounding")
-	check(Loot.rates(3,false,0,false,20)==Vector2i(6400,1600),"common floor")
+	# Danger bonuses are added to the table's own odds before the roll: the flat hardcore bonus first,
+	# then the common share is held at 2000 while the rare one keeps its 5000 cap.
+	var flat := Terms.bonus(Terms.effective(3,true))
+	var flat_rare := mini(5000,Catalog.ODDS[0][2]*100+flat.y)
+	check(Loot.rates(1,false,0,true,3)==Vector2i(clampi(Catalog.ODDS[0][1]*100+flat.x,3000,8000-flat_rare),flat_rare),"flat bonus before rounding")
+	var floor := Terms.bonus(20)
+	var floor_rare := mini(5000,Catalog.ODDS[2][2]*100+floor.y)
+	var floor_rates := Loot.rates(3,false,0,false,20)
+	check(floor_rates==Vector2i(mini(8000-floor_rare,Catalog.ODDS[2][1]*100+floor.x),floor_rare) and 10000-floor_rates.x-floor_rates.y>=2000,"common floor")
 	for tier in range(1,4):
 		for d in [0,4,5,20,40,60,80,100,Terms.danger]:
 			for hard in [false,true]:
 				var counts:=[0,0,0]
 				for i in 10000: counts[Loot.roll_rarity(tier,i/100.0,true,100,hard,d)-1]+=1
 				var extra:=Terms.bonus(d+40 if hard else d)
-				var r:=mini(5000,(Loot.ODDS[tier-1][2]+7)*100+extra.y)
-				var u:=mini(8000-r,(Loot.ODDS[tier-1][1]+4)*100+extra.x)
+				var r:=mini(5000,(Catalog.ODDS[tier-1][2]+7)*100+extra.y)
+				var u:=mini(8000-r,(Catalog.ODDS[tier-1][1]+4)*100+extra.x)
 				check(counts==[10000-r-u,u,r] and counts[0]>=2000 and counts[1]>=3000,"rates")
 	Terms.install({"buildup":1})
 	for i in 5: Terms.use("buildup")

@@ -89,6 +89,21 @@ func run() -> void:
 	var personal := menu.build.snapshot()
 	click(menu.preset_list.preset_rows[1].save)
 	check(menu.preset_list.presets.entries.slot2==personal,"talents: saving a personal slot at the same index")
+	# 0.04 marked the muscle spell with a flag instead of the id list.
+	var profile := ConfigFile.new()
+	profile.set_value("build","points",Vector3i(0,0,10))
+	profile.set_value("build","muscle",true)
+	check(profile.save(Progress.profile_path(Build.storage_path,false))==OK,"talents: write a 0.04 profile")
+	var old_profile := Build.new(false)
+	check(old_profile.loadout.map(func(spell): return spell.id)==[Build.MUSCLE.id],"talents: 0.04 muscle flag loads the muscle spell")
+	# A damaged spell list is ignored, not iterated over or guessed at.
+	for bad in [null,{"muscle_spell": true},7,"muscle_spell"]:
+		profile = ConfigFile.new()
+		profile.set_value("build","points",Vector3i(0,0,10))
+		profile.set_value("build","spells",bad)
+		check(profile.save(Progress.profile_path(Build.storage_path,false))==OK,"talents: write a damaged profile")
+		var damaged := Build.new(false)
+		check(damaged!=null and damaged.loadout.is_empty(),"talents: damaged spell list %s ignored"%[bad])
 	menu.queue_free()
 	await process_frame
 	Progress.active_preset = true
@@ -100,6 +115,29 @@ func run() -> void:
 	click(menu.preset_list.preset_rows[1].apply)
 	click(menu.save_button)
 	check(menu.is_queued_for_deletion() and Build.new().snapshot()==custom,"talents: next commits loaded build")
+	# Version 0.04 wrote file paths into preset slots. Those slots must still load and count as saved.
+	var shipped: Dictionary = custom.duplicate(true)
+	shipped.spells = shipped.spells.map(func(id): return "res://player/%s.tres" % id)
+	var cfg := ConfigFile.new()
+	cfg.set_value("talents","slot1",shipped)
+	check(cfg.save(original)==OK,"talents: write a 0.04 slot")
+	menu = Menu.new()
+	root.add_child(menu)
+	await process_frame
+	click(menu.preset_button)
+	rows = menu.preset_list.preset_rows
+	check(not rows[0].apply.disabled and rows[0].save.disabled and rows[0].save.text=="已保存","talents: 0.04 slot usable and marked as saved")
+	var read = menu.build.preset_draft(shipped)
+	check(read!=null and read.snapshot()==custom,"talents: 0.04 slot keeps the same choices")
+	tap(rows[0].rename)
+	rows[0].field.text = "旧"
+	click(rows[0].save)
+	check(cfg.load(original)==OK and cfg.get_value("talents","slot1",{}).get("spells")==shipped.spells,"talents: rewritten slot stays readable by 0.04")
+	menu.build.equip(Build.MUSCLE,false)
+	click(rows[0].apply)
+	check(menu.build.snapshot()==custom,"talents: 0.04 slot applied")
+	menu.queue_free()
+	await process_frame
 	for file in [original,Progress.profile_path(Build.storage_path),Build.new(false).preset_path()]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
 	print("TALENT PRESETS ",checks," checks ",errors," errors")

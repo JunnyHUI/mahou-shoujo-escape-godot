@@ -5,7 +5,8 @@ const Icon := preload("res://pixel_top/thin_hook.svg")
 const Options := preload("res://factory/display_options.gd")
 const Overhead := preload("res://pixel_top/foundry/thin-hook.png")
 const Height := preload("res://items/item.gd").Height
-const ROOMS := ["清洁杂物间", "包装杂物间", "员工休息室"]
+const Rooms := preload("res://factory/rooms.gd")
+static var ROOMS := Rooms.with("wall_hook")
 const Binding := preload("res://player/restraint.gd")
 # At a low hook, pointing the feet at the fixture selects the raised-leg view.
 # Turning the other way still allows shoulder assistance.

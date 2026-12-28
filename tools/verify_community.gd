@@ -47,6 +47,10 @@ func run() -> void:
 	await _click(entry)
 	var page = current_scene.get_node("CommunityMenu")
 	assert(not entry.is_visible_in_tree())
+	assert(not Options.moonlight_enabled)
+	await _click(page.find_child("moonlight1",true,false))
+	Options.settings_path = Options.settings_path
+	assert(Options.moonlight_enabled and page.notice.text == "重启后生效")
 	await _click(page.find_child("k91",true,false))
 	await _click(page.find_child("imbalance_fx1",true,false))
 	Options.settings_path = Options.settings_path
@@ -58,6 +62,8 @@ func run() -> void:
 	page = current_scene.get_node("CommunityMenu")
 	await _click(page.find_child("imbalance_fx2",true,false))
 	assert(Options.imbalance_fx == 2)
+	assert(page.find_child("moonlight1",true,false).button_pressed)
+	await _click(page.find_child("moonlight0",true,false))
 	await _click(page.find_child("k90",true,false))
 	await _click(page.find_child("imbalance_fx0",true,false))
 	var back := InputEventAction.new()
@@ -68,6 +74,7 @@ func run() -> void:
 	assert(entry.has_focus() and not current_scene.has_node("CommunityMenu"))
 	Options.settings_path = Options.settings_path
 	assert(not Options.k9_enabled and Options.imbalance_fx == 0)
+	assert(not Options.moonlight_enabled)
 	await _check_terms(false)
 	assert(Terms.valid({Terms.K9Terms.KEY:3}))
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))

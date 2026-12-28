@@ -1,11 +1,19 @@
 [gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://player/spell.gd" id="1"]
+[ext_resource type="AudioStream" path="res://factory/audio/field/unlock_spell.wav" id="2"]
 
 [resource]
 resource_name = "开锁术"
 script = ExtResource("1")
+id = "unlock_spell"
 conditions = 1
 mana_cost = 30
 cooldown = 30.0
 effect = 1
+hint = "开锁术可打开附近的房门锁和拘束具锁。高级开锁术可指定视野内的房门锁。"
+brief = "打开附近的门锁或选中的拘束具锁。"
+symbol = &"unlock"
+sound = ExtResource("2")
+voice = &"cast_unlock"
+tint = Color(1, 0.854901961, 0.541176471, 1)

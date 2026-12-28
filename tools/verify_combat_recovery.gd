@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Slots := preload("res://factory/save_slots.gd")
 var checks := 0
 var errors := 0
@@ -89,8 +90,8 @@ func play(rank: int) -> void:
 	# Both passives can be carried at once. The dagger still locks with Focus equipped.
 	for i in 4: p.inventory.remove_at(i)
 	var relics = stage.Loot.Item.Relic
-	check(p.inventory.receive(stage.Loot.relic(relics.DAGGER),1,1), "carry dagger")
-	check(p.inventory.receive(stage.Loot.relic(relics.ORB),2,1), "carry orb")
+	check(p.inventory.receive(Catalog.make(&"dagger"),1,1), "carry dagger")
+	check(p.inventory.receive(Catalog.make(&"orb"),2,1), "carry orb")
 	p._advance_cooldowns(12.0)
 	drone = encounter.units.filter(func(unit): return unit.kind == unit.Kind.DRONE).front()
 	drone.begin_chase()

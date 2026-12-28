@@ -1,11 +1,12 @@
 extends RefCounted
 
 const Skills := preload("res://player/skills.gd")
-# Stable catalog keys. Keep the order aligned with the factory tool table.
-const TOOLS := [&"saw", &"scissors", &"wire", &"oil_pack", &"knife", &"oil", &"shears", &"picks", &"spring"]
-const COMMON := [&"saw", &"scissors", &"wire", &"oil_pack"]
-const UNCOMMON := [&"knife", &"oil", &"spring", &"capsule", &"binding_key"]
-const CARDS := [&"access_档案室", &"access_监控室"]
+const Catalog := preload("res://items/catalog.gd")
+const Draw := preload("res://items/draw.gd")
+# Lists come from items.json, in file or list order.
+static var COMMON := Catalog.pool(1)
+static var UNCOMMON := Catalog.pool(2)
+const CARDS := Catalog.CARDS
 const CHOICE := &"choice"
 const COMMON_CHOICE := &"common_choice"
 const CHOICE_GROUPS := {CHOICE:2, COMMON_CHOICE:0}
@@ -22,7 +23,7 @@ static func initial() -> Dictionary:
 		"draws":0, "history":[], "santa_hat":Hat.UNCLAIMED}
 
 static func supply(id: StringName) -> bool:
-	return id in TOOLS or id in CARDS or id in [&"capsule", &"binding_key", &"master_key"]
+	return Catalog.stocks(id)
 
 static func stock_key(id: StringName, spent := 0, last_pick := false) -> String:
 	return "%s/%d" % [id,spent] + ("/last" if last_pick else "")
@@ -89,18 +90,20 @@ static func roll(data: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	data.draws += 1
 	data.five = 0 if stars == 5 else data.five + 1
 	data.four = 0 if stars == 4 else data.four + 1
-	var pool := COMMON
 	if stars == 5:
 		if _featured(data,rng): return {"stars":5,"id":CHOICE}
-		pool = Skills.RARE if rng.randi_range(0,1) == 0 else CARDS
-	elif stars == 4:
+		var gold: Array = Skills.RARE if rng.randi_range(0,1) == 0 else CARDS
+		return {"stars":5,"id":gold[rng.randi_range(0,gold.size()-1)]}
+	if stars == 4:
 		# Honor an outstanding guarantee from an older save once.
 		var tape: bool = data.tape_due or rng.randi_range(0,4) == 0
 		data.tape_due = false
-		if tape and rng.randi_range(0,1) == 0:
-			return {"stars":4,"id":COMMON_CHOICE}
-		pool = Skills.UNCOMMON if tape else UNCOMMON
-	return {"stars":stars,"id":pool[rng.randi_range(0,pool.size()-1)]}
+		if tape:
+			if rng.randi_range(0,1) == 0: return {"stars":4,"id":COMMON_CHOICE}
+			return {"stars":4,"id":Skills.UNCOMMON[rng.randi_range(0,Skills.UNCOMMON.size()-1)]}
+	# Three-star prizes and an unguaranteed four-star come from the item lists, which weigh each prize.
+	var pool: Array = COMMON if stars == 3 else UNCOMMON
+	return {"stars":stars,"id":Draw.one(pool,Catalog.weights(pool),rng)}
 
 static func grant(data: Dictionary, tapes: Dictionary, prize: Dictionary) -> void:
 	var id: StringName = prize.id

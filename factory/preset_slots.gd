@@ -4,6 +4,7 @@ const SLOTS := ["slot1","slot2","slot3"]
 const NAME_LIMIT := 20
 
 var entries := {}
+var encode := Callable()
 
 var file_path: String
 var section: String
@@ -45,7 +46,7 @@ func _commit(key: String, snapshot: Dictionary) -> bool:
 	else: next[key] = snapshot
 	var cfg := ConfigFile.new()
 	for slot in next:
-		cfg.set_value(section,slot,next[slot])
+		cfg.set_value(section,slot,encode.call(next[slot]) if encode.is_valid() else next[slot])
 	var target := ProjectSettings.globalize_path(target_path())
 	var temp := target+".%d.tmp"%OS.get_process_id()
 	if cfg.save(temp)!=OK: return false

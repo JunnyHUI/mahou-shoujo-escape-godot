@@ -119,6 +119,10 @@ func run() -> void:
 	check(stage._remote_target()==null,"standing misses a low item outside foot area")
 	actor.apply_fitted_posture(actor.Posture.CROUCHING,actor.global_position)
 	check(stage._remote_target()==common,"crouching hand contact")
+	actor.being_escorted=true
+	check(stage._remote_target()==null,"a busy action blocks the remote")
+	actor.being_escorted=false
+	check(stage._remote_target()==common,"the remote works again once the action ends")
 	ground.global_position=actor.global_position
 	actor.apply_fitted_posture(actor.Posture.SUPINE,actor.global_position)
 	check(actor.reaches_item(bag.Slot.MOUTH,common,ground.global_position,true) and stage._remote_target()==common,"supine mouth contact")
