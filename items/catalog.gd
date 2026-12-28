@@ -27,6 +27,7 @@ static var _art := _load_art()
 static var _lists := _room_lists()
 static var _homes := _room_homes()
 static var RECORDINGS := _recording_names()
+const TAPES := [Skills.COMMON,Skills.UNCOMMON,Skills.RARE]
 static var VIDEO_END: int = _table.chances.bands.tape / PERCENT
 static var MEDIA_END: int = VIDEO_END + _table.chances.bands.paper / PERCENT
 static var TOOL_START: int = MEDIA_END + _table.chances.bands.general / PERCENT
@@ -38,8 +39,7 @@ static var COMMON_MEDIA: Array = _table.chances.common_media
 
 # Independent chances for a common document and a common recording at this alert, from the points
 # above: each point gives its own row, zero past the last one.
-static func common_media(alert: int) -> Vector2:
-	var steps := COMMON_MEDIA
+static func common_media(alert: int, steps: Array = COMMON_MEDIA) -> Vector2:
 	for i in range(1, steps.size()):
 		var high: Array = steps[i]
 		if alert >= high[0]: continue

@@ -176,6 +176,7 @@ static func prepare(stage) -> void:
 	# Resumed runs always credit the profile that created them.
 	Slots.Progress.active_preset = data.get("preset",false)
 	if actor.build.progress.preset != Slots.Progress.active_preset: actor.build = actor.Talents.new()
+	stage.layout_revision = data.layout_revision
 	stage.resume_data = data
 	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
 	stage.run_seconds = data.get("run_seconds", 0.0)

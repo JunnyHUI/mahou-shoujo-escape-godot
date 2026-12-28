@@ -596,10 +596,9 @@ static func _read(file: String) -> Dictionary:
 	var data = bytes_to_var(bytes)
 	if not data is Dictionary or not data.has_all(["id","debug","time","room","seed"]):
 		return {"error":"存档不完整"}
-	if not is_same(data.get("layout_revision"),LAYOUT):
-		# Only a run from an older layout may be overwritten. Anything else may belong to a newer game.
-		var revision: Variant = data.get("layout_revision",0)
-		return _incompatible(revision is int and revision < LAYOUT)
+	var revision: Variant = data.get("layout_revision",0)
+	if not revision is int or revision < OldSaves.FIRST_LAYOUT or revision > LAYOUT:
+		return _incompatible(revision is int and revision < OldSaves.FIRST_LAYOUT)
 	if not data.id is String or data.id.length() != 32 or not data.time is String or not data.room is String:
 		return {"error":"存档信息异常"}
 	if data.get("k9") is Dictionary and data.k9.get("version") is int and data.k9.version != K9Save.VERSION:
@@ -607,9 +606,6 @@ static func _read(file: String) -> Dictionary:
 	if not K9Save.decode(data): return {"error":"存档数据异常"}
 	if not data.debug is bool or not data.seed is int or not _can_restore(data):
 		return {"error":"存档数据异常"}
-	# Only an older version wrote such a save, so the player may replace it; the file is kept aside.
-	if not data.has("scene_seed") and not OldSaves.readable():
-		return _incompatible(true)
 	if data.debug and not BuildMode.allows_tools():
 		return {"error":"无法读取调试存档"}
 	return {"data":data,"digest":digest}

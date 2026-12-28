@@ -198,16 +198,14 @@ func write_legacy() -> void:
 	file.store_buffer(Marshalls.base64_to_raw(LEGACY).decompress(LEGACY_BYTES, FileAccess.COMPRESSION_DEFLATE))
 	file.close()
 
-# A 0.04 save without a scene seed cannot be replayed once the tables moved: refused, and its file stays as it was.
-func check_refused(label: String) -> void:
-	write_legacy()
-	var hash := FileAccess.get_sha256(Slots.path(1))
-	var record := Slots.read(1)
-	check(record.get("error") == "存档版本不兼容" and record.get("incompatible", false), "%s: old save must be refused, got %s" % [label, record.get("error", "data")])
-	check(FileAccess.get_sha256(Slots.path(1)) == hash, label + ": refusing must not touch the file")
-
 func check_legacy() -> void:
-	if not OldSaves.readable(): return check_refused("legacy")
+	var old := OldSaves.new(OldSaves.FIRST_LAYOUT)
+	check(old.TAPES[0].size() == 9 and &"bolt_mastery" not in old.TAPES[0], "legacy: early tapes")
+	check(OldSaves.new(OldSaves.CREVICE_LAYOUT).TAPES[0].back() == &"bolt_mastery", "legacy: later tapes")
+	var needle := [0,1,2,[],&"",3,"",false,&"",&"",{"needle":true}]
+	var drops := [[1,Vector2.UP],[2,Vector2.ZERO],[3,Vector2.ZERO,{}],[4,Vector2.ZERO]]
+	OldSaves.move_bench_needle({"records":[needle,needle.slice(0,10),needle,needle],"ground":drops},Vector2.ZERO,Vector2.RIGHT)
+	check(drops.map(func(d): return d[1]) == [Vector2.UP,Vector2.ZERO,Vector2.ZERO,Vector2.RIGHT], "legacy: move only the bench needle")
 	write_legacy()
 	var data: Dictionary = Slots.read(1).get("data", {})
 	var stage = await reload("legacy")
@@ -231,24 +229,17 @@ func check_legacy() -> void:
 	if stage: same(before, world(stage), "legacy, saved again")
 	Loot.ROOM_STOCK = kept
 
-# Swap one weight in the loaded table, as an edited items.json would, then put the table and the answer back.
+# Both old and new saves must load even if current drop rates change.
 func check_changed_tables() -> void:
-	for names in [Skills.COMMON, Skills.UNCOMMON, Skills.RARE]: check(str(names) in OldSaves._tables(), "changed tables: recording list %s must be fingerprinted" % str(names))
-	for row in Catalog.COMMON_MEDIA: check("media %s" % str(row) in OldSaves._tables(), "changed tables: extra drop row %s must be fingerprinted" % str(row))
 	var kept_rows: Dictionary = Catalog._rows
-	var kept_answer: Variant = OldSaves._readable
 	var kept_media: Array = Catalog.COMMON_MEDIA
-	var media: Array = kept_media.duplicate(true)
-	media[0][1] += 100
-	Catalog.COMMON_MEDIA = media
-	OldSaves._readable = null
-	check_refused("changed extra drops")
+	Catalog.COMMON_MEDIA = kept_media.duplicate(true)
+	Catalog.COMMON_MEDIA[0][1] += 100
+	Catalog._rows = kept_rows.duplicate(true)
+	Catalog._rows[&"saw"]["weight"] += 1
+	await check_legacy()
 	Catalog.COMMON_MEDIA = kept_media
-	var tilted: Dictionary = kept_rows.duplicate(true)
-	tilted[&"saw"]["weight"] += 1
-	Catalog._rows = tilted
-	OldSaves._readable = null
-	check_refused("changed tables")
+	Catalog._rows = kept_rows
 	# A damaged old save is still reported as damaged.
 	var damaged := State.capture(await start(11))
 	damaged.erase("scene_seed")
@@ -256,18 +247,6 @@ func check_changed_tables() -> void:
 	damaged.world.boxes[0] = 1
 	Slots._write_temp(Slots.path(2), damaged)
 	check(Slots.read(2).get("error") == "存档数据异常", "changed tables: damaged old save")
-	# Saves that list their own stock are not affected. The refused run can be replaced, and its file is kept.
-	var stage = await start(11)
-	var before := world(stage)
-	var old := FileAccess.get_sha256(Slots.path(1))
-	check(Slots.write(1, State.capture(stage)), "changed tables: write")
-	var folder := Slots.path(1).get_base_dir()
-	var aside := _aside_of(Slots.path(1))
-	check(aside.any(func(name): return FileAccess.get_sha256(folder.path_join(name)) == old), "changed tables: old file lost")
-	stage = await reload("changed tables, new format")
-	if stage: same(before, world(stage), "changed tables, new format")
-	Catalog._rows = kept_rows
-	OldSaves._readable = kept_answer
 
 func check_layout() -> void:
 	var data := State.capture(await start(11))
@@ -278,7 +257,7 @@ func check_layout() -> void:
 		Slots._write_temp(Slots.path(1), saved)
 		var hash := FileAccess.get_sha256(Slots.path(1))
 		var record := Slots.read(1)
-		if is_same(revision, data.layout_revision): check(record.has("data"), "layout: current revision")
+		if revision is int and revision >= OldSaves.FIRST_LAYOUT and revision <= data.layout_revision: check(record.has("data"), "layout: current revision")
 		else: check(record.get("error") == "存档版本不兼容" and record.get("incompatible", false), "layout: %s must be refused, got %s" % [revision, record.get("error", "data")])
 		check(FileAccess.get_sha256(Slots.path(1)) == hash, "layout: reading must not touch the file")
 
@@ -287,8 +266,8 @@ func check_overwrite() -> void:
 	var data := State.capture(await start(11))
 	var current: int = data.layout_revision
 	var cases := {
-		"older layout": [func(saved): saved.layout_revision = current - 1, true],
-		"older layout, K9 version": [func(saved): saved.layout_revision = current - 1; saved.k9 = {"version": K9Save.VERSION + 1}, true],
+		"older layout": [func(saved): saved.layout_revision = OldSaves.FIRST_LAYOUT - 1, true],
+		"older layout, K9 version": [func(saved): saved.layout_revision = OldSaves.FIRST_LAYOUT - 1; saved.k9 = {"version": K9Save.VERSION + 1}, true],
 		"first layout": [func(saved): saved.layout_revision = 1, true],
 		"no layout": [func(saved): saved.erase("layout_revision"), true],
 		"newer layout": [func(saved): saved.layout_revision = current + 1, false],
@@ -386,7 +365,7 @@ func run() -> void:
 	await create_timer(0.5).timeout
 	OS.remove_logger(faults)
 	check(faults.count == 0, "%d script errors" % faults.count)
-	print("SAVE STOCK %d checks %d errors, legacy saves %s" % [checks, errors, "readable" if OldSaves.readable() else "refused"])
+	print("SAVE STOCK %d checks %d errors" % [checks, errors])
 	quit(int(errors > 0))
 
 # Runs on every quit, passed or failed.

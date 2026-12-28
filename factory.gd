@@ -37,11 +37,10 @@ var hardcore := false
 var drop_rng := RandomNumberGenerator.new()
 const Vaults := preload("res://factory/vaults.gd")
 # Read through the stage under this name, here and in the online branch.
-const layout_revision := MapFloor.LAYOUT_REVISION
+var layout_revision := MapFloor.LAYOUT_REVISION
 var needle_home:Vector2
 var _pickup_scan := 0.0
 # Unused here. The online branch still sets it.
-var prior_duct: Array
 var resume_data := {}
 @export var debug_factory:=false:
 	set(value): debug_factory = value and preload("res://factory/build_mode.gd").allows_tools()
@@ -105,7 +104,10 @@ func _enter_tree()->void:
 		if furnishing[0]=="sewing-bench":
 			# Keep the pickup ray outside the bench collider and away from the stool below.
 			var half_width:float=floor_plan.active_plan.furniture_sizes["sewing-bench"][0]*MapFloor.PLAN_SCALE*0.5
-			needle_home=MapFloor.world(furnishing[1],furnishing[2])+Vector2.RIGHT*(half_width+1.0)
+			var bench := MapFloor.world(furnishing[1],furnishing[2])
+			needle_home=bench+Vector2.RIGHT*(half_width+1.0)
+			if layout_revision == OldSaves.FIRST_LAYOUT and not resume_data.has("scene_seed"):
+				OldSaves.move_bench_needle(resume_data.items,bench+Vector2(8,4)*MapFloor.PLAN_SCALE,needle_home)
 		if furnishing[0]=="cot":
 			var cot:Actor.Bed=$Equipment/CellOneBed
 			cot.position=MapFloor.world(furnishing[1],furnishing[2])
@@ -226,10 +228,11 @@ func _ready()->void:
 			if prop.kind=="safe" and not debug_factory:
 				prop.door.open_changed.connect($PatrolEncounter.safe_opened.bind(prop))
 			prop.door.lock_changed.connect(perception.survey_changed.emit)
-	# A save lists its own stock. Saves written by 0.04 lack the scene seed and replay the rolls.
+	# A save lists its own stock. Saves from 0.03 and 0.04 lack the scene seed and replay the rolls.
 	var stocked:=resume_data.has("scene_seed")
 	if not stocked:
-		Loot.populate(containers,card_rooms,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore,run_seed)
+		var rules = Catalog if resume_data.is_empty() else OldSaves.new(layout_revision)
+		Loot.populate(containers,card_rooms,debug_factory,player.build.skill(&"luck")>=3,initial_alert,hardcore,run_seed,rules)
 	for box in containers:
 		for item in box.loot:item.apply_pick_limit(player.build.points.y)
 		_initial_stock[box]=box.loot.duplicate()
@@ -673,7 +676,8 @@ func _scatter_environment(plan:Dictionary)->FloorAccess:
 	for site:Array in $Floor.service_sites():
 		blocked.append(Rect2(MapFloor.world(site[0],site[1])-Vector2(14,8),Vector2(28,16)))
 	var hook_sites := ThinHook.wall_sites($Floor, blocked)
-	_scatter_crevices(plan,access,hook_sites)
+	if layout_revision >= OldSaves.CREVICE_LAYOUT:
+		_scatter_crevices(plan,access,hook_sites)
 	_scatter_hooks(blocked,hook_sites)
 	_scatter_ducts(plan,blocked)
 	# Expand each obstacle once. Keep candidate order stable for seeded placement.

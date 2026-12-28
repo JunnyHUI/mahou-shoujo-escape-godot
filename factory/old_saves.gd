@@ -1,54 +1,119 @@
 extends RefCounted
 
-# Only for saves written by 0.04. They carry no scene seed and no list of their stock, so loading one
-# replays the box rolls from its seed. That gives the saved items back only while the tables those rolls read are as
-# 0.04 shipped them. Once they are not, the save is refused and its file is left alone.
+# Runs from 0.03 and 0.04 saved ordered item references but no initial
+# stock. Only their first load replays these immutable draw inputs.
+const FIRST_LAYOUT := 20
+const SPRING_LAYOUT := 21
+const CREVICE_LAYOUT := 22
+const MEDIA_LAYOUT := 23
 const Catalog := preload("res://items/catalog.gd")
-const Rooms := preload("res://factory/rooms.gd")
-const Skills := preload("res://player/skills.gd")
-# Fingerprint of those tables as 0.04 shipped them. 0.04 drew evenly, which the fingerprint records as weight 1000
-# on every drawn row.
-const TABLES_004 := "e24cd5fbba921f3da9303e37d7e22e675bc7ece13a53dc3f69dc5b4ed2162bdd"
+const VIDEO_END := 12
+const MEDIA_END := 35
+const TOOL_START := 84
+const ODDS := [[69,30,1],[57,40,3],[35,55,10]]
+const PLACEMENT_WEIGHTS := [[80,19,1],[57,40,3],[35,55,10]]
+const COMMON_MEDIA := [[0,1000,1500],[20,800,1200],[40,500,800],[70,0,0]]
+const RECORDINGS := [
+	[&"home",&"swift",&"eye",&"sense",&"reserve",&"breath",&"blade",&"power",&"plumber",&"bolt_mastery"],
+	[&"affinity",&"current",&"focus",&"stride",&"patience",&"wave",&"balance",&"projection"],
+	[&"toes",&"endurance",&"lucid",&"pyramid",&"contortion",&"luck",&"speaker",&"ecstasy",&"firearms"],
+]
+const NO_CARD := ["员工休息室"]
+const ROOM_STOCK := {
+	"旧工具间":Vector3i(5,5,55),
+	"监控室":Vector3i(40,25,0),
+	"档案室":Vector3i(15,70,0),
+	"零件库":Vector3i(5,10,50),
+	"机体装配间":Vector3i(8,22,35),
+	"束具加工间":Vector3i(5,20,45),
+	"试制间":Vector3i(12,35,20),
+	"机体测试间":Vector3i(20,40,5),
+	"整机测试间":Vector3i(20,40,5),
+	"退件库":Vector3i(5,40,15),
+	"暂存间":Vector3i(5,30,15),
+	"发货间":Vector3i(5,40,15),
+	"清洁杂物间":Vector3i(4,6,55),
+	"包装杂物间":Vector3i(5,35,20),
+	"员工休息室":Vector3i(35,0,10),
+	"旧件间":Vector3i(5,20,40),
+}
+const TOOLS := {
+	"旧工具间":[[&"saw", &"wire"], [&"knife", &"spring"], [&"picks"]],
+	"监控室":[[&"scissors"], [&"knife"], [&"picks"]],
+	"档案室":[[&"scissors"], [&"knife"], [&"picks"]],
+	"零件库":[[&"wire", &"oil_pack"], [&"knife", &"spring"], [&"picks"]],
+	"机体装配间":[[&"saw", &"oil_pack"], [&"knife", &"oil", &"spring"], [&"picks"]],
+	"束具加工间":[[&"scissors"], [&"oil", &"spring"], [&"shears"]],
+	"试制间":[[&"scissors"], [&"oil", &"spring"], [&"shears", &"picks"]],
+	"机体测试间":[[&"wire"], [&"oil"], [&"picks"]],
+	"整机测试间":[[&"wire"], [&"oil"], [&"picks"]],
+	"退件库":[[&"saw", &"wire"], [&"knife", &"spring"], [&"picks"]],
+	"暂存间":[[&"scissors", &"oil_pack"], [&"knife"], [&"shears"]],
+	"发货间":[[&"scissors"], [&"knife"], [&"shears"]],
+	"清洁杂物间":[[&"oil_pack"], [&"oil", &"spring"], [&"picks"]],
+	"包装杂物间":[[&"scissors"], [&"knife"], [&"shears"]],
+	"员工休息室":[[&"scissors"], [&"knife"], [&"shears"]],
+	"旧件间":[[&"saw", &"wire"], [&"knife", &"spring"], [&"picks"]],
+}
+const PAPERS := {
+	"旧工具间":[[&"shift"], [&"service"], [&"overhaul"]],
+	"监控室":[[&"shift"], [&"service"], [&"overhaul"]],
+	"档案室":[[&"packing", &"returns", &"work_order", &"test_order", &"shift"], [&"test", &"inspection", &"ledger", &"service"], [&"drone", &"latch", &"shipping", &"overhaul"]],
+	"零件库":[[&"work_order"], [&"ledger"], [&"overhaul"]],
+	"机体装配间":[[&"work_order"], [&"service"], [&"drone"]],
+	"束具加工间":[[&"work_order"], [&"inspection"], [&"latch"]],
+	"试制间":[[&"work_order"], [&"inspection"], [&"latch"]],
+	"机体测试间":[[&"test_order"], [&"test"], [&"drone"]],
+	"整机测试间":[[&"test_order"], [&"test"], [&"drone"]],
+	"退件库":[[&"returns"], [&"ledger"], [&"shipping"]],
+	"暂存间":[[&"packing"], [&"ledger"], [&"shipping"]],
+	"发货间":[[&"packing"], [&"ledger"], [&"shipping"]],
+	"清洁杂物间":[[&"shift"], [&"service"], [&"overhaul"]],
+	"包装杂物间":[[&"packing"], [&"ledger"], [&"shipping"]],
+	"旧件间":[[&"returns"], [&"ledger"], [&"overhaul"]],
+}
 
-# Worked out once; null until then.
-static var _readable: Variant = null
+# Only the original pickup on the old workbench moved. A dropped or thrown needle stays put.
+static func move_bench_needle(items: Dictionary, old_home: Vector2, new_home: Vector2) -> void:
+	for drop in items.ground:
+		if drop.size() != 2 or not drop[1].is_equal_approx(old_home): continue
+		var record: Array = items.records[drop[0]-1]
+		if record.size() > 10 and record[10].get("needle",false):
+			drop[1] = new_home
+			return
 
-static func readable() -> bool:
-	if _readable == null: _readable = _tables().sha256_text() == TABLES_004
-	return _readable
+var layout: int
+var TAPES: Array
 
-# The tables populate() reads, in file order: bands, both odds rows and the extra drop rows, every item's id/kind/
-# rarity/weight/share/once, every room's role/stock/tools/papers/no_card, and the recording lists in player/skills.gd.
-# Names, notes, uses, effect, time, base, art and star_pool are not read by the replay, so tuning them leaves
-# old saves readable.
-# The wording of these lines is part of the fingerprint: changing it, even without changing the values, refuses
-# every 0.04 save without a scene seed. To change it, recompute TABLES_004 on the tables of cf29093.
-static func _tables() -> String:
-	var lines := PackedStringArray()
-	var chances: Dictionary = Catalog._table.get("chances", {})
-	var bands: Dictionary = chances.get("bands", {})
-	lines.append("bands %s %s %s %s" % [bands.get("tape"), bands.get("paper"), bands.get("general"), bands.get("tool")])
-	for row_name in ["rarity", "placement"]:
-		for row in chances.get(row_name, []): lines.append("%s %s" % [row_name, str(row)])
-	for row in Catalog.COMMON_MEDIA: lines.append("media %s" % str(row))
-	for id: StringName in Catalog._rows:
-		var row: Dictionary = Catalog._rows[id]
-		# Missing fields still print: weight "-", share 0 and once false.
-		lines.append("item %s %s %s %s %s %s" % [id, row.get("kind", ""), row.get("rarity", 0),
-			row.get("weight", "-"), row.get("share", 0), row.get("once", false)])
-	for room: String in Rooms._table:
-		var info := Rooms.info(room)
-		# A missing stock field keeps the room out of ROOM_STOCK, which is not the same as a zero stock.
-		var stock = info.get("stock")
-		var kept := "stock -"
-		if stock is Dictionary: kept = "stock %s %s %s" % [stock.get("tape"), stock.get("paper"), stock.get("tool")]
-		lines.append("room %s %s %s tools %s papers %s no_card %s" % [room, info.get("role", ""), kept,
-			str(info.get("tools", [])), str(info.get("papers", [])), info.has("no_card")])
-	# Tapes are picked from these by position, so order counts too.
-	lines.append("common %s" % str(Skills.COMMON))
-	lines.append("uncommon %s" % str(Skills.UNCOMMON))
-	lines.append("rare %s" % str(Skills.RARE))
-	return "\n".join(lines)
+func _init(revision: int) -> void:
+	layout = revision
+	TAPES = RECORDINGS.duplicate()
+	if layout < CREVICE_LAYOUT:
+		TAPES[0] = RECORDINGS[0].slice(0,-1) # Before bolt mastery.
+
+func local(kind: String, room: String, rarity: int) -> Array:
+	var groups: Array = (PAPERS if kind == "paper" else TOOLS).get(room, [])
+	var pool: Array = [] if groups.is_empty() else groups[rarity-1]
+	if layout < SPRING_LAYOUT and kind == "tool" and rarity == 2:
+		pool = pool.filter(func(id): return id != &"spring")
+		if pool.is_empty(): return [&"knife", &"oil"]
+	return pool
+
+func common_media(alert: int) -> Vector2:
+	return Catalog.common_media(alert, COMMON_MEDIA) if layout >= MEDIA_LAYOUT else Vector2.ZERO
+
+func weights(_list: Array) -> Array:
+	# Empty weights select the equal-weight path, preserving RNG calls.
+	return []
+
+func general_at(rarity: int, offset: int) -> StringName:
+	if offset < 0: return &""
+	if rarity == 2 and offset < 39: return &"capsule" if offset < 22 else &"binding_key"
+	if rarity == 3 and offset < 24: return &"orb" if offset < 12 else &"dagger"
+	return &""
+
+func once(id: StringName) -> bool:
+	return id in [&"orb", &"dagger"]
 
 # Their scenery continued the stream that had just stocked the boxes. Return the seed that puts the shared
 # generator at that point, so the run can be saved again with a scene seed.

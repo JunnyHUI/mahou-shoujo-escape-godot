@@ -325,6 +325,16 @@ func snapshot() -> Dictionary:
 		"spells":loadout.map(func(spell): return spell.id), "sensitivity":sites
 	}
 
+# The 0.04 profile and presets compare the whole dictionary. Keep their
+# original wire format even if an asset moves. Run saves use the bare id.
+static func portable(data: Dictionary) -> Dictionary:
+	if not data.get("spells") is Array: return data
+	var result := data.duplicate()
+	result.spells = data.spells.map(func(saved):
+		var spell := _spell_of(saved)
+		return "res://player/%s.tres" % spell.id if spell else saved)
+	return result
+
 static func _config(data: Dictionary) -> ConfigFile:
 	var cfg := ConfigFile.new()
 	for key in data:
@@ -361,7 +371,7 @@ func preset_path() -> String:
 
 func save() -> bool:
 	if not can_save(): return false
-	var cfg := _config(snapshot())
+	var cfg := _config(portable(snapshot()))
 	if cfg.save(Progress.profile_path(storage_path,progress.preset)) != OK:
 		push_warning("Could not save talent settings.")
 		return false

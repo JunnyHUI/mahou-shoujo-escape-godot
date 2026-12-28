@@ -132,7 +132,7 @@ func run() -> void:
 	tap(rows[0].rename)
 	rows[0].field.text = "旧"
 	click(rows[0].save)
-	check(cfg.load(original)==OK and cfg.get_value("talents","slot1",{}).get("spells")==custom.spells,"talents: rewritten slot stores ids")
+	check(cfg.load(original)==OK and cfg.get_value("talents","slot1",{}).get("spells")==shipped.spells,"talents: rewritten slot stays readable by 0.04")
 	menu.build.equip(Build.MUSCLE,false)
 	click(rows[0].apply)
 	check(menu.build.snapshot()==custom,"talents: 0.04 slot applied")

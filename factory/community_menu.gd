@@ -46,6 +46,10 @@ func _ready() -> void:
 	_section(column,"k9","K9 收押","@xinghuozhong",Paw,
 		"新增前后爪套、尾巴和爬行动作。警戒越高，配发的装备越强。\n启用后，在「特别收押条例」的「收押规格」里选择 K9 档位。",
 		["关闭","启用"],int(Options.k9_enabled))
+	if preload("res://factory/build_mode.gd").allows_tools():
+		_section(column,"moonlight","月光工坊","@cjw28166 · @Annywer",Night.Gold,
+			"重启后按 F10 管理本地模组，或连接模组市场。\n模组会在电脑上运行代码，请只安装你信任的模组。",
+			["关闭","启用"],int(Options.moonlight_enabled))
 	choices.imbalance_fx.get_pressed_button().grab_focus()
 	Style.reveal(panel)
 
@@ -56,7 +60,7 @@ func _section(column: Control, key: String, title: String, author: String, tint:
 	column.add_child(card)
 	card.draw.connect(func():
 		Night.wash(card,Rect2(2,2,300,172),Color(tint,.09),Color(tint,0))
-		_emblem(card,Vector2(70,84),tint,key=="k9")
+		_emblem(card,Vector2(70,84),tint,key)
 	)
 	var heading := Style.label(title,27,tint,true)
 	heading.position = Vector2(140,21)
@@ -88,13 +92,20 @@ func _section(column: Control, key: String, title: String, author: String, tint:
 		button.add_theme_color_override("font_pressed_color",Night.Ink)
 		button.add_theme_color_override("font_hover_pressed_color",Night.Ink)
 		button.pressed.connect(func():
-			notice.text = "" if Options.store_option("community",key,i) else "设置仅本次生效　"
+			if Options.store_option("community",key,i):
+				notice.text = "重启后生效" if key == "moonlight" else ""
+			else:
+				notice.text = "设置未保存" if key == "moonlight" else "设置仅本次生效　"
 		)
 		card.add_child(button)
 
-func _emblem(c: Control, p: Vector2, tint: Color, paw: bool) -> void:
+func _emblem(c: Control, p: Vector2, tint: Color, key: String) -> void:
 	Night.orbit(c,p,43,tint)
-	if paw:
+	if key == "moonlight":
+		c.draw_circle(p,25,tint,true,-1,true)
+		c.draw_circle(p+Vector2(10,-8),22,Color("#222a40"),true,-1,true)
+		Style.spark(c,p+Vector2(14,-9),10,tint)
+	elif key == "k9":
 		for v in [Vector2(-19,-5),Vector2(-7,-15),Vector2(7,-15),Vector2(19,-5)]:
 			c.draw_circle(p+v,5.8,tint,true,-1,true)
 		for v in [Vector2(-8,12),Vector2(8,12),Vector2(0,5)]:

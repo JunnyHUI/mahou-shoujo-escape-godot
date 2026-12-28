@@ -40,7 +40,9 @@ const Credits := [
 	["@xinghuozhong", "K9 收押模组"],
 	["@Mitki-code", "郊狼与负鼠设备联动"],
 	["@slimelu", "反馈结算、存读档和巡逻问题，提出资源优化建议"],
-	["@XyTT2N2bTc", "修复口部状态、安检与呼吸法，反馈简介乱码"],
+	["@XyTT2N2bTc", "口部状态、安检与呼吸法修复，房间、法术和物品配置"],
+	["@cjw28166", "月光工坊模组管理器"],
+	["@Annywer", "月光工坊原版框架与模组格式"],
 ]
 var credits_view := ColorRect.new()
 var more := Button.new()
@@ -249,6 +251,7 @@ func _ready() -> void:
 	_add_community()
 	_make_navigation()
 	$Menu/Credits.resized.connect(_layout_corners)
+	$Menu/Language.resized.connect(_layout_corners)
 	$Menu/Outfit.resized.connect(_layout_corners)
 	resized.connect(_layout_corners)
 	_layout_corners()

@@ -35,4 +35,3 @@ static func _with_role(role: String) -> String:
 		if _table[room].get("role") == role: return room
 	push_error("No room with role " + role)
 	return ""
-

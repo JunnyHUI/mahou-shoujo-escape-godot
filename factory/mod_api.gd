@@ -1,6 +1,6 @@
 extends Node
 
-# Only an explicit, local entry point. The framework owns discovery of its mods.
+# A local override takes precedence over the bundled workshop.
 const Mode := preload("res://factory/build_mode.gd")
 const Build := preload("res://player/talent_build.gd")
 const Slots := preload("res://factory/save_slots.gd")
@@ -17,6 +17,9 @@ func _ready() -> void:
 		if arg.begins_with(PREFIX):
 			_start.call_deferred(arg.trim_prefix(PREFIX))
 			return
+	if preload("res://factory/display_options.gd").moonlight_enabled:
+		_attach.call_deferred(load("res://mods/modforge/moonlight/entry.gd"))
+		return
 	queue_free()
 
 func _start(path: String) -> void:
@@ -35,6 +38,9 @@ func _start(path: String) -> void:
 		push_warning("ModForge entry must extend Node")
 		queue_free()
 		return
+	_attach(entry)
+
+func _attach(entry: GDScript) -> void:
 	var core: Node = entry.new()
 	core.name = "ModForge"
 	add_child(core)

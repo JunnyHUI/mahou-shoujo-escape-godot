@@ -25,13 +25,13 @@
 
 通用物品的行为和存档写法在代码里：加一件要改 `factory/save_items.gd` 的存与读回；特殊行为的开关在 `items/catalog.gd`，新增存档标记的还要在 `factory/save_slots.gd` 加校验。
 
-改概率（含额外掉落表）、权重或参与抽取的名单（包括加物品、录像带名单 `player/skills.gd`）后，0.04 写出、没有 `scene_seed` 的存档会自动显示「存档版本不兼容」，文件不动；读入后再存过一次的档和之后版本存的档不受影响，不必改代码。
+0.03 和 0.04 的旧局没有初始库存清单，首次读档按 `factory/old_saves.gd` 冻结的历史名单和概率还原，重新存档后保存清单。新内容只改当前配置。改动抽取逻辑后运行 `tools/verify_save_stock.gd`，核对旧档和修改权重后的读档。
 
 改完用 Godot 无头运行 `--script res://tools/verify_items.gd`，退出码 0 且日志无 ERROR 为通过。
 
 ## 法术数据
 
-每个法术自己的数据与说明只写在它自己的 `player/*_spell.tres`，说明里的数字写成 `{字段名}`；技能各级的说明在 `player/skills.gd`，随技能等级变化的法术提示在 `player/talent_build.gd` 的 `spell_hint()`，同时讲到几个法术的说明在 `factory/guide_catalog.gd` 与 `factory/guide_help.gd`；名册在 `player/talent_build.gd`。存档记的是法术 `id`，发布后不得改名。改完用 Godot 无头运行 `--script res://tools/verify_spells.gd`，退出码 0 且日志无 ERROR 为通过。
+每个法术自己的数据与说明只写在它自己的 `player/*_spell.tres`，说明里的数字写成 `{字段名}`；技能各级的说明在 `player/skills.gd`，随技能等级变化的法术提示在 `player/talent_build.gd` 的 `spell_hint()`，同时讲到几个法术的说明在 `factory/guide_catalog.gd` 与 `factory/guide_help.gd`；名册在 `player/talent_build.gd`。局内存档使用法术 `id`，发布后不得改名。天赋配置和预设文件沿用 0.04 路径格式。改完用 Godot 无头运行 `--script res://tools/verify_spells.gd`，退出码 0 且日志无 ERROR 为通过。
 
 ## 翻译维护
 
