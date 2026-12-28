@@ -7,6 +7,7 @@ const PERIOD := Motor.PERIOD / 1000.0
 const MIN_DELAY := 12.0
 const MAX_DELAY := 20.0
 const ACTION_PERIOD := 3.0
+const CAPACITY_PER_LEVEL := 2.0 * Motor.CAPACITY_PER_LEVEL
 const COST := 15.0
 const STAMINA := 5.0
 const FALL_RATIO := 0.1
@@ -33,9 +34,9 @@ func _init(level: int) -> void:
 	remaining = rng.randf_range(MIN_DELAY, MAX_DELAY)
 
 func set_level(level: int) -> void:
-	if capacity == Motor.CAPACITY_PER_LEVEL * level: return
+	if capacity == CAPACITY_PER_LEVEL * level: return
 	var fraction := charge / capacity if capacity > 0.0 else 1.0
-	capacity = Motor.CAPACITY_PER_LEVEL * level
+	capacity = CAPACITY_PER_LEVEL * level
 	charge = capacity * fraction
 
 func configure(alert: int) -> void:
@@ -104,6 +105,6 @@ static func valid(row: Variant, level: int) -> bool:
 	for key in [&"elapsed", &"remaining", &"activity", &"charge"]:
 		if not row.get(key) is float or not is_finite(row[key]): return false
 	if row.mode != Mode.RANDOM and (row.tier != row.mode or row.elapsed != 0.0): return false
-	return row.charge >= 0.0 and row.charge <= level * Motor.CAPACITY_PER_LEVEL \
+	return row.charge >= 0.0 and row.charge <= level * CAPACITY_PER_LEVEL \
 		and row.elapsed >= 0.0 and row.elapsed < PERIOD and row.remaining > 0.0 and row.remaining <= MAX_DELAY \
 		and row.activity >= 0.0 and row.activity < ACTION_PERIOD

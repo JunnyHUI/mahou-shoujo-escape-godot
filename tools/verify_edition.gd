@@ -231,7 +231,7 @@ func _check_rope_tools(whitebox: bool, menu) -> void:
 	var collar = body.binding_at(&"neck").shock
 	var hits := []
 	collar.add_activity(3.0,func(strength): hits.append(strength))
-	check(hits == [3] and collar.charge == 315.0, "collar triggers in both editions")
+	check(hits == [3] and collar.charge == 675.0, "collar triggers in both editions")
 	body.free()
 
 func verify() -> void:

@@ -215,7 +215,7 @@ func run():
 	hold_side(side,true,touch,true)
 	# A low-strength round can take over three more seconds before the first zone.
 	await tick(10)
-	check(collar.charge==165.0 and collar.activity<0.25,"live grip struggle triggers the shared three-second clock")
+	check(collar.charge==345.0 and collar.activity<0.25,"live grip struggle triggers the shared three-second clock")
 	p.body._remove_binding(&"neck")
 	State.Terms.install()
 	for i in 270:

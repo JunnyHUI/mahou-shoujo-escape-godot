@@ -19,8 +19,8 @@ func check_clocks() -> void:
 			unit.switch_mode(tier)
 			var cost: int = 15 * (tier + 1)
 			hits.clear()
-			unit.add_activity(120.0,hit)
-			check(hits.size()*cost==90*grade and hits.all(func(s): return s==tier+1),"full battery at each grade and tier")
+			unit.add_activity(150.0,hit)
+			check(hits.size()*cost==180*grade and hits.all(func(s): return s==tier+1),"full battery at each grade and tier")
 			check(unit.charge==0.0 and unit.activity==0.0,"no outstanding hit")
 	var c := Collar.new(4)
 	c.rng.seed = 2406
@@ -32,7 +32,7 @@ func check_clocks() -> void:
 	check(hits==[3] and c.activity==2.5 and c.remaining>=12 and c.remaining<=20,"random leaves activity intact")
 	var remaining := c.remaining
 	c.add_activity(0.5,hit)
-	check(hits==[3,3] and c.remaining==remaining and c.charge==270.0,"second hit has no cooldown")
+	check(hits==[3,3] and c.remaining==remaining and c.charge==630.0,"second hit has no cooldown")
 	c.charge = 45.0
 	c.remaining = 0.1
 	c.advance(0.1,hit)
@@ -114,7 +114,7 @@ func check_distribution() -> void:
 		if kind==Kind.SHOCK_COLLAR:
 			check(neck==item and neck.shock.switched_off and neck.shock.charge==72.0 and neck.shock.activity==2.25,"existing shock collar keeps state")
 		else:
-			check(neck!=item and neck.shock and neck.has_lock and neck.level==4 and neck.shock.charge==360 and neck.shock.strength==3,"new four-star at 90")
+			check(neck!=item and neck.shock and neck.has_lock and neck.level==4 and neck.shock.charge==720 and neck.shock.strength==3,"new four-star at 90")
 	body.free()
 
 func check_load_run() -> void:
@@ -143,7 +143,7 @@ func check_load_run() -> void:
 		var restored: Actor = current_scene.player
 		restored.set_physics_process(false)
 		var live := restored.shock_collar()
-		check(live and live.snapshot()==snapshot and live.capacity==270.0,"live save restores all clocks, grade and power")
+		check(live and live.snapshot()==snapshot and live.capacity==540.0,"live save restores all clocks, grade and power")
 		check(Terms.rank("shock_detection")==1 and Terms.danger==1,"full save restores detection")
 		await physics_frame
 
@@ -156,12 +156,12 @@ func check_snapshots(actor: Actor) -> void:
 	c.elapsed = 87.5
 	c.remaining = 2.5
 	c.activity = 2.0
-	c.charge = 165.0
+	c.charge = 525.0
 	item.charm = B.Charm.TIGHTEN
 	item.charm_elapsed = 31.0
 	var data := State._binding_state(item,{})
 	var copy := State._binding(bytes_to_var(var_to_bytes(data)))
-	check(State.Slots._valid_bindings({},{NECK:data}) and copy.shock.snapshot()==c.snapshot() and copy.shock.capacity==360.0,"serialized independent clocks and charge")
+	check(State.Slots._valid_bindings({},{NECK:data}) and copy.shock.snapshot()==c.snapshot() and copy.shock.capacity==720.0,"serialized independent clocks and charge")
 	var worn := body.inspection_snapshot()
 	var snapshot := c.snapshot()
 	c.advance(4.0,func(_s): pass)
@@ -172,7 +172,7 @@ func check_snapshots(actor: Actor) -> void:
 	body.restore_missing(worn)
 	var restored := body.binding_at(NECK)
 	check(restored.shock.snapshot()==snapshot and restored.charm==B.Charm.TIGHTEN and restored.charm_elapsed==31,"inspection restores collar and charm")
-	for pair in [["charge",-1.0],["charge",361.0],["charge",NAN],["mode",4],["tier",-1],["elapsed",90.0],["activity",3.0],["remaining",0.0],["remaining",INF],["switched_off",1],["rng",false]]:
+	for pair in [["charge",-1.0],["charge",721.0],["charge",NAN],["mode",4],["tier",-1],["elapsed",90.0],["activity",3.0],["remaining",0.0],["remaining",INF],["switched_off",1],["rng",false]]:
 		var bad := data.duplicate(true)
 		bad.shock[pair[0]] = pair[1]
 		check(not State.Slots._valid_bindings({},{NECK:bad}),"reject malformed state "+pair[0])
@@ -201,7 +201,7 @@ func check_equipment(actor: Actor) -> void:
 	var body := actor.body
 	var c := equip(actor)
 	var item := body.binding_at(NECK)
-	check(item.level==4 and c.capacity==360 and c.strength==3 and not actor.has_motors(),"separate device outside motor slots")
+	check(item.level==4 and c.capacity==720 and c.strength==3 and not actor.has_motors(),"separate device outside motor slots")
 	check(B.TYPES[item.kind].maximum==60 and item.initial_for(Method.STRUGGLE)==B.new(Kind.COLLAR).initial_for(Method.STRUGGLE),"ordinary collar base durability")
 	check(not item.allows(Method.STRUGGLE) and not item.allows(Method.SLIP) and item.allows(Method.UNTIE),"normal collar actions")
 	check(body.add_lock(NECK) and item.allows(Method.KEY) and item.allows(Method.PICK) and item.allows(Method.CUT) and not body.take_off(NECK),"lock prevents hand removal only")
@@ -218,14 +218,14 @@ func check_equipment(actor: Actor) -> void:
 	sheet.trial.button_pressed=true
 	check(sheet.shock_mode.is_visible_in_tree() and sheet.shock_mode.selected==Mode.HIGH,"whitebox intensity selector in neck tab")
 	c.charge = 44.4
-	check(not c.ready and sheet.shock_meter._details().contains("44.4/360"),"fractional battery is not rounded up to another high hit")
+	check(not c.ready and sheet.shock_meter._details().contains("44.4/720"),"fractional battery is not rounded up to another high hit")
 	c.charge = c.capacity
 	sheet.shock_mode.item_selected.emit(Mode.RANDOM)
-	check(c.mode==Mode.RANDOM and sheet.shock_meter._details().contains("360/360"),"whitebox and focus readout")
+	check(c.mode==Mode.RANDOM and sheet.shock_meter._details().contains("720/720"),"whitebox and focus readout")
 	sheet.trial.button_pressed=false
 	sheet._close()
 	var facts := Guide.binding_facts(item)
-	check(facts.has("初始耐久") and facts["电量上限"]=="360","catalog retains both tracks")
+	check(facts.has("初始耐久") and facts["电量上限"]=="720","catalog retains both tracks")
 	item.charm = B.Charm.TRACK
 	c.switched_off = true
 	var saved := c.snapshot()
@@ -237,10 +237,10 @@ func check_equipment(actor: Actor) -> void:
 	paused = true
 	actor.advance_condition(1.0)
 	paused = false
-	check(c.remaining==0.5 and c.charge==360.0,"paused inspector stops shock clocks")
+	check(c.remaining==0.5 and c.charge==720.0,"paused inspector stops shock clocks")
 	c.charge = 180.0
 	body.apply_belt_preset(false)
-	check(c.capacity==180 and c.charge==90 and c.remaining==0.5,"changing grade keeps charge fraction and clock")
+	check(c.capacity==360 and c.charge==90 and c.remaining==0.5,"changing grade keeps charge fraction and clock")
 	check(item.charm==B.Charm.NONE and State.Slots._valid_bindings({},{NECK:State._binding_state(item,{})}),"downgrade preserves a valid charm pool")
 	body.apply_belt_preset(false,true)
 	check(body.unlock(NECK) and body.take_off(NECK) and not actor.shock_collar(),"unlock then remove")
@@ -256,15 +256,15 @@ func check_equipment(actor: Actor) -> void:
 	var patrol = current_scene.get_node("PatrolEncounter")
 	patrol.alert.value = 25
 	patrol._recharge_for_custody()
-	check(c.charge==180 and c.switched_off,"minimum recharge while disabled")
+	check(c.charge==360 and c.switched_off,"minimum recharge while disabled")
 	patrol.alert.value = 80
 	patrol._recharge_for_custody()
-	check(c.charge==288 and c.switched_off,"80 percent custody charge")
+	check(c.charge==576 and c.switched_off,"80 percent custody charge")
 	patrol.alert.value = 0
 	patrol._recharge_for_custody()
-	check(c.charge==288,"top-up never lowers charge")
+	check(c.charge==576,"top-up never lowers charge")
 	actor.recharge_equipment(true)
-	check(c.charge==360 and not c.switched_off,"inspection recharges and restarts")
+	check(c.charge==720 and not c.switched_off,"inspection recharges and restarts")
 	var rng := RandomNumberGenerator.new()
 	c.switch_mode(Mode.LOW)
 	check(actor.apply_remote(true,rng) and c.switched_off,"collar-only shutdown")
@@ -299,7 +299,7 @@ func check_effects(actor: Actor) -> void:
 	c.remaining = 0.5
 	actor._monitor_run(50.0,true,0.5)
 	actor._advance_collar(0.5)
-	check(c.charge==270 and actor.stamina==stamina-30 and actor.pleasure.value==6 and is_equal_approx(actor.balance.added,actor.fall_limit()*0.6),"two fully independent high hits")
+	check(c.charge==630 and actor.stamina==stamina-30 and actor.pleasure.value==6 and is_equal_approx(actor.balance.added,actor.fall_limit()*0.6),"two fully independent high hits")
 	check(c.flash>0.0,"discharge lamp")
 	reset_actor(actor)
 	actor.pleasure.apply_mark()
@@ -347,7 +347,7 @@ func check_support(actor: Actor) -> void:
 	c.remaining = 0.5
 	actor._advance_collar(0.5)
 	check(actor.has_back_support() and actor.balance.added==0 and not actor.balance.checking(),"wall prevents fall load")
-	check(actor.stamina==start-15 and actor.pleasure.value==3 and c.charge==315,"support leaves all other effects intact")
+	check(actor.stamina==start-15 and actor.pleasure.value==3 and c.charge==675,"support leaves all other effects intact")
 	actor.body._remove_binding(NECK)
 	wall.queue_free()
 	await physics_frame
@@ -366,7 +366,7 @@ func check_effort(actor: Actor) -> void:
 	actor._monitor_run(40.0,false,1.0)
 	actor._prepare_hop(1.0,50,true,1.0,0.05)
 	actor._cancel_windup()
-	check(c.activity==0 and c.charge==360,"idle, walking, windup and default escape effort ignored")
+	check(c.activity==0 and c.charge==720,"idle, walking, windup and default escape effort ignored")
 	actor._monitor_run(20.0,true,1.0)
 	actor._advance_collar(2.0)
 	check(c.activity==1.0,"stopping keeps sprint time")
@@ -413,7 +413,7 @@ func check_effort(actor: Actor) -> void:
 	check(escape.start(SLOT,Method.SLIP),"loose slip channel")
 	escape.advance(0.4)
 	escape.cancel()
-	check(is_zero_approx(c.activity) and c.charge==345.0,"mixed activity pays exactly once at three seconds")
+	check(is_zero_approx(c.activity) and c.charge==705.0,"mixed activity pays exactly once at three seconds")
 	check(escape.start(SLOT,Method.UNTIE),"ordinary hand removal")
 	escape.advance(0.2)
 	escape.cancel()
@@ -446,7 +446,7 @@ func check_live_balance(actor: Actor) -> void:
 	if actor.escape.balance:
 		actor.escape.balance.press(actor.escape.balance.active_side,true)
 		trial._advance_round(0.1)
-		check(c.charge==315 and actor.balance.checking() and hud.intro.visible and paused,"activity shock starts balance intro during live struggle")
+		check(c.charge==675 and actor.balance.checking() and hud.intro.visible and paused,"activity shock starts balance intro during live struggle")
 		check(not sheet.backdrop.visible and not trial.shade.visible and not actor.restraint_controls,"live struggle yields input to balance")
 		hud._process(10.0)
 		check(not paused and hud.anticipating and actor.balance.remaining>0,"only the balance timer owns the next input")
@@ -476,7 +476,7 @@ func check_recapture(actor: Actor) -> void:
 	check(patrol.alert.value==90 and NECK in patrol._fitting_slots,"ordinary escort 80 to 90")
 	while NECK in patrol._fitting_slots: patrol._advance_fitting()
 	var neck := actor.body.binding_at(NECK)
-	check(neck.shock and neck.level==4 and neck.has_lock and neck.shock.strength==3 and neck.shock.charge==360,"post-arrival loadout replaces enchanted bell")
+	check(neck.shock and neck.level==4 and neck.has_lock and neck.shock.strength==3 and neck.shock.charge==720,"post-arrival loadout replaces enchanted bell")
 
 func run() -> void:
 	Terms.install()
