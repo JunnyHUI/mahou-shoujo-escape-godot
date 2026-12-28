@@ -474,6 +474,54 @@ func _deep_merge(base: Dictionary, patch: Dictionary) -> Dictionary:
 	return out
 
 
+func _valid_limit_value(v: Variant) -> int:
+	if (v is int or v is float) and is_finite(v) and v >= 0:
+		return int(v)
+	return -1
+
+
+# Partial slots.patch frames often omit unchanged limit fields; drop older cached
+# values that are strictly below a newly reported higher limit so raising limits follows.
+func _reconcile_channel_limits(in_ch: Dictionary, merged_ch: Dictionary, is_live: bool) -> void:
+	var in_comfort = in_ch.get("comfortLimit")
+	var comfort = merged_ch.get("comfortLimit")
+	var has_comfort := comfort is Dictionary
+	var in_int := _valid_limit_value(in_ch.get("intensityMax")) if in_ch.has("intensityMax") else -1
+	var in_comf := _valid_limit_value(in_comfort.get("comfortMax")) if (in_comfort is Dictionary and in_comfort.has("comfortMax")) else -1
+	var in_abs := _valid_limit_value(in_comfort.get("absoluteMax")) if (in_comfort is Dictionary and in_comfort.has("absoluteMax")) else -1
+	if in_int >= 0 and has_comfort:
+		if in_comf < 0 and comfort.has("comfortMax"):
+			var old_c := _valid_limit_value(comfort.get("comfortMax"))
+			if old_c >= 0 and old_c < in_int:
+				comfort.erase("comfortMax")
+		if in_abs < 0 and comfort.has("absoluteMax"):
+			var old_a := _valid_limit_value(comfort.get("absoluteMax"))
+			if old_a >= 0 and old_a < in_int:
+				comfort.erase("absoluteMax")
+	var warm_scale: float = float(merged_ch.get("warmUpScale", 1.0)) if (merged_ch.get("warmUpScale") is int or merged_ch.get("warmUpScale") is float) else 1.0
+	var overheated: bool = has_comfort and comfort.get("overheat", false) == true
+	var can_drop_int: bool = (not is_live) or (not overheated and warm_scale >= 0.999)
+	if in_comf >= 0:
+		if in_abs < 0 and has_comfort and comfort.has("absoluteMax"):
+			var old_a := _valid_limit_value(comfort.get("absoluteMax"))
+			if old_a >= 0 and old_a < in_comf:
+				comfort.erase("absoluteMax")
+		if in_int < 0 and can_drop_int and merged_ch.has("intensityMax"):
+			var old_i := _valid_limit_value(merged_ch.get("intensityMax"))
+			if old_i >= 0 and old_i < in_comf:
+				merged_ch.erase("intensityMax")
+	if in_abs >= 0:
+		var is_complex: bool = has_comfort and str(comfort.get("mode", "")) == "complex"
+		if in_comf < 0 and has_comfort and comfort.has("comfortMax") and ((not is_live) or (not is_complex)):
+			var old_c := _valid_limit_value(comfort.get("comfortMax"))
+			if old_c >= 0 and old_c < in_abs:
+				comfort.erase("comfortMax")
+		if in_int < 0 and can_drop_int and merged_ch.has("intensityMax"):
+			var old_i := _valid_limit_value(merged_ch.get("intensityMax"))
+			if old_i >= 0 and old_i < in_abs:
+				merged_ch.erase("intensityMax")
+
+
 func _sync_editing_slot() -> void:
 	if not editing_slot.is_empty() and devices.has(editing_slot):
 		return
@@ -525,8 +573,25 @@ func _update_slot(d, now, create):
 		row.name = str(d.name)
 	var props = d.get("props")
 	var state = d.get("slotState")
+	var was_confirmed: int = int(row.confirmed)
+	var merged_props: Dictionary = _deep_merge(row.props, props) if props is Dictionary else row.props
+	var merged_state: Dictionary = _deep_merge(row.slotState, state) if state is Dictionary else row.slotState
+	# A negative report from either source overrides an older positive report.
+	var connected = merged_props.get("connectState")
+	var present = merged_state.get("hasDevice")
+	var next_confirmed := -1
+	if (merged_props.has("connectState") and connected != "connected") or (merged_state.has("hasDevice") and present != true):
+		next_confirmed = 0
+	elif connected == "connected" or present == true:
+		next_confirmed = 1
+	# On connect/disconnect transitions, clear stale cached channels before merging so only
+	# limits explicitly sent in this frame remain (keeps offline limits readable while
+	# ensuring reconnects still wait for fresh limits before live output).
+	if (was_confirmed == 1 and next_confirmed == 0) or (was_confirmed == 0 and next_confirmed == 1):
+		row.slotState.erase("channelA")
+		row.slotState.erase("channelB")
+	row.props = merged_props
 	if props is Dictionary:
-		row.props = _deep_merge(row.props, props)
 		for key in ["a", "b"]:
 			var n = props.get("intensity" + key.to_upper())
 			if (n is int or n is float) and n >= 0 and n <= MAX_LIMIT:
@@ -537,19 +602,15 @@ func _update_slot(d, now, create):
 				row.a = int(p_int)
 	if state is Dictionary:
 		row.slotState = _deep_merge(row.slotState, state)
-	# A negative report from either source overrides an older positive report.
-	var connected = row.props.get("connectState")
-	var present = row.slotState.get("hasDevice")
-	if (row.props.has("connectState") and connected != "connected") or (row.slotState.has("hasDevice") and present != true):
-		row.confirmed = 0
+		for ch_key in ["channelA", "channelB"]:
+			var in_ch = state.get(ch_key)
+			var merged_ch = row.slotState.get(ch_key)
+			if in_ch is Dictionary and merged_ch is Dictionary:
+				_reconcile_channel_limits(in_ch, merged_ch, next_confirmed == 1)
+	row.confirmed = next_confirmed
+	if next_confirmed == 0:
 		row.a = -1
 		row.b = -1
-		row.slotState.erase("channelA")
-		row.slotState.erase("channelB")
-	elif connected == "connected" or present == true:
-		row.confirmed = 1
-	else:
-		row.confirmed = -1
 	if is_controllable(slot):
 		var cfg := get_device_config(slot)
 		if cfg.enabled:
@@ -635,15 +696,25 @@ func _channel_state(slot_id: String, ch: int) -> Dictionary:
 
 func channel_limit_reported(slot_id: String, ch: int) -> int:
 	var st := _channel_state(slot_id, ch)
-	var comfort = st.get("comfortLimit",{})
-	if not comfort is Dictionary: return -1
+	var comfort = st.get("comfortLimit", {})
+	if not comfort is Dictionary:
+		comfort = {}
+	var is_live: bool = devices.has(slot_id) and int(devices[slot_id].confirmed) == 1
 	var limit := -1
-	for field in ["intensityMax","comfortMax","absoluteMax"]:
+	var offline_fallback := -1
+	for field in ["intensityMax", "comfortMax", "absoluteMax"]:
 		var source: Dictionary = st if field == "intensityMax" else comfort
-		if not source.has(field): continue
+		if not source.has(field) or source[field] == null:
+			continue
 		var n = source[field]
-		if not (n is int or n is float) or not is_finite(n) or n < 0: return -1
-		limit = mini(MAX_LIMIT if limit < 0 else limit,int(n))
+		if not (n is int or n is float) or not is_finite(n) or n < 0:
+			return -1
+		var v := int(n)
+		limit = mini(MAX_LIMIT if limit < 0 else limit, v)
+		if field != "intensityMax" and v > 0:
+			offline_fallback = mini(MAX_LIMIT if offline_fallback < 0 else offline_fallback, v)
+	if not is_live and limit == 0 and offline_fallback > 0:
+		return offline_fallback
 	return limit
 
 

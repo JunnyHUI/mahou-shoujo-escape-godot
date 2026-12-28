@@ -712,7 +712,7 @@ func _read():
 func _safety():
 	var index = net.acknowledged
 	var parts = SAFETY[index]
-	_text("count", 30, 88, 628, 40, tr("安全说明   %d / 3       ·       DG-LAB 4") % [index + 1], 18, MINT)
+	_text("count", 30, 88, 628, 40, tr("安全说明   %d / 3") % [index + 1], 18, MINT)
 	_text("topic", 30, 133, 625, 46, parts[0], 25)
 	_text("first", 30, 190, 625, 80, parts[1], 20)
 	_text("second", 30, 274, 625, 80, parts[2], 20)

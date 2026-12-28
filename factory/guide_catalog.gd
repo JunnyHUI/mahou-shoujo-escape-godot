@@ -203,7 +203,6 @@ static func binding_facts(binding: Binding) -> Dictionary:
 		facts["初始耐久"] = str(int(binding.initial_for(Method.STRUGGLE)))
 	if binding.shock:
 		facts["电量上限"] = str(int(binding.shock.capacity))
-		facts["配发警戒"] = "40 起可能配发，90 起只配发电击项圈"
 	if binding.has_slip_track:
 		facts["滑脱耐久"] = str(int(binding.initial_for(Method.SLIP)))
 	facts["解除方式"] = "、".join(methods)

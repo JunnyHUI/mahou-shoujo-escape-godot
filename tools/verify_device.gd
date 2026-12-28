@@ -201,6 +201,39 @@ func run():
 	await settle()
 	check(link.devices["c30"].a == 15 and link.channel_limit("c30", 0) == 60, "deep merge preserves intensityMax")
 
+	# Offline limits remain readable (matching official T-Rex Runner), while live output stays blocked.
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "devices.snapshot", "devices": [
+		{"slotId": "off", "name": "离线3.0", "type": "COYOTE_030",
+			"props": {"power": 0, "connectState": "disconnected"},
+			"slotState": {"hasDevice": false,
+				"channelA": {"intensityMax": 0, "comfortLimit": {"comfortMax": null, "absoluteMax": 120}},
+				"channelB": {"comfortLimit": {"absoluteMax": 90}}}},
+	]}})
+	check(link.devices["off"].confirmed == 0 and not link.device_ready("off"), "offline slot stays not ready for live output")
+	check(link.channel_limit_reported("off", 0) == 120 and link.channel_limit("off", 1) == 90, "offline slot keeps readable absoluteMax and skips null comfortMax")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "props": {"connectState": "disconnected"}},
+	]}})
+	check(link.channel_limit("off", 0) == 120, "repeated disconnected patch keeps offline limit")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "slotState": {"channelA": {"comfortLimit": {"absoluteMax": 140}}}},
+	]}})
+	check(link.channel_limit("off", 0) == 140, "offline patch updates absoluteMax")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "slotState": {"channelB": {"intensityMax": 55, "comfortLimit": null}}},
+	]}})
+	check(link.channel_limit("off", 1) == 55, "null comfortLimit does not discard intensityMax")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "props": {"connectState": "connected"}},
+	]}})
+	check(link.devices["off"].confirmed == 0 and link.channel_limit("off", 0) == 140, "hasDevice=false still overrides connectState=connected while keeping readable offline limit")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "props": {"connectState": "connected"}, "slotState": {"hasDevice": true}},
+	]}})
+	check(link.devices["off"].confirmed == 1 and link.channel_limit_reported("off", 0) == -1 and link.channel_limit("off", 0) == 0, "offline to online transition requires fresh limits")
+	push_multi_devices()
+	await settle()
+
 	# Configure COYOTE_030 (supports both HIT and EMPATHY).
 	check(not ui.buttons.mode_empathy.disabled and not ui.buttons.mode_hit.disabled, "COYOTE_030 enables both EMPATHY and HIT buttons")
 	check(ui.buttons.toggle_enabled.disabled, "enable toggle disabled until mode selected")
@@ -626,6 +659,19 @@ func run():
 	check(link.channel_limit("c30",0) == 31,"lowest reported limit wins")
 	relay.sent.clear()
 	check(link.send_test_pulse("c30",0) and parsed_ops(relay)[0].data.v == 31,"test obeys comfort limit")
+	# Raising limits via partial slots.patch follows upward instead of pinning to stale lower fields.
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"intensityMax":65}}}]}})
+	check(link.channel_limit("c30",0) == 65,"raising intensityMax clears stale lower comfortMax")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"comfortMax":40,"absoluteMax":40}}}}]}})
+	check(link.channel_limit("c30",0) == 40,"lowering comfort+absolute updates limit down to 40")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"absoluteMax":80}}}}]}})
+	check(link.channel_limit("c30",0) == 80,"raising absoluteMax in simple/default mode follows upward to 80")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"mode":"complex","comfortMax":35,"absoluteMax":90}}}}]}})
+	check(link.channel_limit("c30",0) == 35,"complex mode respects comfortMax below absoluteMax")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"absoluteMax":110}}}}]}})
+	check(link.channel_limit("c30",0) == 35,"complex mode keeps comfortMax when only absoluteMax rises")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"intensityMax":60,"comfortLimit":{"comfortMax":65,"absoluteMax":70}}}}]}})
+	check(link.channel_limit("c30",0) == 60,"restores c30 limit to 60")
 	tap(ui.buttons.stop)
 	await settle()
 	relay.sent.clear()
