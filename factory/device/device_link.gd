@@ -7,6 +7,7 @@ signal devices_changed
 const Options := preload("res://factory/display_options.gd")
 const CoyoteWaves := preload("res://factory/device/coyote_waveforms.gd")
 const OvcWaves := preload("res://factory/device/ovc_waveforms.gd")
+const ShockCollar := preload("res://player/shock_collar.gd")
 
 const RELAY = "wss://trex.dungeon-lab.cn/v4"
 const SAFETY_PAGES = 3
@@ -16,11 +17,13 @@ const DEFAULT_LIMIT = 0
 const MAX_LIMIT = 200
 const REF_DAMAGE = 25.0
 const MIN_DAMAGE_SCALE = 0.25
+const MIN_PULSE_MS = 100
 const MIN_DURATION_MS = 500
 const MAX_DURATION_MS = 3000
 const TEST_DURATION_MS = 1000
 const EMPATHY_DURATION_MS = 1500
 const EMPATHY_REFRESH_MS = 1000
+const SHOCK_BINDING := &"shock_collar"
 const MOTOR_LIGHT := [0.0, 0.28, 0.62, 1.0]
 const LOST = "配对已断开，请检查网络或 App 后重新扫码。"
 const DEVICE_LABELS := {
@@ -38,6 +41,7 @@ const TOY_BINDINGS := [
 	{"id": &"egg_1", "name": "跳蛋 1"},
 	{"id": &"egg_2", "name": "跳蛋 2"},
 	{"id": &"egg_3", "name": "跳蛋 3"},
+	{"id": SHOCK_BINDING, "name": "电击项圈"},
 ]
 
 enum { IDLE, CONNECTING, SCAN, PAIRED }
@@ -334,9 +338,13 @@ func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -
 			else:
 				row.waveform = CoyoteWaves.find(StringName(str(value))).id
 		"binding":
+			var prev_binding: StringName = row.binding
 			row.binding = _valid_binding_id(str(value))
 			_empathy_state.erase(slot_id + ":" + str(ch))
 			if synced: _empathy_state.erase(slot_id + ":1")
+			if row.binding == SHOCK_BINDING and prev_binding != SHOCK_BINDING:
+				_clear_channel(slot_id, ch)
+				if synced: _clear_channel(slot_id, 1)
 		"follow":
 			row.follow = bool(value)
 			_empathy_state.erase(slot_id + ":" + str(ch))
@@ -684,7 +692,7 @@ func _send_channel_pulse(slot_id: String, ch: int, intensity: int, duration_ms: 
 	var ceiling := int(row.strength if cfg.mode == Mode.HIT else row.cap)
 	var safe_v := mini(intensity,mini(ceiling,channel_limit(slot_id,ch)))
 	if safe_v <= 0 or frames.is_empty(): return false
-	var dur := clampi(duration_ms, MIN_DURATION_MS, MAX_DURATION_MS)
+	var dur := clampi(duration_ms, MIN_PULSE_MS, MAX_DURATION_MS)
 	var ok_int := _send_message({
 		"t": "req",
 		"reqId": _next_req_id(),
@@ -812,6 +820,59 @@ func trigger_hit(damage: float) -> bool:
 	return any_sent
 
 
+static func shock_pulse_ms() -> int:
+	return roundi(ShockCollar.FLASH_TIME * 1000.0)
+
+
+func _compute_empathy_target(dev_type: String, row: Dictionary, band: int, eff_cap: int) -> int:
+	var factor := float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0
+	var raw_max := float(eff_cap) * factor
+	if bool(row.random):
+		var hi := _step_for_type(dev_type, raw_max, eff_cap)
+		var raw_min := float(mini(int(row.rand_min), eff_cap)) * factor
+		var lo := _step_for_type(dev_type, raw_min, eff_cap) if raw_min > 0.0 else 0
+		return _roll_intensity(dev_type, lo, hi, eff_cap)
+	return _step_for_type(dev_type, raw_max, eff_cap)
+
+
+func trigger_shock(strength: int) -> bool:
+	if phase != PAIRED or strength <= 0:
+		return false
+	var band := clampi(strength, 1, 3)
+	var dur := shock_pulse_ms()
+	var any_sent := false
+	for slot_id: String in devices:
+		if not is_controllable(slot_id):
+			continue
+		var cfg := get_device_config(slot_id)
+		if not cfg.enabled or cfg.mode != Mode.EMPATHY:
+			continue
+		if bool(cfg.get("ab_sync", false)):
+			var row: Dictionary = cfg.channels[0]
+			if not row.enabled or row.binding != SHOCK_BINDING:
+				continue
+			var eff_cap := mini(int(row.cap), channel_limit(slot_id, 0))
+			var shared_v := _compute_empathy_target(cfg.type, row, band, eff_cap)
+			if shared_v <= 0:
+				continue
+			var frames := _waves_for_type(cfg.type, row.waveform)
+			for ch in 2:
+				var ch_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+				var ch_v := _step_for_type(cfg.type, float(mini(shared_v, ch_cap)), ch_cap)
+				if ch_v > 0 and _send_channel_pulse(slot_id, ch, ch_v, dur, frames):
+					any_sent = true
+			continue
+		for ch in 2:
+			var row: Dictionary = cfg.channels[ch]
+			if not row.enabled or row.binding != SHOCK_BINDING:
+				continue
+			var eff_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+			var target_v := _compute_empathy_target(cfg.type, row, band, eff_cap)
+			if target_v > 0 and _send_channel_pulse(slot_id, ch, target_v, dur, _waves_for_type(cfg.type, row.waveform)):
+				any_sent = true
+	return any_sent
+
+
 func sync_vibration(toy_bands: Dictionary) -> void:
 	if phase != PAIRED:
 		return
@@ -824,6 +885,8 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 			continue
 		if bool(cfg.get("ab_sync", false)):
 			var row: Dictionary = cfg.channels[0]
+			if row.binding == SHOCK_BINDING:
+				continue
 			var key_a := slot_id + ":0"
 			var key_b := slot_id + ":1"
 			var prev: Dictionary = _empathy_state.get(key_a, {"band": 0, "v": 0, "ms": -100000})
@@ -840,15 +903,7 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 			var band_changed: bool = band != int(prev.get("band", 0))
 			var shared_v := int(prev.v)
 			if band_changed or shared_v <= 0 or shared_v > eff_cap:
-				var factor := float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0
-				var raw_max := float(eff_cap) * factor
-				if bool(row.random):
-					var hi := _step_for_type(cfg.type, raw_max, eff_cap)
-					var raw_min := float(mini(int(row.rand_min), eff_cap)) * factor
-					var lo := _step_for_type(cfg.type, raw_min, eff_cap) if raw_min > 0.0 else 0
-					shared_v = _roll_intensity(cfg.type, lo, hi, eff_cap)
-				else:
-					shared_v = _step_for_type(cfg.type, raw_max, eff_cap)
+				shared_v = _compute_empathy_target(cfg.type, row, band, eff_cap)
 			if shared_v <= 0:
 				if prev.v > 0:
 					_clear_device(slot_id)
@@ -872,6 +927,8 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 			continue
 		for ch in 2:
 			var row: Dictionary = cfg.channels[ch]
+			if row.binding == SHOCK_BINDING:
+				continue
 			var state_key := slot_id + ":" + str(ch)
 			var prev: Dictionary = _empathy_state.get(state_key, {"band": 0, "v": 0, "ms": -100000})
 			if not row.enabled:
@@ -889,15 +946,7 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 			var band_changed: bool = band != int(prev.get("band", 0))
 			var target_v := int(prev.v)
 			if band_changed or target_v <= 0 or target_v > eff_cap:
-				var factor := float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0
-				var raw_max := float(eff_cap) * factor
-				if bool(row.random):
-					var hi := _step_for_type(cfg.type, raw_max, eff_cap)
-					var raw_min := float(mini(int(row.rand_min), eff_cap)) * factor
-					var lo := _step_for_type(cfg.type, raw_min, eff_cap) if raw_min > 0.0 else 0
-					target_v = _roll_intensity(cfg.type, lo, hi, eff_cap)
-				else:
-					target_v = _step_for_type(cfg.type, raw_max, eff_cap)
+				target_v = _compute_empathy_target(cfg.type, row, band, eff_cap)
 			if target_v <= 0 or channel_overheat(slot_id, ch):
 				if prev.v > 0:
 					_clear_channel(slot_id, ch)

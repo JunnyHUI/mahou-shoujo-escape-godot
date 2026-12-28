@@ -2319,6 +2319,9 @@ func _collar_shock(strength: int) -> void:
 		if balance.accumulate(fall_baseline(), limit, 1.0, limit * ShockCollar.FALL_RATIO * strength):
 			_interrupt_movement()
 	report_action("电击项圈放电", &"info", body.binding_at(&"neck"))
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.trigger_shock(strength)
 
 func _advance_collar(delta: float, run_shock := true) -> void:
 	var neck := body.binding_at(&"neck")
