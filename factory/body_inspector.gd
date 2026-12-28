@@ -76,6 +76,7 @@ const ModelPaths := {
 	Binding.Kind.HARNESS_GAG:"res://items/models/harness_gag.glb",
 	Binding.Kind.COLLAR:"res://items/models/collar.glb",
 	Binding.Kind.BELL_COLLAR:"res://items/models/gear/bell_collar.glb",
+	Binding.Kind.SHOCK_COLLAR:"res://items/models/gear/shock_collar.glb",
 	Binding.Kind.CROTCH_BELT:"res://items/models/crotch_belt.glb"
 }
 static func equipment_model(kind: Binding.Kind, item: Binding, strapped := false) -> PackedScene:
@@ -159,8 +160,10 @@ var strength_readout := preload("res://factory/strength_readout.gd").new(16)
 var sensitivity := Label.new()
 var nipple_rings: CheckButton
 var motor_mode: OptionButton
+var shock_mode: OptionButton
 var add_egg_buttons: Dictionary[StringName, Button] = {}
 var motor_label := Label.new()
+var shock_meter := preload("res://factory/shock_meter.gd").new()
 var effort_buttons := HBoxContainer.new()
 var struggle := ActionButton.new()
 var slip := ActionButton.new()
@@ -334,6 +337,7 @@ func _ready() -> void:
 	tracks.vertical = true
 	info.add_child(tracks)
 	tracks.add_child(motor_label)
+	tracks.add_child(shock_meter)
 	motor_label.add_theme_font_size_override("font_size",14)
 	motor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	motor_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -387,6 +391,15 @@ func _ready() -> void:
 		add_lock = Button.new()
 		info.add_child(sample_type)
 		sample_type.item_selected.connect(func(_index): _refresh_selected())
+		shock_mode = OptionButton.new()
+		for label in ["一档","二档","三档","随机"]: shock_mode.add_item("电击强度 · " + label)
+		shock_mode.item_selected.connect(func(index: int):
+			var collar := actor.shock_collar()
+			if trying and selected == &"neck" and collar:
+				collar.switch_mode(index)
+				_motor_readout()
+		)
+		info.add_child(shock_mode)
 		_add_action(info, equip, "", func() -> void:
 			if selected in Binding.EGG_SITES and not body.is_worn(selected):
 				_add_egg(selected)
@@ -412,6 +425,7 @@ func _ready() -> void:
 	finish_bar.add_theme_stylebox_override("fill",Style.box(Style.Mint,Style.Mint,0,0,7))
 	finish_bar.custom_minimum_size.y = 16
 	body.equipment_changed.connect(_refresh_equipment)
+	actor.balance.threshold_reached.connect(_yield_to_balance)
 	actor.posture_changed.connect(_refresh_heights.unbind(1))
 	body.durability_changed.connect(_durability_changed)
 	body.sensitivity_changed.connect(_refresh_sensitivity)
@@ -836,6 +850,14 @@ func _end_field_read() -> void:
 		field_read = false
 		set_live_action(false)
 
+func _yield_to_balance() -> void:
+	# A shock can start a balance check inside a live escape. The fall intro owns the pause.
+	_end_field_read()
+	if backdrop.visible:
+		backdrop.hide()
+		launcher.show()
+		return_focus = null
+
 func set_live_action(active: bool) -> void:
 	get_parent().set_restraint_controls(active)
 	# Browsing the sheet owns a pause. Lend the world clock back for the action.
@@ -972,6 +994,7 @@ func _refresh_selected(stats: Vector4i = actor.equipment_stats_at(selected)) -> 
 				body.is_worn(&"armbinder_wrist_band") if fitted else kind in Binding.REINFORCED_SLEEVES,asset)
 		else:
 			studio.show_equipment(asset,kind,level,dildo_gag,selected == Binding.SUIT_BACK)
+			if kind == Binding.Kind.SHOCK_COLLAR: studio.show_collar_lights(item.shock if item else null)
 	selected_name.text = names_by_point[selected]
 	detail.text = "未穿戴"
 	notes.text = ""
@@ -1434,7 +1457,7 @@ func _physics_process(delta: float) -> void:
 			_refresh_spells()
 		elif clock > 0:
 			unlock_spell.queue_redraw()
-	if motor_label.visible: _motor_readout()
+	if motor_label.visible or shock_meter.visible: _motor_readout()
 	if not is_visible_in_tree():
 		return
 	if last_on_stool != actor.on_stool or last_support != actor.support_height() or last_reach_dexterity != actor.dexterity:
@@ -1551,6 +1574,14 @@ func _add_egg(site: StringName) -> void:
 
 func _motor_readout() -> void:
 	var item := body.binding_at(selected)
+	shock_meter.display(item.shock if item else null)
+	if item and item.shock and studio.source and studio.source.resource_path == ModelPaths[item.kind]:
+		studio.show_collar_lights(item.shock)
+	if shock_mode:
+		shock_mode.visible = trying and shock_meter.visible and not body.covered_by_suit(selected)
+		if shock_mode.visible:
+			shock_mode.disabled = item.shock.switched_off
+			if shock_mode.selected != item.shock.mode: shock_mode.select(item.shock.mode)
 	motor_label.visible = item != null and item.motor != null
 	if motor_label.visible:
 		if motor_mode:

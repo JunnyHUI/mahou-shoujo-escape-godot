@@ -125,9 +125,15 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 			if rows.has(Binding.JACKET_UPPER) and (not band is Dictionary or band.get("kind") != Binding.Kind.REINFORCEMENT_BELT): return false
 			for inner in Alert.Body.ARM_COVERAGE + Upper.INNER_SHOULDERS.values():
 				if rows.has(inner): return false
+		if row.kind == Binding.Kind.SHOCK_COLLAR:
+			if point != &"neck" or row.has("motor") or row.get("level") != 0: return false
+			if not row.get("advanced") is bool or not row.get("navy") is bool: return false
+			var level := 4 if row.navy else (3 if row.advanced else 2)
+			if not Binding.ShockCollar.valid(row.get("shock"),level): return false
+		elif row.has("shock"): return false
 		if row.kind == Binding.Kind.BELL_COLLAR and point != &"neck": return false
 		if row.has("charm") or row.has("charm_elapsed"):
-			if point != &"neck" or row.kind not in [Binding.Kind.COLLAR,Binding.Kind.BELL_COLLAR]: return false
+			if point != &"neck" or row.kind not in [Binding.Kind.COLLAR,Binding.Kind.BELL_COLLAR,Binding.Kind.SHOCK_COLLAR]: return false
 			var grade := 4 if row.get("navy",false) else (3 if row.get("advanced",false) else 2)
 			if not row.get("charm") is int or row.charm < 1 or row.charm > Binding.charm_limit(grade): return false
 			if not row.get("charm_elapsed") is float or not (row.charm_elapsed >= 0 and row.charm_elapsed < 60): return false

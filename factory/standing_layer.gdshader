@@ -30,6 +30,7 @@ uniform float bell_angle = 0.0;
 #ifdef COLLAR_LAYER
 uniform bool over_straps = false;
 uniform float bell_angle = 0.0;
+uniform vec2 shock_state = vec2(-1.0, 0.0);
 #endif
 uniform bool rope_rings = false;
 uniform float ring_light = -1.0;
@@ -77,7 +78,7 @@ void vertex() {
 	vec2 d = p - vec2(333.0, 468.0);
 	float weight = smoothstep(0.0, 11.0, d.y) * (1.0 - smoothstep(40.0, 51.0, d.y))
 		* (1.0 - smoothstep(18.0, 36.0, abs(d.x)));
-	float a = bell_angle * 0.52 * weight;
+	float a = shock_state.x < 0.0 ? bell_angle * 0.52 * weight : 0.0;
 	p += vec2(d.x*cos(a)-d.y*sin(a), d.x*sin(a)+d.y*cos(a)) - d;
 #endif
 	VERTEX = standing_position(p);
@@ -102,7 +103,21 @@ void fragment() {
 	COLOR.a *= smoothstep(401.0, 430.0, row) * (1.0 - smoothstep(2128.0, 2152.0, row));
 #endif
 #ifdef COLLAR_LAYER
-	if (over_straps) {
+	if (shock_state.x >= 0.) {
+		// Sample the supplied faceplate directly. Only the lamps follow the live tier.
+		vec2 px = UV / TEXTURE_PIXEL_SIZE;
+		bool black = px.x > 870. && px.x < 1760.;
+		float center = px.x < 870. ? 509.5 : (black ? 1401. : 2285.);
+		float pitch = px.x < 870. ? 36. : 35.;
+		float row = clamp(round((px.y - 188.) / pitch), -1., 1.);
+		vec2 dist = abs(px - vec2(center, 188. + row * pitch));
+		float lamp = 1. - smoothstep(0., 4., max(dist.x - (black ? 26. : 30.), dist.y - 10.));
+		vec3 light = mix(vec3(.19,.23,.28), vec3(.38,.98,1.), step(2. - row,shock_state.x));
+		COLOR.rgb = mix(COLOR.rgb,light,lamp);
+		float face = 1. - smoothstep(91., 105., max(abs(px.x - center + 60.) * .58, abs(px.y - 186.)));
+		if (shock_state.x == 0.) COLOR.rgb *= 1. - .48 * face;
+		COLOR.rgb = mix(COLOR.rgb, vec3(1.,.93,.68), shock_state.y * .74 * face);
+	} else if (over_straps) {
 		// Keep the choker and pendant, but let the shoulder straps meet their ring.
 		vec2 collar_px = UV / TEXTURE_PIXEL_SIZE;
 		float edge = min(collar_px.y - 45., length(collar_px - vec2(71.,65.)) - 21.);

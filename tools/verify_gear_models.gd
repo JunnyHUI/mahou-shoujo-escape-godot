@@ -68,6 +68,19 @@ func run() -> void:
 				if obj is Binding:
 					var id = "chest" if obj.is_chest_rope else str(obj.kind)
 					var path = studio.source.resource_path
+					# These three K9 slots deliberately use the stock exhibits listed in the inspector.
+					var shared := {Kind.K9_FRONT:Kind.ARMBINDER, Kind.K9_HIND:Kind.BELT, Kind.K9_TAIL:Kind.VIBRATION_EGG}
+					if shared.has(obj.kind):
+						id = str(shared[obj.kind])
+						check(path == Inspector.ModelPaths[shared[obj.kind]],entry.title+" stock preview")
+					if obj.shock:
+						check(studio.model.find_child("DischargeUnit",true,false) != null,entry.title+" discharge unit")
+						for strength in range(4):
+							obj.shock.switched_off = strength == 0
+							if strength: obj.shock.switch_mode(strength-1)
+							studio.show_collar_lights(obj.shock)
+							var lamps: Array[Node] = studio.model.find_children("Power*", "MeshInstance3D", true, false)
+							check(lamps.size()==3 and lamps.filter(func(lamp):return lamp.visible).size()==strength,"collar indicator follows power and tier")
 					check(distinct.get(path,id)==id,entry.title+" independent")
 					distinct[path]=id
 			if variants[0] is Binding and variants[0].kind==Kind.WAND:

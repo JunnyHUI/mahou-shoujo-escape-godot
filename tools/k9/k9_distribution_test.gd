@@ -140,11 +140,14 @@ func custody():
 				assert(Gear.add_tail(body,1) == &"egg_1")
 				assert(body.equip_egg(&"vagina_inner",2) == &"egg_2")
 				var keep := body.binding_at(&"egg_2")
+				body.equip_binding(&"neck",B.Kind.BELL_COLLAR)
+				body.binding_at(&"neck").charm = B.Charm.GUARD
 				rules.value = 99
 				rules.change(1)
 				var queue := D.custody_slots(body,rules,rng,iron)
 				for point in queue: rules.fit_uniform_piece(body,point,rng)
 				assert(body.binding_at(&"egg_2") == keep)
+				assert(body.binding_at(&"neck").kind == B.Kind.SHOCK_COLLAR and body.binding_at(&"neck").has_lock)
 				if iron and mode == 3:
 					assert(not body.is_worn(B.SUIT_FRONT))
 					assert(body.binding_at(F).k9_spec == C.PLUS and body.binding_at(H).k9_spec == C.PLUS)

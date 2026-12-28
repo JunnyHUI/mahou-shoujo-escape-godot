@@ -536,6 +536,7 @@ static func _binding_state(item: Binding, section: Dictionary) -> Dictionary:
 	K9Save.tag(row, item)
 	if item.kind in [Binding.Kind.VIBRATION_EGG, Binding.Kind.K9_TAIL]: row.egg_site = item.egg_site
 	if item.motor: row.motor = item.motor.snapshot()
+	if item.shock: row.shock = item.shock.snapshot()
 	row.kind = item.kind
 	row.level = item._practice_level
 	row.advanced = item.advanced
@@ -587,6 +588,7 @@ static func _binding(row: Dictionary, rope: Upper = null) -> Binding:
 	item.zipper_open = Binding.ZIPPERS.has(item.kind) and row.get("zipper_open", false)
 	item.egg_site = row.get("egg_site", &"")
 	if item.motor and row.has("motor"): item.motor.restore(row.motor)
+	if item.shock and row.has("shock"): item.shock.restore(row.shock)
 	return item
 
 static func _actor(p) -> Dictionary:

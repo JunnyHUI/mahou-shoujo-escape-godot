@@ -36,16 +36,19 @@ func run():
 	check(profile.settled_runs().size()==1,"exclude preview")
 	var stale := Progress.new()
 	for i in 7:
+		if i==6: Report.Terms.install({"shock_detection":1})
 		profile.run_id = str(i)
 		cargo.custody_count = i
 		report.present(profile,cargo,22+i*10,7+i,false,317.0+i*67,10+i*5,i%2==0 and i>=6)
 		check(report.saved,"settlement %d" % i)
+	Report.Terms.install()
 	stale.run_id = "stale"
 	report.present(stale,cargo,50,9,false)
 	check(not report.saved and not Progress.new().settled_runs().has("stale"),"reject stale write")
 	var copy := Progress.new()
 	copy.run_id = "6"
 	var row := copy.settlement("6")
+	check(row.get("terms")=={"shock_detection":1} and Report.Terms.settlement_danger(row)==row.alert_danger+41,"history preserves detection and one danger point")
 	check(row.custody_count==6 and row.coins==12 and row.custody_bonus==4,"history: first shipment includes capped bonus")
 	cargo.custody_count = 0
 	check(row.get("seconds")==719 and row.get("searched")==13 and row.get("initial")==40 and row.get("hard")==true and row.get("items",[]).size()==3,"reload details")

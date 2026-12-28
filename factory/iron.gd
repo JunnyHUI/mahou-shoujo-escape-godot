@@ -269,7 +269,7 @@ func _cycle() -> void:
 			else: _fit()
 		3:
 			actor.body.refill_beads()
-			actor.recharge_motors(true)
+			actor.recharge_equipment(true)
 		4: upgrade = mini(upgrade+1,4)
 	cycle = (cycle+1)%5
 	left = 3.0 if capture>=100 else INTERVAL[tier]

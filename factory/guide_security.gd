@@ -87,7 +87,7 @@ static func _patrol(kind: int, elite: bool) -> Dictionary:
 	else:
 		entry.sections["攻击"] = String(TranslationServer.translate("攻击距离 0.5 米，连续命中时平均每秒消耗 %.1f 点体力。拉开距离可躲开。击伤正在押送的拘束盒可以打断押送。")) % Patrol.BOX_DAMAGE_PER_SECOND
 		entry.sections["牵引索"] = "波动拳能拦住钩头。被拉住时仍可攻击和施法，闪现或击晕拘束盒可以脱身。"
-	entry.sections["就地处置"] = "先收紧牵扯型装备，给震动装备充电并重新开启。" + ("再根据你的动作限制相应部位。追加装备会消耗库存。" if drone else "随后优先没收一件随身或附近的道具，再检查拘束具的锁和松紧。不会搜查空间背包。")
+	entry.sections["就地处置"] = "先收紧牵扯型装备，给震动装备和电击项圈充满电并重新开启。" + ("再根据你的动作限制相应部位。追加装备会消耗库存。" if drone else "随后优先没收一件随身或附近的道具，再检查拘束具的锁和松紧。不会搜查空间背包。")
 	entry.sections["遥控"] = "巡卫有时会调高震动装备的档位，代替本次攻击。"
 	entry.sections["停机掉落"] = String(TranslationServer.translate("每次掉落%s和随身物品。每轮首次停机另掉 1 把钥匙，普通拘束具钥匙占 80%%，万能钥匙占 20%%。")) % TranslationServer.translate("尖锐的铁片" if drone else "锋利的铁片")
 	entry.sections["维修"] = String(TranslationServer.translate("同一台每次重启后，下次维修多花 %d 分钟。收押后重置维修次数和钥匙掉落次数。")) % (Security.REPEAT_REPAIR_SECONDS/60)

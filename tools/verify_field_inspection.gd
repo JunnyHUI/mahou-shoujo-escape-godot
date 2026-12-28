@@ -80,6 +80,11 @@ func run() -> void:
 	for slot in [&"wrist",&"below_elbow",&"below_knee",&"ankle",&"above_knee"]:
 		p.body.equip_binding(slot,-1,false,true,false,false,1.2)
 	p.body.equip_egg(&"vagina_inner",2)
+	p.body.equip_binding(&"neck",Field.Binding.Kind.SHOCK_COLLAR,false,true)
+	var collar = p.shock_collar()
+	collar.charge = 12.0
+	collar.switched_off = true
+	collar.activity = 2.5
 	p.body.equip_binding(&"vagina_outer",Field.Binding.Kind.CROTCH_BELT,false,true,false,false,0.75)
 	p.body.equip_binding(&"nipples",Field.Binding.Kind.BELT,false,true,false,false,1.35)
 	e._remember_loadout()
@@ -113,12 +118,14 @@ func run() -> void:
 	f.advance(0.01)
 	check(f.unit == box and not f.fighting and not e._hunt_active,"one inspector, box takes precedence")
 	check(motor.charge == before and wire not in box.cargo,"cannot act at a distance")
+	check(collar.charge == 12.0 and collar.switched_off,"collar off until inspection contact")
 	check(belt.durability < belt.worn_fit.x and chest.slip_durability < chest.worn_fit.y,"no remote tightening")
 	check(stage.counter._visit == "靠近检查","approach HUD")
 	for tick in 300:
 		f.advance(1.0/60)
 		if f.charged: break
 	check(f.charged and motor.charge == motor.capacity and not motor.switched_off,"contact reactivates and charges")
+	check(collar.charge == collar.capacity and not collar.switched_off and collar.activity==2.5,"restart collar at full charge without clearing progress")
 	check(f.remaining == 7 and f.spent == 0 and stage.counter._visit == "就地处置","base inspection is free")
 	check(belt.durability == belt.worn_fit.x and chest.slip_durability == chest.worn_fit.y,"box restores multiple tension pieces on contact")
 	check(wrist.durability < wrist.worn_fit.x and ankle.slip_durability < ankle.worn_fit.y,"base inspection leaves ordinary restraints alone")
@@ -148,6 +155,7 @@ func run() -> void:
 	await scene_changed
 	bind_stage()
 	check(f.unit==box and f.charged and f.spent==1 and f.remaining==6 and f.done.has("take"),"reload active action and points")
+	check(p.shock_collar() and p.shock_collar().activity==2.5 and not p.shock_collar().switched_off,"inspection save keeps the restarted collar")
 	check(not e._nearest_box(ORIGIN,true)==box,"visitor cannot steal inspector")
 	f.advance(Field.INTERVAL)
 	check(f.spent == 2 and f.remaining == 5 and f.done.has("tighten:ankle"),"travel prioritizes one paid leg restraint after reload")

@@ -198,7 +198,7 @@ func _mount_console(column: VBoxContainer, header: HBoxContainer) -> void:
 	for i in sample_grades.size():
 		var button := sample_grades[i]
 		button.custom_minimum_size.x = 110
-		button.tooltip_text = "统一切换皮带、单件绳索、皮革项圈和皮革踝铐"
+		button.tooltip_text = "统一切换皮带、单件绳索、项圈和皮革踝铐"
 		button.pressed.connect(inspector.body.apply_belt_preset.bind(i == 1, i == 2))
 	back.text = "返回"
 	practice.text = "动作练习"

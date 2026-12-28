@@ -113,12 +113,17 @@ func _generation(family: Binding.Family) -> void:
 		body.free()
 		for drone in [false, true]:
 			body = _body(family)
-			for i in 30:
+			# A late sleeve can use the 30th draw before the outer suit becomes eligible.
+			var exhausted := false
+			for i in 64:
 				var supported := body.can_equip_chest_rope()
 				var point := rules.add_random(body, rng, drone, true)
-				if not point: break
+				if not point:
+					exhausted = true
+					break
 				if rope and point in Binding.CHEST_SLOTS and body.binding_at(point).kind not in Binding.RINGS:
 					check(supported and body.binding_at(point).is_chest_rope, "chest: random rope follows the front tie")
+			check(exhausted, "random: inspection exhausts its available fittings")
 			check(body.is_worn(&"mouth") and body.is_worn(&"eyes") == (points >= 20), "random: head gear by alert in both families")
 			check(body.is_worn(&"neck") == (not drone), "random: only inspection adds collar")
 			check(body.is_worn(&"vagina_outer") == (points >= 20), "random: shared gear threshold")

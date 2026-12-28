@@ -10,6 +10,7 @@ const MELODY_PERCENT := 5
 # Each tier starts with the regular clips. New melodies append to that tier.
 const REGULAR_COUNT := 10
 const POWER_SCALE := 0.75
+const CAPACITY_PER_LEVEL := 120.0 * POWER_SCALE
 const DRAIN := [0.25 * POWER_SCALE, POWER_SCALE, 1.5 * POWER_SCALE, 2.0 * POWER_SCALE]
 const RING_BASE := 0.4
 const WAND_BASE := 0.60
@@ -51,15 +52,18 @@ var clip_time: float:
 
 func _init(level: int, is_wand := false) -> void:
 	wand = is_wand
-	capacity = 120.0 * POWER_SCALE * level * (2 if wand else 1)
+	capacity = CAPACITY_PER_LEVEL * level * (2 if wand else 1)
 	charge = capacity
 
-func configure(alert: int) -> void:
+static func starting_mode(alert: int, source: RandomNumberGenerator) -> Mode:
 	match alert:
-		0: switch_mode(Mode.LOW)
-		1: switch_mode(Mode.LOW if rng.randi_range(0,1) == 0 else Mode.RANDOM)
-		2: switch_mode(Mode.MEDIUM if rng.randi_range(0,1) == 0 else Mode.RANDOM)
-		_: switch_mode(Mode.HIGH)
+		0: return Mode.LOW
+		1: return Mode.LOW if source.randi_range(0,1) == 0 else Mode.RANDOM
+		2: return Mode.MEDIUM if source.randi_range(0,1) == 0 else Mode.RANDOM
+		_: return Mode.HIGH
+
+func configure(alert: int) -> void:
+	switch_mode(starting_mode(alert, rng))
 
 func set_overdrive(active: bool) -> void:
 	if overdrive == active: return

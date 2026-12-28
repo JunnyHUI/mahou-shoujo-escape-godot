@@ -809,7 +809,7 @@ func sample_kinds(slot: StringName, full_catalog := false) -> Array:
 	if filtered and slot == &"armbinder" and not can_wear_armbinder():
 		return [Binding.Kind.PRAYER_BAG] if allows_kind(Binding.Kind.PRAYER_BAG) and can_wear_armbinder(Binding.Kind.PRAYER_BAG) else []
 	var options := [kind]
-	if slot == &"neck": options.append(Binding.Kind.BELL_COLLAR)
+	if slot == &"neck": options.append_array([Binding.Kind.BELL_COLLAR, Binding.Kind.SHOCK_COLLAR])
 	if slot == Binding.SUIT_FRONT and BuildMode.allows_tools(): options.append(Binding.Kind.LATEX_SUIT_II)
 	if (Binding.is_ordinary(kind) or kind in Binding.CROTCH_KINDS) and BuildMode.allows_tools():
 		var other := Binding.Family.LEATHER if primary_family == Binding.Family.ROPE else Binding.Family.ROPE
@@ -911,6 +911,7 @@ func inspection_snapshot() -> Dictionary[StringName, Binding]:
 		saved.egg_site = item.egg_site
 		if item.motor: saved.motor.restore(item.motor.snapshot())
 		saved.navy = item.navy
+		if item.shock: saved.shock.restore(item.shock.snapshot())
 		saved.dildo_gag = item.dildo_gag
 		saved.suit_locks = item.suit_locks
 		saved.leaking = item.leaking
@@ -1082,9 +1083,8 @@ func apply_belt_preset(advanced: bool, navy := false) -> void:
 	for slot in _worn:
 		var item := _worn[slot]
 		if not Binding.supports_advanced_belt(item.kind) or (item.gear and slot != item.gear.covered[0]): continue
-		if not navy: item.advanced = advanced
 		# A loaded or patrol-equipped blue item can differ from the saved preset.
-		item.navy = navy
+		item.set_belt_grade(item.advanced if navy else advanced, navy)
 	equipment_changed.emit()
 
 func set_sample_fit(slot: StringName, percent: int) -> void:
@@ -1217,7 +1217,9 @@ func remove_upper_rope() -> bool:
 func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := false, advanced := false, navy := false, fit := 0.0, alert_tier := -1, sample := false, controlled := false, charm_rng: RandomNumberGenerator = null) -> void:
 	if miracle_rank >= 2: return
 	if not controlled and blocked_by_chastity(slot): return
-	if fitting_blocked(slot, false) or slot == Binding.SUIT_BACK: return
+	# High-alert custody can fit a collar after the escort has already secured a suit.
+	var custody_collar := controlled and slot == &"neck" and kind == Binding.Kind.SHOCK_COLLAR
+	if (fitting_blocked(slot, false) and not custody_collar) or slot == Binding.SUIT_BACK: return
 	if slot in Binding.TAPE_SLOTS:
 		var tape_kind := default_kind(slot)
 		if kind not in [-1, tape_kind] or dildo_gag or not can_equip_tape(tape_kind): return
@@ -1272,12 +1274,8 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
 	if current and current.kind == desired:
 		var want_advanced := advanced and Binding.supports_advanced_belt(desired)
 		if current.dildo_gag != dildo_gag or current.advanced != want_advanced or current.navy != navy:
-			current.navy = navy
 			current.dildo_gag = dildo_gag
-			current.advanced = want_advanced
-			if current.charm > Binding.charm_limit(current.level):
-				current.charm = Binding.Charm.NONE
-				current.charm_elapsed = 0.0
+			current.set_belt_grade(want_advanced, navy)
 			if slot == &"mouth": _rebuild_effects()
 			equipment_changed.emit()
 		return
@@ -1292,6 +1290,7 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
 	item.navy = navy
 	if slot == &"neck" and charm_rng: item.roll_charm(charm_rng)
 	if item.motor: item.motor.configure(_motor_tier(alert_tier))
+	if item.shock: item.shock.configure(_motor_tier(alert_tier))
 	if fit > 0.0: item.set_fit(fit)
 	item.dildo_gag = dildo_gag
 	if desired == Binding.Kind.JACKET:
@@ -1413,10 +1412,11 @@ func _install_binding(slot: StringName, item: Binding, restoring := false) -> bo
 			_set_active_gear(item, chest)
 	return true
 
-func add_lock(slot: StringName) -> bool:
+func add_lock(slot: StringName, custody_collar := false) -> bool:
 	if miracle_rank >= 2: return false
 	var item := binding_at(slot)
-	if covered_for_tools(slot) or not item or not item.lockable or item.locked_at(slot):
+	if not item or not item.lockable or item.locked_at(slot): return false
+	if covered_for_tools(slot) and not (custody_collar and slot == &"neck" and item.shock):
 		return false
 	item.set_locked_at(slot, true)
 	equipment_changed.emit()
