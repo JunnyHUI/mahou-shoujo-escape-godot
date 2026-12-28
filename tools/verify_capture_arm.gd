@@ -261,7 +261,7 @@ func run():
 	p.marker.rotation=PI/2
 	check(p.cast_spell(p.BOLT)==p.Spell.Result.STARTED,"cast while held")
 	await tick(65)
-	check(is_equal_approx(a.hp,hp-p.BOLT_MIN_DAMAGE) and p.mana<80,"auto-lock backwards shot")
+	check(is_equal_approx(a.hp,hp-p.BOLT.damage) and p.mana<80,"auto-lock backwards shot")
 	var total=p.body.restraint_total()
 	a.left=.01
 	await tick(2)

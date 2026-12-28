@@ -298,7 +298,7 @@ func check_full_bar() -> void:
 	check(magic.readouts[actor.PERCEPTION].odds.visible, "compact success chance")
 	check_bar_titles(magic)
 	actor.mana = 0
-	for spell in magic.buttons: actor._start_cooldown(spell.resource_path, 12)
+	for spell in magic.buttons: actor._start_cooldown(spell.id, 12)
 	actor.invisible_cooldown = 12
 	await settle()
 	check(magic.readouts[actor.PERCEPTION].clock.visible and magic.cast.disabled, "compact cooldown")
@@ -314,7 +314,7 @@ func check_full_bar() -> void:
 	check(not panel.preview.visible, "pointer exit clears preview")
 	var timer = magic.readouts[actor.PERCEPTION]
 	var duration: float = actor.skill_cooldown(actor.PERCEPTION.cooldown)
-	actor._start_cooldown(actor.PERCEPTION.resource_path, actor.PERCEPTION.cooldown)
+	actor._start_cooldown(actor.PERCEPTION.id, actor.PERCEPTION.cooldown)
 	for quarter in range(4,-1,-1):
 		magic._process(0)
 		check(is_equal_approx(timer.cooldown_fraction, quarter * .25), "cooldown sector remaining quarter " + str(quarter))
@@ -322,7 +322,7 @@ func check_full_bar() -> void:
 		if quarter > 0: actor._advance_cooldowns(duration * .25)
 	check(magic.cast.disabled and timer.ready_light == 0, "low mana prevents ready flash")
 	actor.mana = actor.PERCEPTION.mana_cost
-	actor._start_cooldown(actor.PERCEPTION.resource_path, actor.PERCEPTION.cooldown)
+	actor._start_cooldown(actor.PERCEPTION.id, actor.PERCEPTION.cooldown)
 	magic._process(0)
 	actor._advance_cooldowns(duration)
 	magic._process(0)

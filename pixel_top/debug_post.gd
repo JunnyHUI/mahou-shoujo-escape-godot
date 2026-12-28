@@ -1,5 +1,6 @@
 extends StaticBody2D
 
+const Rooms := preload("res://factory/rooms.gd")
 const MapFloor := preload("res://search_floor.gd")
 const Height := preload("res://items/item.gd").Height
 const FontFace := preload("res://factory/art/fonts/body.otf")
@@ -18,7 +19,7 @@ func _ready() -> void:
 	if not preload("res://factory/build_mode.gd").allows_tools() or not get_parent().debug_factory:
 		queue_free()
 		return
-	position = get_parent().get_node("Floor").local_world("旧工具间",132.5,365.5)
+	position = get_parent().get_node("Floor").local_world(Rooms.START,132.5,365.5)
 	var hull := CircleShape2D.new()
 	hull.radius = hull_radius
 	var hitbox := CollisionShape2D.new()

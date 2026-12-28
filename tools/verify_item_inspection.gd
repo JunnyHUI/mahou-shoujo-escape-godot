@@ -1,4 +1,5 @@
 extends "res://tools/verify_box_interaction.gd"
+const Catalog := preload("res://items/catalog.gd")
 
 func swipe_on(control: Control, delta: Vector2) -> void:
 	var at := control.get_global_rect().get_center()
@@ -123,7 +124,7 @@ func check_contents() -> void:
 	tap(detail.close_button)
 	await refresh()
 	check(not paused and not detail.visible and actor.inventory.item_at(actor.Inventory.Slot.LEFT_HAND) == null, "close without taking")
-	for i in 7: box.loot.append(stage.Loot.tool(i%5))
+	for i in 7: box.loot.append(Catalog.make(Catalog.ids("tool")[i%5]))
 	box.restocked.emit()
 	await refresh()
 	lens = panel.buttons[box.loot[3]].find_child("Inspect",true,false)
@@ -187,14 +188,14 @@ func check_ground() -> void:
 	actor.apply_fitted_posture(actor.Posture.SUPINE,actor.global_position)
 	actor.inventory.select(mouth)
 	actor.inventory.remove_at(mouth)
-	var a = place(stage,stage.Loot.document(2))
+	var a = place(stage,Catalog.make(Catalog.ids("paper")[2]))
 	await refresh()
 	tap(prompt.lens)
 	await refresh()
 	check(detail.item == a.item and detail.description.text.contains(str(a.item.tier)) and detail.value.text == "×1" and detail.measure.accessibility_name.contains("数量"), "document experience and quantity")
 	detail.close()
-	for i in [0,1,3,4,5]: actor.inventory._merge_stack(a.item,stage.Loot.document(i))
-	var b = place(stage,stage.Loot.tool(1))
+	for i in [0,1,3,4,5]: actor.inventory._merge_stack(a.item,Catalog.make(Catalog.ids("paper")[i]))
+	var b = place(stage,Catalog.make(Catalog.ids("tool")[1]))
 	await refresh()
 	var list: ItemList = hud.pickup_list
 	check(list.visible and prompt.lens.is_visible_in_tree(), "pile preview is visible")
@@ -265,8 +266,8 @@ func check_inventory() -> void:
 	var bag = actor.inventory
 	var left = actor.Inventory.Slot.LEFT_HAND
 	var pocket: int = actor.Inventory.Slot.size()
-	var oil = stage.Loot.tool(3)
-	var knife = stage.Loot.tool(4)
+	var oil = Catalog.make(Catalog.ids("tool")[3])
+	var knife = Catalog.make(Catalog.ids("tool")[4])
 	var height = actor.held_height(left)
 	bag.select(left)
 	check(bag.receive(oil,left,height,height), "inventory oil fixture")
@@ -295,7 +296,7 @@ func check_inventory() -> void:
 	check(not paused and bag.selected == left and not bag.item_at(left) and bag.pockets[0] == oil and actor.mana == mana, "pocket preview costs nothing and moves nothing")
 
 	for i in 3:
-		check(bag.receive(stage.Loot.shard(2),left,height,height), "inspection: stack shard")
+		check(bag.receive(Catalog.make(&"pointed_shard"),left,height,height), "inspection: stack shard")
 	for remaining in [3,2,1]:
 		await refresh()
 		tap(bar.caption)

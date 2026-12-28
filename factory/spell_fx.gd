@@ -7,13 +7,14 @@ const Openable := preload("res://factory/openable.gd")
 const ManaSpring := preload("res://factory/mana_spring.gd")
 enum Cue { TRANSFER = -4, REVEALED, DEPLETED, FIZZLE }
 const WARNING_SECONDS := 3
-const TINT := {
-	Effect.PERCEPTION: Color("#a6ebff"), Effect.UNLOCK: Color("#ffda8a"),
-	Effect.BOLT: Color("#c7a6ff"), Effect.MUSCLE: Color("#ffb68e"),
-	Effect.DECOY: Color("#a7c8ff"), Effect.INVISIBLE: Color("#9fdcff"),
-	Effect.DAZZLE: Color("#ffdf8a"), Effect.CALM: Color("#8ce8f7"), Effect.BURST: Color("#bc95ff"),
-	Effect.BLADE: Color("#d9caff"), Effect.BLINK: Color("#88edff"), Effect.TELEPORT: Color("#a2f7ef")
-}
+# Flashes know only their effect. Spells that share one share its colour.
+static var TINT := _tints()
+
+static func _tints() -> Dictionary:
+	var tints := {}
+	for spell in Actor.Talents.SPELLS: tints[spell.effect] = spell.tint
+	tints.make_read_only()
+	return tints
 
 class Flash:
 	var origin: Vector2

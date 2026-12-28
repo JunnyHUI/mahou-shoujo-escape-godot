@@ -147,7 +147,7 @@ func run():
 		seed(i)
 		var chosen := randi()
 		seed(chosen)
-		var layout = Stage.TableLayout.roll(Stage.MapFloor.plan,chosen,Stage.MapFloor.MONITOR_REVISION,Stage.FIXTURE_SCALE)[Room]
+		var layout = Stage.TableLayout.roll(Stage.MapFloor.plan,chosen,Stage.FIXTURE_SCALE)[Room]
 		check(layout.size()==1 and layout[0][0]=="safe","guaranteed safe %d" % i)
 		variants.get_or_add(layout[0],i)
 	check(variants.size()==3,"all safe positions")
@@ -175,31 +175,6 @@ func run():
 		await inspect_room(current_scene)
 		unload_current_scene()
 		await process_frame
-	var fixed = load(play).instantiate()
-	fixed.layout_revision = Stage.MapFloor.MONITOR_REVISION
-	root.add_child(fixed)
-	current_scene = fixed
-	await physics_frame
-	check(fixed.exit_gate.access_code==&"access_东侧大门" and fixed.card_rooms.has(Room),"fixed monitor map")
-	var vault_at: Vector2 = fixed.mission.vault.position
-	check(Slots.load_run(self,Stage.RunState.capture(fixed)),"load fixed map")
-	await scene_changed
-	await physics_frame
-	check(not has_meta(&"load_error") and current_scene.mission.vault.position==vault_at,"fixed monitor reload")
-	unload_current_scene()
-	await process_frame
-	var old = load(play).instantiate()
-	old.layout_revision = 5
-	root.add_child(old)
-	current_scene = old
-	await physics_frame
-	check(not old.card_rooms.has(Room) and old.mission.vault==null,"legacy world")
-	var initial = source_for(old,old.exit_gate.access_code)[0].position
-	check(Slots.load_run(self,Stage.RunState.capture(old)),"load old world")
-	await scene_changed
-	await physics_frame
-	check(not has_meta(&"load_error") and not current_scene.card_rooms.has(Room) and source_for(current_scene,current_scene.exit_gate.access_code)[0].position==initial,"preserve old card placement")
-	unload_current_scene()
 	await create_timer(0.5).timeout
 	print("MONITORING ",checks," checks ",errors," errors")
 	quit(int(errors>0))

@@ -241,7 +241,7 @@ func _chest_queue() -> void:
 	check(queue.find(Upper.WRIST_SLOT) >= 0 and queue.find(Upper.WRIST_SLOT) < queue.find(Outer), "chest: custody orders the set first")
 	var pending := [Chest,Outer,Upper.WRIST_SLOT]
 	rules.order_chest_rope(body,pending)
-	check(pending == [Chest,Upper.WRIST_SLOT,Outer], "chest: correct pending legacy order")
+	check(pending == [Chest,Upper.WRIST_SLOT,Outer], "chest: correct pending order")
 	body.equip_binding(Upper.CHEST_ANCHORS[0])
 	for point in queue: rules.fit_uniform_piece(body,point,rng)
 	check(body.nipple_rings and not body.is_worn(Outer), "chest: late front conflict preserves the inner ring")
@@ -267,6 +267,8 @@ func _chest_saves() -> void:
 	var unsupported := saved.duplicate(true)
 	unsupported.binding_revision += 1
 	check(not Slots._can_restore(unsupported), "chest: unknown binding revision")
+	unsupported.erase("binding_revision")
+	check(not Slots._can_restore(unsupported), "chest: missing binding revision")
 	var orphan := saved.duplicate(true)
 	orphan.actor.wear.erase(Chest)
 	orphan.actor.wear[Chest] = orphan.actor.wear[Outer]
@@ -303,61 +305,38 @@ func _chest_saves() -> void:
 	var trial = current_scene.get_node("Overlay/Location/StruggleTrial")
 	trial.inspector._physics_process(20.0)
 	check(body.nipple_rings and not body.is_worn(Outer), "chest: finish restored action without removing ring")
-	# Capture a real old-style rope board. Legacy chest ropes used the same QTE.
+	var bare := State.capture(current_scene)
+	# Chest ropes have neither a struggle board nor slip tracks. Borrow a thigh rope's board.
 	var source := &"mid_thigh"
 	body.equip_binding(source,Kind.ROPE)
 	trial.inspector._select(source)
 	trial.inspector._act(Method.STRUGGLE)
-	var legacy := State.capture(current_scene)
-	if not legacy.has_all(["action","trial"]):
-		check(false, "chest: legacy board fixture")
+	var board := State.capture(current_scene)
+	if not board.has_all(["action","trial"]):
+		check(false, "chest: board fixture")
 		return
-	var unrelated := legacy.duplicate(true)
-	unrelated.erase("binding_revision")
-	unrelated.actor.wear[Outer] = unrelated.actor.wear[source].duplicate()
-	unrelated.actor.wear.erase(Upper.CHEST_ANCHORS[0])
-	State._migrate_chest_rope(unrelated)
-	check(not unrelated.actor.wear.has(Outer) and unrelated.action == legacy.action and unrelated.trial == legacy.trial, "chest: unrelated QTE survives migration")
-	var summary := legacy.duplicate(true)
+	var summary := board.duplicate(true)
 	summary.erase("action")
 	summary.trial.removed = summary.actor.wear[source]
 	summary.actor.wear.erase(source)
 	summary.trial.slot = Chest
 	summary.trial.state.phase = State.Round.Phase.FINISHED
-	check(not Slots._can_restore(summary), "chest: reject detached chest rope summary in new format")
-	summary.erase("binding_revision")
-	check(Slots._can_restore(summary), "chest: accept legacy detached summary")
-	State._migrate_chest_rope(summary)
-	check(not summary.has("trial") and summary.actor.wear[Chest].kind == Kind.TENSION_RING, "chest: retired summary cannot retarget the ring")
-	legacy.actor.wear[Outer] = legacy.actor.wear[source]
-	legacy.actor.wear.erase(source)
-	legacy.action.slot = Outer
-	legacy.trial.slot = Outer
-	legacy.shift.loadout[Outer].slip_durability = 60.0
-	legacy.shift.loadout[Outer].slip_max_durability = 60.0
-	check(not Slots._can_restore(legacy), "chest: new saves reject old board and slip tracks")
-	legacy.erase("binding_revision")
-	legacy.shift.loadout.erase(Upper.CHEST_ANCHORS[0])
-	legacy.shift.timers._last_locks.erase(Upper.CHEST_ANCHORS[0])
-	legacy.shift.timers._last_count -= 1
-	var previous: int = legacy.shift.timers._last_count
-	check(Slots._can_restore(legacy) and Slots.load_run(self,bytes_to_var(var_to_bytes(legacy))), "chest: legacy QTE save loads")
-	await scene_changed
-	p = current_scene.player
-	body = p.body
-	var patrol = current_scene.get_node("PatrolEncounter")
-	check(body.binding_at(Outer).is_chest_rope and body.binding_at(Outer).slip_durability == 0 and is_equal_approx(body.binding_at(Outer).durability,legacy.actor.wear[Outer].durability * 0.9), "chest: supported legacy wrap keeps durability")
-	check(not p.escape.target and not current_scene.get_node("Overlay/Location/StruggleTrial").live, "chest: cancel obsolete QTE")
-	check(not patrol._last_loadout.has(Outer) and not patrol._last_locks.has(Outer) and patrol._last_count == previous-1, "chest: clean orphaned inspection baseline")
-	legacy.actor.wear.erase(Upper.CHEST_ANCHORS[1])
-	legacy.shift.loadout = saved.shift.loadout
-	legacy.shift.loadout[Outer].oiled_slips = 3
-	check(Slots._can_restore(legacy) and Slots.load_run(self,bytes_to_var(var_to_bytes(legacy))), "chest: standalone legacy rope loads")
+	check(not Slots._can_restore(summary), "chest: reject detached chest rope summary")
+	board.actor.wear[Outer] = board.actor.wear[source]
+	board.actor.wear.erase(source)
+	board.action.slot = Outer
+	board.trial.slot = Outer
+	board.shift.loadout[Outer].slip_durability = 60.0
+	board.shift.loadout[Outer].slip_max_durability = 60.0
+	check(not Slots._can_restore(board), "chest: reject struggle board and slip tracks")
+	# The guard remembers the full set, while the actor has lost the wrap and one support.
+	bare.actor.wear.erase(Upper.CHEST_ANCHORS[1])
+	bare.shift.loadout = saved.shift.loadout
+	check(Slots._can_restore(bare) and Slots.load_run(self,bytes_to_var(var_to_bytes(bare))), "chest: load missing support")
 	await scene_changed
 	body = current_scene.player.body
-	patrol = current_scene.get_node("PatrolEncounter")
-	check(not body.is_worn(Outer) and body.nipple_rings and body.is_worn(Upper.CHEST_ANCHORS[0]), "chest: remove orphan only")
-	check(patrol._last_loadout[Outer].is_chest_rope and patrol._last_loadout[Outer].oiled_slips == 0, "chest: restore supported inspection independently")
+	var patrol = current_scene.get_node("PatrolEncounter")
+	check(not body.is_worn(Outer) and patrol._last_loadout[Outer].is_chest_rope, "chest: inspection snapshot is independent of worn gear")
 	body.restore_missing(patrol._last_loadout)
 	check(body.can_equip_chest_rope() and body.binding_at(Outer).is_chest_rope and Slots._can_restore(State.capture(current_scene)), "chest: inspection restores supports before wrap and resaves")
 	unload_current_scene()

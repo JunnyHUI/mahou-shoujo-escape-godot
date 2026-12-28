@@ -161,27 +161,14 @@ func run() -> void:
 		check(panel.figure.visible and not motion.visible, "front restored")
 	await _check_flip(hud, sheet, body)
 	_check_model(sheet.studio)
-	var old := &"upper_arm_top"
 	var arm := &"mid_upper_arm"
-	saved.actor.wear[old] = saved.actor.wear[arm]
-	saved.actor.wear.erase(arm)
-	saved.shift.loadout = {old: saved.actor.wear[old], arm: saved.actor.wear[old]}
-	saved.shift.timers._last_count = 2
-	saved.shift.timers._last_locks.assign({old: true, arm: false})
-	var both := saved.duplicate(true)
-	both.actor.wear[arm] = {"durability": 17}
-	both.action = {"slot": old}
-	State._migrate_arm(both)
-	check(both.actor.wear[arm].durability == 17 and not both.has("action"), "prefer existing middle item and cancel obsolete action")
 	check(slots._can_restore(saved) and slots.load_run(self, saved), "reload partial reinforcement")
 	await scene_changed
 	hud = current_scene.get_node("Overlay/Location")
 	hud.get_node("BodyInspector")._select(Sleeve)
 	check_bands(hud.console.portrait, false, true, "restored")
 	body = current_scene.player.body
-	var patrol = current_scene.get_node("PatrolEncounter")
-	check(body.is_worn(arm) and not body.is_worn(old), "old upper item migrates on load")
-	check(patrol._last_count == 1 and patrol._last_loadout.keys() == [arm] and patrol._last_locks.get(arm) == false and not patrol._last_locks.has(old), "patrol baseline merged")
+	check(body.is_worn(arm), "remaining band restored")
 	hud.get_node("PauseMenu")._return_to_title()
 	await scene_changed
 	await create_timer(0.4).timeout

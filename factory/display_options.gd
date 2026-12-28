@@ -11,6 +11,7 @@ static var settings_path := "user://display.cfg":
 		scene_quality = _saved_quality()
 		imbalance_fx = _community("imbalance_fx",2)
 		k9_enabled = _community("k9",1) == 1
+		moonlight_enabled = _community("moonlight",1) == 1
 
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
@@ -56,6 +57,7 @@ static func _portrait_default() -> bool:
 enum Quality { CLASSIC, BALANCED, HIGH }
 static var scene_quality := _saved_quality()
 static var imbalance_fx := _community("imbalance_fx",2)
+static var moonlight_enabled := _community("moonlight",1) == 1
 static var k9_enabled := _community("k9",1) == 1
 
 static func _community(key: String, maximum: int) -> int:
@@ -100,6 +102,8 @@ static func store_option(section: String, key: String, value: Variant) -> bool:
 		imbalance_fx = value
 	elif section == "community" and key == "k9":
 		k9_enabled = value == 1
+	elif section == "community" and key == "moonlight":
+		moonlight_enabled = value == 1
 	elif section == "portrait" and key == "suit_black":
 		suit_black = value
 	_pending.set_value(section, key, value)

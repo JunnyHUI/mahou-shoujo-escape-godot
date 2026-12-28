@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Rooms := preload("res://factory/rooms.gd")
 const Keys := preload("res://factory/key_bindings.gd")
 
 const Binding := preload("res://player/restraint.gd")
@@ -7,6 +8,9 @@ const Kind := Binding.Kind
 const Method := Binding.Method
 const Build := preload("res://player/talent_build.gd")
 const Loot := preload("res://factory_loot.gd")
+const Catalog := preload("res://items/catalog.gd")
+const Vaults := preload("res://factory/vaults.gd")
+const Remote := preload("res://items/remote.gd")
 const Actor := preload("res://player/player.gd")
 const Status := preload("res://player/status_effect.gd")
 const Strip := preload("res://factory/status_strip.gd")
@@ -212,33 +216,33 @@ static func _item(item: Loot.Item, group: String, facts: Dictionary, sections: D
 
 static func _items() -> Array:
 	var result := []
-	for i in Loot.FILES.size():
-		var file := Loot.document(i)
+	for id: StringName in Catalog.ids("paper"):
+		var file := Catalog.make(id)
 		result.append(_item(file,"资料",{"撤离经验":TranslationServer.translate("%d 点") % file.tier,"收纳":"资料可混放"},
 			{"常见位置":"、".join(file.stock_rooms),"结算":"混放的资料按各自的经验值结算。"}))
-	for skill: StringName in Loot.RECORDINGS:
-		var video := Loot.recording(skill,1)
-		var goals := Loot.Skills.thresholds(skill)
-		result.append(_item(video,"音像",{"技能":Loot.RECORDINGS[skill],"技能栏":"%d 栏" % Loot.Skills.COST[skill]},
+	for skill: StringName in Catalog.RECORDINGS:
+		var video := Catalog.recording(skill,1)
+		var goals := Skills.thresholds(skill)
+		result.append(_item(video,"音像",{"技能":Catalog.RECORDINGS[skill],"技能栏":"%d 栏" % Skills.COST[skill]},
 			{"用途":"带出录像带后，学习或升级对应技能。","收纳":"同品质录像带每格最多放 3 盘。","累计带出":"1 级　%d 盘　　2 级　%d 盘　　3 级　%d 盘" % goals}))
 	var keys := []
 	for spec in [
-		[Loot.key_for("房门",&"room_"),"房门","房间名对应门上的标记。不同房间的钥匙不能通用。","每个房间只有一把钥匙，开局放在其他房间的箱柜里。"],
-		[Loot.key_for("保险柜",&"safe_"),"保险柜","钥匙名称和保险柜一一对应。","开局放在其他房间的箱柜里。"],
-		[Loot.BindingKey,"普通拘束具锁","开锁后钥匙消耗。金属铐具会直接脱落，其他拘束具仍需解除。","箱柜内可找到。每轮无人机、拘束盒首次停机时有 80% 几率掉落。"],
-		[Loot.master_key(),"房门、保险柜、拘束具","开锁后消耗。刷卡门需要对应的钥匙卡。","每轮无人机、拘束盒首次停机时有 20% 几率掉落。铁男必定掉落。"],
-		[Loot.Vaults.card("监控室"),"监控室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英无人机。"],
-		[Loot.Vaults.card("档案室"),"档案室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英拘束盒。"],
-		[Loot.Card,"门禁","钥匙卡只对应卡面所写的门。离开基地需要找到基地大门钥匙卡。","基地大门钥匙卡在监控室的普通保险柜里。击败铁男时，若卡还在柜内，会随铁男掉落。其他门卡在别处的箱柜里。"]
+		[Catalog.key_for("房门",&"room_"),"房门","房间名对应门上的标记。不同房间的钥匙不能通用。","每个房间只有一把钥匙，开局放在其他房间的箱柜里。"],
+		[Catalog.key_for("保险柜",&"safe_"),"保险柜","钥匙名称和保险柜一一对应。","开局放在其他房间的箱柜里。"],
+		[Catalog.BindingKey,"普通拘束具锁","开锁后钥匙消耗。金属铐具会直接脱落，其他拘束具仍需解除。","箱柜内可找到。每轮无人机、拘束盒首次停机时有 80% 几率掉落。"],
+		[Catalog.make(&"master_key"),"房门、保险柜、拘束具","开锁后消耗。刷卡门需要对应的钥匙卡。","每轮无人机、拘束盒首次停机时有 20% 几率掉落。铁男必定掉落。"],
+		[Vaults.card(Rooms.MONITOR),"监控室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英无人机。"],
+		[Vaults.card(Rooms.ARCHIVE),"档案室电子保险箱","查看卡上的四位密码，在箱前输入。","警戒达到 40 后，击败带金色菱形标记的精英拘束盒。"],
+		[Catalog.Card,"门禁","钥匙卡只对应卡面所写的门。离开基地需要找到基地大门钥匙卡。","基地大门钥匙卡在监控室的普通保险柜里。击败铁男时，若卡还在柜内，会随铁男掉落。其他门卡在别处的箱柜里。"]
 	]:
 		var key: Loot.Item = spec[0]
 		var entry := _item(key,"钥匙",{"对应目标":spec[1],"使用次数":"不限" if key.reusable else str(key.maximum_uses)},
 			{"用途":spec[2],"查找范围":spec[3]})
 		if key.stackable(): entry.facts["每叠上限"] = str(key.key_limit())
-		if key == Loot.Card: entry.title = "门禁钥匙卡"
+		if key == Catalog.Card: entry.title = "门禁钥匙卡"
 		keys.append(entry)
-	for i in Loot.TOOLS.size():
-		var item := Loot.tool(i)
+	for id: StringName in Catalog.ids("tool"):
+		var item := Catalog.make(id)
 		var role := "切割"
 		var text := "降低可切割拘束具的耐久上限。上限降到 0 时，拘束具脱落。"
 		if item.use_method == Method.OIL:
@@ -251,23 +255,24 @@ static func _items() -> Array:
 		if item.effect_fraction > 0: facts["基础效果"] = "%d%%" % roundi(item.effect_fraction * 100)
 		result.append(_item(item,"道具 · " + role,facts,{"用途":text,"常见位置":"、".join(item.stock_rooms)}))
 	for rarity in [Loot.Item.Rarity.UNCOMMON,Loot.Item.Rarity.RARE]:
-		var shard := Loot.shard(rarity)
+		var shard := Catalog.shard(rarity)
 		var enemy := "无人机" if rarity == Loot.Item.Rarity.UNCOMMON else "拘束盒"
 		result.append(_item(shard,"道具 · 切割",{"使用次数":"1 次","堆叠":"最多 3 片"},
 			{"用途":shard.inspection_note,"获取":"每次击毁%s掉落 1 片。" % enemy}))
-	result.append(_item(Loot.Needle,"道具 · 刺破",{"使用次数":"缝纫台的针不限次数，「早有准备」赠送的针只能用一次。"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
+	result.append(_item(Catalog.make(&"needle"),"道具 · 刺破",{"使用次数":"缝纫台的针不限次数，「早有准备」赠送的针只能用一次。"},{"用途":"针可固定在墙缝。对准Ⅱ型拘束衣的手腕、手掌或手指刺破，漏气后可挣扎或切割。","常见位置":"束具加工间 · 缝纫台"}))
 	var knife := Actor.make_magic_knife()
 	result.append(_item(knife,"道具 · 切割",{"使用次数":"%d 次" % knife.maximum_uses},
-		{"用途":"切割效果与锋利的小刀相同。强化魔力刃 1、2 级时，每把分别可用 3、4 次。","获取":"施放魔力刃后在身边拾取，最多同时存在两把，被收走后消失。强化 3 级改为直接切割。"}))
+		{"用途":"切割效果与锋利的小刀相同。强化魔力刃 1、2 级时，每把分别可用 %d、%d 次。" % [Skills.blade_uses(1), Skills.blade_uses(2)],"获取":"施放魔力刃后在身边拾取，最多同时存在两把，被收走后消失。强化 3 级改为直接切割。"}))
 	for rare in [false,true]:
-		var remote:=Loot.Remote.new(rare)
+		var remote:=Remote.new(rare)
 		result.append(_item(remote,"道具",{"使用次数":"不限","冷却":TranslationServer.translate("%d 秒") % remote.COOLDOWN},{"用途":remote.inspection_note}))
-	for kind in [Loot.Item.Relic.ORB,Loot.Item.Relic.DAGGER]:
-		var passive := Loot.relic(kind)
+	for id: StringName in Catalog.RELICS:
+		var passive := Catalog.make(id)
 		result.append(_item(passive,"道具 · 随身",{"结算":"%d 魔法币" % Build.Progress.Pool.RATES[2]},{"用途":passive.inspection_note}))
-	var garter := Loot.garter()
+	var garter := Catalog.make(&"garter")
 	result.append(_item(garter,"道具 · 穿戴",{"部位":"大腿根","收纳":"2 格"},{"用途":"大腿根空着时可用手戴上腿环。取下或替换时，收纳的物品会掉在脚边。"}))
-	result.append(_item(Loot.Capsule,"道具 · 投掷",{"使用次数":"1 次"},{"用途":Loot.Capsule.inspection_note}))
+	var capsule := Catalog.make(&"capsule")
+	result.append(_item(capsule,"道具 · 投掷",{"使用次数":"1 次"},{"用途":capsule.inspection_note}))
 	result.append_array(keys)
 	return result
 
@@ -291,22 +296,22 @@ static func _skills() -> Array:
 
 static func _spells(touch: bool) -> Array:
 	var result := []
-	var spells := [Actor.PERCEPTION,Actor.UNLOCK,Actor.BOLT] + Build.OPTIONS
-	var hints := ["感知术显示视野内的隐藏物品和敌人携带的道具。保险柜内的物品需开柜查看。" + ("点标记查看详情。" if touch else "按 %s 切换目标。" % Keys.label(&"cycle_findings")),"开锁术可打开附近的房门锁和拘束具锁。高级开锁术可指定视野内的房门锁。","按住蓄力，松开施放。"] + Build.HINTS
-	for i in spells.size():
-		var spell: Actor.Spell = spells[i]
-		var entry := {"title":spell.resource_name, "group":"基础法术" if i < 3 else "选配法术",
+	for spell: Actor.Spell in Build.SPELLS:
+		var basic := spell in Build.BASICS
+		var entry := {"title":spell.resource_name, "group":"基础法术" if basic else "选配法术",
 			"icon":Face.spell_texture(spell),
-			"facts":{"魔力消耗":TranslationServer.translate("%d 点") % spell.mana_cost,"冷却":("现身后 " if spell == Actor.Talents.INVISIBLE else ("效果结束后 " if spell == Actor.Talents.CALM else "")) + str(spell.cooldown) + " 秒","施法部位":spell.required_parts_text(),
+			"facts":{"魔力消耗":TranslationServer.translate("%d 点") % spell.mana_cost,"冷却":(spell.cooldown_after + " " if spell.cooldown_after else "") + str(spell.cooldown) + " 秒","施法部位":spell.required_parts_text(),
 			"法术栏":"%d 栏" % spell.slot_cost if spell.slot_cost else "不占用",
-			"移动施法":"瞬发" if spell in [Actor.MUSCLE, Build.DAZZLE, Build.BLINK] else "移速 %d%%" % roundi(Actor.Spell.CHANT_MOVE_FACTOR * 100)},
-			"sections":{"效果":hints[i], "习得":"开局自带。" if i < 3 else "在「天赋与法术」中选配。"}}
-		if spell == Actor.BOLT:
+			"移动施法":"瞬发" if spell.instant else "移速 %d%%" % roundi(Actor.Spell.CHANT_MOVE_FACTOR * 100)},
+			"sections":{"效果":spell.text(spell.hint), "习得":"开局自带。" if basic else "在「天赋与法术」中选配。"}}
+		if spell == Actor.PERCEPTION:
+			entry.sections["效果"] += "点标记查看详情。" if touch else "按 %s 切换目标。" % Keys.label(&"cycle_findings")
+		elif spell == Actor.BOLT:
 			entry.sections["瞄准"] = "蓄力时可调整方向，范围为前方 180°。魔法弹精通 3 级可向任意方向瞄准。法力达到 5 点时可点按瞬发。"
 		elif spell == Build.BLADE:
-			entry.sections["强化魔力刃"] = "1、2 级时每把可切割 3、4 次。3 级消耗 %d 点魔力，直接获得 4 次切割，用完才能再次施放。" % (spell.mana_cost * 2)
+			entry.sections["强化魔力刃"] = "1、2 级时每把可切割 %d、%d 次。3 级消耗 %d 点魔力，直接获得 %d 次切割，用完才能再次施放。" % [Skills.blade_uses(1), Skills.blade_uses(2), spell.mana_cost * Skills.DIRECT_BLADE_COST, Skills.blade_uses(3)]
 		elif spell == Build.BLINK:
-			entry.sections["闪烁匕首"] = "随身携带时冷却缩短到 15 秒。闪现就绪时受伤或被戴上拘束具，禁用 3 秒。再次命中会刷新禁用时间。"
+			entry.sections["闪烁匕首"] = "随身携带时冷却缩短到 %d 秒。闪现就绪时受伤或被戴上拘束具，禁用 %d 秒。再次命中会刷新禁用时间。" % [Actor.DAGGER_COOLDOWN, Actor.HIT_LOCK_SECONDS]
 		result.append(entry)
 	result.append({"title":"魔力控物", "group":"基础能力", "icon":Face.symbol_texture(&"telekinesis"),
 		"facts":{"施法部位":"眼部","冷却":TranslationServer.translate("%d 秒") % Actor.CONTROL_COOLDOWN,"魔力消耗":"随距离增加","法术栏":"不占用"},

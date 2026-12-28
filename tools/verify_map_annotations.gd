@@ -126,6 +126,7 @@ func run() -> void:
 	notes.scan_doors()
 	check(notes.entrances.has(door),"door identified on approach")
 	var entry = notes.entrances.get(door)
+	check(entry.label()=="基地大门","exit gate label")
 	# The minimap follows the actor on physics ticks.
 	await physics_frame
 	await process_frame

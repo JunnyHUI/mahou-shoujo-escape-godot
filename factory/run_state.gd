@@ -72,7 +72,7 @@ static func capture(stage) -> Dictionary:
 	var data := {"time":Time.get_datetime_string_from_system(false,true),"debug":stage.debug_factory,"id":p.build.progress.run_id,
 		"custody_count":stage.custody_count,
 		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
-		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
+		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"scene_seed":stage.scene_seed,"vault_seed":stage.vault_seed,"layout_revision":stage.layout_revision,
 		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	if p.build.progress.preset: data.preset = true
 	if Terms.rank(K9Save.K.KEY):
@@ -81,7 +81,7 @@ static func capture(stage) -> Dictionary:
 	var miracle_rank: int = p.build.skill(&"miracle")
 	if miracle_rank: data.build.skills[&"miracle"] = miracle_rank
 	for spell in p.build.loadout:
-		data.build.spells.append(spell.resource_path)
+		data.build.spells.append(spell.id)
 	data.pickup_lines = stage.get_node("Overlay/Location").hero_voice.pickup_lines.duplicate()
 	data.actor = _actor(p)
 	if p.seat:
@@ -140,7 +140,7 @@ static func capture(stage) -> Dictionary:
 			data.hold.item = book.ids.get(stage._hold_item,0)
 	if p.casting:
 		data.cast = _take(p,CAST)
-		data.cast.spell = p.casting.resource_path
+		data.cast.spell = p.casting.id
 		if p.casting_scene_unlock():
 			data.cast.door = stage.openables.find(p.casting_fixture())
 		elif p.casting == p.BOLT and is_instance_valid(p._cast_target):
@@ -170,13 +170,13 @@ static func prepare(stage) -> void:
 		if tree.has_meta(Terms.DRAFT_SEED): tree.remove_meta(Terms.DRAFT_SEED)
 		stage.vault_seed = stage.run_seed
 		body.primary_family = Binding.Family.ROPE if stage.run_seed & 1 else Binding.Family.LEATHER
-		stage.prior_duct = tree.get_meta(&"last_tool_duct",[])
 		return
 	var data: Dictionary = tree.get_meta(Slots.PENDING)
 	tree.remove_meta(Slots.PENDING)
 	# Resumed runs always credit the profile that created them.
 	Slots.Progress.active_preset = data.get("preset",false)
 	if actor.build.progress.preset != Slots.Progress.active_preset: actor.build = actor.Talents.new()
+	stage.layout_revision = data.layout_revision
 	stage.resume_data = data
 	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
 	stage.run_seconds = data.get("run_seconds", 0.0)
@@ -187,8 +187,6 @@ static func prepare(stage) -> void:
 	stage.run_seed = data.seed
 	stage.vault_seed = data.get("vault_seed", data.seed)
 	body.primary_family = data.get("primary_family", Binding.Family.LEATHER)
-	stage.layout_revision = data.get("layout_revision",1)
-	stage.prior_duct = data.prior
 	var p = actor
 	p.build.progress.run_id = data.id
 	p.build.points = data.build.points
@@ -205,86 +203,6 @@ static func prepare(stage) -> void:
 	p.build.restore_slots(data.build.get("extra_slots",0))
 	p.build.restore_spells(data.build.spells)
 
-# Keep the middle site's equipment when both legacy slots were occupied.
-const OLD_ARM := &"upper_arm_top"
-const ARM := &"mid_upper_arm"
-
-static func _merge_arm(rows: Dictionary) -> bool:
-	if not rows.has(OLD_ARM):
-		return false
-	var duplicate := rows.has(ARM)
-	if not duplicate:
-		rows[ARM] = rows[OLD_ARM]
-	rows.erase(OLD_ARM)
-	return duplicate
-
-static func _migrate_arm(data: Dictionary) -> void:
-	var duplicate := _merge_arm(data.actor.wear)
-	# Do not finish a pending attempt on a different piece of equipment.
-	for key in ["action", "trial", "cast"]:
-		var field := "_cast_slot" if key == "cast" else "slot"
-		if data.has(key) and data[key].get(field) == OLD_ARM:
-			if duplicate:
-				data.erase(key)
-				if key == "action": data.erase("pick")
-			else:
-				data[key][field] = ARM
-	var shift: Dictionary = data.shift
-	_merge_arm(shift.loadout)
-	_merge_arm(shift.timers.get("_last_locks", {}))
-	if shift.has("decoy"):
-		_merge_arm(shift.decoy.locks)
-	if shift.has("escort"):
-		var queue: Array = shift.escort.fitting
-		if ARM in queue:
-			queue.erase(OLD_ARM)
-		elif OLD_ARM in queue:
-			queue[queue.find(OLD_ARM)] = ARM
-
-# Legacy chest ropes could exist without a front tie and had their own QTEs.
-# Keep unrelated actions, belt and ring states, and the separate inspection baseline.
-static func _migrate_chest_rope(data: Dictionary) -> void:
-	if data.get("binding_revision",1) >= Slots.CHEST_REVISION: return
-	var wear: Dictionary = data.actor.wear
-	var chest := Slots.chest_rope_slot(wear)
-	if data.has("trial") and Slots.chest_rope_trial(data.trial,chest):
-		data.erase("trial")
-	if chest != &"":
-		if not Binding.chest_rope_supported(wear):
-			wear.erase(chest)
-		if data.has("action") and data.action.slot == chest:
-			if not wear.has(chest) or data.action.method not in Binding.CHEST_ROPE_METHODS:
-				data.erase("action")
-	var shift: Dictionary = data.shift
-	var previous := Slots.chest_rope_slot(shift.loadout)
-	if previous != &"" and not Binding.chest_rope_supported(shift.loadout):
-		shift.loadout.erase(previous)
-		shift.timers.get("_last_locks",{}).erase(previous)
-
-# Wear, inspection baselines and detached results are separate snapshots.
-static func _migrate_durability(data: Dictionary) -> void:
-	if data.get("binding_revision",1) >= Slots.DURABILITY_REVISION: return
-	var rows: Array = data.actor.wear.values() + data.shift.loadout.values()
-	var trial: Dictionary = data.get("trial",{})
-	if trial.has("removed"): rows.append(trial.removed)
-	for row in rows:
-		var scale := Binding.durability_scale(row.kind)
-		if scale == 1.0: continue
-		var base: float = Binding.TYPES[row.kind].maximum
-		var slip := roundf(base * scale) / base
-		var pull := roundf(base * scale * Binding.STRUGGLE_SCALE) / (base * Binding.STRUGGLE_SCALE)
-		row.durability *= pull
-		row.max_durability *= pull
-		row.slip_durability *= slip
-		row.slip_max_durability *= slip
-		if row.has("storage_gains"):
-			for i in row.storage_gains.size():
-				row.storage_gains[i] *= Vector4(pull,pull,slip,slip)
-		if trial.get("slip",false) and is_same(row,data.actor.wear.get(trial.slot)):
-			trial.start *= slip
-			trial.state.displayed_durability *= slip
-	data.binding_revision = Slots.DURABILITY_REVISION
-
 static func restore(stage) -> void:
 	var data: Dictionary = stage.resume_data
 	stage.resume_data = {}
@@ -293,9 +211,6 @@ static func restore(stage) -> void:
 		stage.get_tree().set_meta(&"load_error","存档与当前地图不匹配")
 		stage.get_tree().change_scene_to_file.call_deferred("res://factory/title_screen.tscn")
 		return
-	_migrate_arm(data)
-	_migrate_chest_rope(data)
-	_migrate_durability(data)
 	# Legacy handcuffs allowed oil and slipping. Cancel only those pending
 	# attempts, leaving the held tool, stamina and valid unlocks untouched.
 	if data.has("action") and data.action.slot == &"wrist" and data.actor.wear[&"wrist"].kind == Binding.Kind.HANDCUFFS:
@@ -310,8 +225,6 @@ static func restore(stage) -> void:
 		if data.k9.prone and stage.player.body.K9.active(stage.player.body):
 			stage.player.k9_prone = true
 			stage.player.apply_fitted_posture(stage.player.Posture.SUPINE, stage.player.global_position)
-	if stage.layout_revision < 4:
-		book.merge_legacy_keys(data)
 	book.restore(stage,data.items)
 	_restore_world(stage,book,data.world)
 	if data.actor.has("seat"):
@@ -439,11 +352,9 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	# A legacy spell trimmed by the new reserve can finish its already-started cast.
 	var spells: Array = p.build.loadout
 	if data.build.get("skill_revision",0) < Slots.SKILL_REVISION and p.build.skills.has(&"firearms"):
-		spells = p.Talents.spells_from_paths(data.build.spells)
-	for spell in [p.PERCEPTION,p.BOLT,p.UNLOCK] + spells:
-		if spell.resource_path == cast.spell:
-			p.casting = spell
-			break
+		spells = p.Talents.spells_from_ids(data.build.spells)
+	var spell = p.Talents.find(str(cast.spell))
+	if spell in p.Talents.BASICS + spells: p.casting = spell
 	p._paid_mana = 0
 	_put(p,CAST,cast)
 	if p.casting == p.Talents.BLADE:
@@ -489,7 +400,7 @@ static func _restore_trial(stage, sheet, saved: Dictionary) -> void:
 
 static func _matches(stage,data: Dictionary,book: Items) -> bool:
 	var w: Dictionary = data.world
-	if data.shift.has("turrets") and data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
+	if data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
 	if w.has("hooks"):
 		if not w.hooks is Array or w.hooks.size() != stage.player.hook_sources.size(): return false
 		for i in w.hooks.size():
@@ -669,8 +580,8 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p.miracle_time = minf(p.miracle_time,p.build.Skills.MIRACLE_SECONDS[body.miracle_rank])
 	# Older saves started this timer while the effect was still active.
 	if p.pleasure.calm_left > 0.0:
-		p.spell_cooldowns.erase(p.Talents.CALM.resource_path)
-	p.invisible_left = minf(p.invisible_left, p.INVISIBLE_SECONDS)
+		p.spell_cooldowns.erase(p.Talents.CALM.id)
+	p.invisible_left = minf(p.invisible_left, p.Talents.INVISIBLE.duration)
 	p.set_block_signals(false)
 	p.balance.set_block_signals(true)
 	_put(p.balance,BALANCE,data.balance)
@@ -842,8 +753,8 @@ static func _shift(stage,book: Items) -> Dictionary:
 	var units := targets.filter(func(unit): return unit.kind != unit.Kind.TURRET)
 	var data := {"alert":e.alert.value,"timers":_take(e,SHIFT),"rng":e.rng.state,
 		"visitor":units.find(e._visitor),
-		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[]}
-	if not e.mount_indices.is_empty(): data.mount_indices = e.mount_indices.duplicate()
+		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[],"capsules":[],
+		"mount_indices":e.mount_indices.duplicate()}
 	if not e.iron_mounts.is_empty():
 		data.iron_sites = e.iron_mounts.map(func(mount): return mount.global_position)
 	for mount in e.turrets:
@@ -902,7 +813,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	e.alert.value = data.alert
 	e.destroyed = data.get("destroyed",0)
 	stage.miracle.refresh()
-	var mounts: Array = data.get("turrets", [])
+	var mounts: Array = data.turrets
 	for i in e.turrets.size():
 		var mount = e.turrets[i]
 		mount.apply_alert(e.alert.tier)
@@ -912,12 +823,10 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			mount.health = mini(mount.health, mount.max_health)
 			mount.restore_flight(mounts[i])
 	_put(e.security,e.security.SAVE_FIELDS,data.get("security",{}))
-	# Old saves counted objects. Rebuild both snapshots after slot migrations,
-	# independently of the actor's current equipment and any cached counts.
+	# Old saves counted objects. Rebuild both snapshots independently
+	# of the actor's current equipment and any cached counts.
 	data.timers._last_count = Body.inspection_total(data.loadout)
 	_put(e,SHIFT,data.timers)
-	if not data.timers.has("_summon_for_custody"):
-		e._summon_for_custody = e._recovering and e._summon_left > 0.0
 	var rope := _upper_rope(data)
 	for slot in data.loadout:
 		var item := _binding(data.loadout[slot],rope)

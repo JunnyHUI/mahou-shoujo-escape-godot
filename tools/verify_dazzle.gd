@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Catalog := preload("res://items/catalog.gd")
 const Slots := preload("res://factory/save_slots.gd")
 const Loot := preload("res://factory_loot.gd")
 var checks := 0
@@ -36,9 +37,9 @@ func run():
 	var a = e.units[0]
 	var b = e.units[1]
 	for unit in e.enemies: unit.global_position = p.global_position + Vector2(180,0)
-	check(stage.DAZZLE_RADIUS==40.0,"one metre radius")
-	a.global_position = p.global_position + Vector2(stage.DAZZLE_RADIUS,0)
-	b.global_position = p.global_position + Vector2(stage.DAZZLE_RADIUS+1,0)
+	check(stage.spell_reach(spell)==40.0,"one metre radius")
+	a.global_position = p.global_position + Vector2(stage.spell_reach(spell),0)
+	b.global_position = p.global_position + Vector2(stage.spell_reach(spell)+1,0)
 	check(p.build.used_slots()==2 and p.cast_seconds(spell)==0 and spell.cooldown==3,"two slot instant spell")
 	check(p.cast_spell(spell)==p.Spell.Result.STARTED and not p.casting and p.mana==80,"instant payment")
 	check(a.down_left==3 and a.is_stunned() and b.down_left==0 and b.dazzle_rank==0,"area and first stun")
@@ -64,7 +65,6 @@ func run():
 	a._physics_process(10.0)
 	check(a.dazzle() and a.down_left==3,"full stun restored")
 	var seen := {}
-	check(stage.layout_revision==Loot.COMMON_MEDIA_REVISION and stage.layout_revision>stage.MapFloor.CREVICE_REVISION and stage.MapFloor.CREVICE_REVISION>Loot.SPRING_REVISION and Loot.SPRING_REVISION>stage.MapFloor.DUCT_REVISION,"new map revision")
 	var ordinary := 0
 	for box in stage.containers:
 		if box.passcode.is_empty(): ordinary += 1
@@ -73,15 +73,15 @@ func run():
 	for i in 128:
 		for box in stage.containers: box.loot.clear()
 		seed(i)
-		Loot.populate(stage.containers,stage.card_rooms,Loot.GARTER_QUOTA_REVISION,false,i%2==1,i%101,i%3==0)
+		Loot._base_stock(stage.containers,stage.card_rooms,false,i%2==1,i%101,i%3==0)
 		var baseline := {}
 		for box in stage.containers:
 			baseline[box] = box.loot.map(func(it):return [it.display_name,it.rarity,it.key_for])
 			for it in box.loot:
-				if it.supply_id in Loot.Supplies.TOOLS or it.get_script()==Loot.Capsule.get_script() or it.key_for==&"restraint": totals[0]+=1
+				if it.supply_id in Catalog.ids("tool") or it.get_script()==Catalog.template(&"capsule").get_script() or it.key_for==&"restraint": totals[0]+=1
 			box.loot.clear()
 		seed(i)
-		Loot.populate(stage.containers,stage.card_rooms,Loot.RANDOM_SUPPLY_REVISION,false,i%2==1,i%101,i%3==0)
+		Loot._supplied_stock(stage.containers,stage.card_rooms,false,i%2==1,i%101,i%3==0)
 		var count := 0
 		var extras := 0
 		for box in stage.containers:
@@ -90,7 +90,7 @@ func run():
 			most_added=maxi(most_added,box.loot.size()-old.size())
 			for added in box.loot.slice(old.size()):
 				check(box.passcode.is_empty(),"ordinary bonus bins only")
-				check(added.supply_id in Loot.Supplies.TOOLS or added.get_script()==Loot.Capsule.get_script() or added.key_for==&"restraint","additional consumable")
+				check(added.supply_id in Catalog.ids("tool") or added.get_script()==Catalog.template(&"capsule").get_script() or added.key_for==&"restraint","additional consumable")
 				extras+=1
 			var rings = box.loot.filter(func(item): return item.is_garter).size()
 			if rings: check(rings==1 and box.passcode.is_empty(),"separate ordinary containers")

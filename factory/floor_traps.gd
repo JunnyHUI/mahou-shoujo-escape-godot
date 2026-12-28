@@ -1,5 +1,6 @@
 extends Node2D
 
+const Rooms := preload("res://factory/rooms.gd")
 const Terms := preload("res://factory/terms.gd")
 
 const Actor := preload("res://player/player.gd")
@@ -42,6 +43,7 @@ func configure(player: Actor, manager: Encounter, access: FloorAccess) -> void:
 	# different cells, without having to rebuild the static obstacle index.
 	var floor_node := get_parent()
 	var known := {}
+	var outside := ["", Rooms.EXIT]
 	for patch: Dictionary in floor_node.patches:
 		var area: Rect2 = patch.area.grow(-HALF-1)
 		if not area.has_area(): continue
@@ -49,7 +51,7 @@ func configure(player: Actor, manager: Encounter, access: FloorAccess) -> void:
 			if known.has(at) or at.distance_to(actor.global_position) < 52: continue
 			known[at] = true
 			var room: String = floor_node.location_at(at)
-			if room in ["", "东侧出口", "出口"]: continue
+			if room in outside: continue
 			sites.append(at)
 	if Terms.rank("ambush"):
 		var stage := floor_node.get_parent()
@@ -58,7 +60,7 @@ func configure(player: Actor, manager: Encounter, access: FloorAccess) -> void:
 		for box in stage.containers:
 			hotspots.append(box.to_global(Vector2(box.footprint.get_center().x,box.footprint.end.y+22)))
 		for point in sites:
-			if floor_node.location_at(point)=="环廊" and _corner(point,access):
+			if floor_node.location_at(point)==Rooms.HALL and _corner(point,access):
 				preferred.append(point)
 				continue
 			for target in hotspots:

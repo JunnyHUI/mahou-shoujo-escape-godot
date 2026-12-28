@@ -28,6 +28,7 @@ func _run() -> void:
 		_check(draft.adjust_spell_slots(1), "spell slot")
 		_check(not api.set_spell(draft,"unknown",true), "unknown spell")
 		_check(api.set_spell(draft,draft.MUSCLE.resource_path,true), "equip spell")
+		_check(api.set_spell(draft,draft.MUSCLE.resource_path,false) and api.set_spell(draft,draft.MUSCLE.id,true), "equip spell by id")
 		draft.progress.tapes[&"swift"] = 13
 		_check(draft.set_skill(&"swift",true), "equip skill")
 		_check(not api.loadout().skills.has(&"swift"), "draft isolation")

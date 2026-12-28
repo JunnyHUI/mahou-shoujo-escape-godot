@@ -11,14 +11,6 @@ const NORMAL_DB := -5.0
 const RESTRAINED_ROOT := "res://factory/audio/albion_restrained/"
 const DELIVERY_ROOT := "res://factory/audio/albion_delivery/"
 enum Priority { RECOVERY, AMBIENT, EFFORT, FIELD, WAVE, EQUIP, TRIAL, RESULT, MOMENT, CHANT, CAST, INTERRUPTION, IMPACT, MOUTH, CONDITION, FALL, CLIMAX, EXIT }
-# Both unlocking spells have the same effect but use different incantations.
-const SpellCues := {
-	Actor.PERCEPTION: &"sense", Actor.UNLOCK: &"cast_unlock", Actor.BOLT: &"bolt",
-	Actor.MUSCLE: &"muscle", Actor.Talents.DECOY: &"decoy", Actor.Talents.INVISIBLE: &"invisible",
-	Actor.Talents.CALM: &"calm", Actor.Talents.REMOTE: &"remote", Actor.Talents.BURST: &"burst",
-	Actor.Talents.BLADE: &"blade",
-	Actor.Talents.DAZZLE: &"dazzle", Actor.Talents.BLINK: &"blink",
-}
 # Recording indices are zero-based. Each muffled cue rotates independently of the portrait.
 const MuffledSpellTakes := {
 	&"chant_muffled": [2],
@@ -181,8 +173,8 @@ func _spell_cast(spell: Actor.Spell, result: int, _method: int) -> void:
 				next_failure_ms = Time.get_ticks_msec() + FAILURE_COOLDOWN_MS
 		return
 	# Spells without a recorded name still use the common chant and failure cues.
-	if not SpellCues.has(spell): return
-	var family: StringName = SpellCues[spell]
+	if spell.voice.is_empty(): return
+	var family: StringName = spell.voice
 	var muffled := actor.body.effective_gag() != null
 	if muffled:
 		family = StringName("%s_muffled" % family)

@@ -1,8 +1,14 @@
 extends RefCounted
 
 const Reader := preload("res://factory/access_door.gd")
-const WireRooms := ["零件库","退件库","暂存间","清洁杂物间","旧件间","包装杂物间","员工休息室"]
-const BeamRooms := ["机体装配间","机体测试间","整机测试间","束具加工间","试制间","发货间","零件库","退件库"]
+const Rooms := preload("res://factory/rooms.gd")
+static var WireRooms := _rooms_for("wire")
+static var BeamRooms := _rooms_for("beam")
+
+static func _rooms_for(kind: String) -> Array:
+	var rooms := Rooms.with("lines").filter(func(room): return kind in Rooms.info(room).lines)
+	rooms.make_read_only()
+	return rooms
 
 # Intersect an axis with solid faces. Keep the endpoints on the open side of each face.
 static func _gap(center: Vector2, axis: int, solids: Array[Rect2]) -> Vector2:
@@ -41,7 +47,7 @@ static func near_doors(stage,strip: Rect2,room: String) -> Array:
 	for door in stage.new_doors:
 		if door is Reader or door==stage.cell_gate:continue
 		var near:=Geometry2D.get_closest_point_to_segment(door.position,strip.position,strip.end)
-		if door.get_meta("room")==room or (room=="环廊" and near.distance_to(door.position)<=165):
+		if door.get_meta("room")==room or (room==Rooms.HALL and near.distance_to(door.position)<=165):
 			doors.append(door)
 	return doors
 
@@ -63,7 +69,7 @@ static func choose(stage,access,solids: Array[Rect2]) -> Array:
 	var seen:={}
 	for patch in floor_map.patches:
 		var room:String=patch.name
-		if room!="环廊" and room not in WireRooms and room not in BeamRooms:continue
+		if room!=Rooms.HALL and room not in WireRooms and room not in BeamRooms:continue
 		var bounds:Rect2=patch.area
 		var nearby:Array[Rect2]=[]
 		var search:=bounds.grow(105)
@@ -89,10 +95,10 @@ static func choose(stage,access,solids: Array[Rect2]) -> Array:
 		for item in candidates:
 			var strip:Rect2=item[0]
 			var room:String=item[1]
-			var key:Variant=item[3] if room=="环廊" else room
+			var key:Variant=item[3] if room==Rooms.HALL else room
 			if used.has(key):continue
 			var score:float=item[2]
-			if room=="环廊":score+=.8 if i%6<2 else .0
+			if room==Rooms.HALL:score+=.8 if i%6<2 else .0
 			elif room in (WireRooms if kind==0 else BeamRooms):score+=.7
 			if score<=high or (kind and near_doors(stage,strip,room).is_empty()):continue
 			var clear:=true

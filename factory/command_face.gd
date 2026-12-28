@@ -4,13 +4,6 @@ const Symbols := preload("res://factory/art/commands/field_symbols.svg")
 const Glyphs := [&"punch",&"kick",&"perception",&"bolt",&"unlock",&"stand",&"sit",&"lie",&"gait",&"reverse",&"muscle",&"decoy",&"invisible",&"calm",&"burst",&"blade",&"remote_unlock",
 	&"mouth",&"hands",&"eyes",&"mouth_blocked",&"hands_blocked",&"eyes_blocked",&"telekinesis",&"crouch",&"teleport",&"struggle",&"slip",&"untie",&"dazzle"]
 const Spell := preload("res://player/spell.gd")
-const RemoteUnlock := preload("res://player/remote_spell.tres")
-const SpellSymbols := {
-	Spell.Effect.PERCEPTION: &"perception", Spell.Effect.BOLT: &"bolt", Spell.Effect.UNLOCK: &"unlock",
-	Spell.Effect.MUSCLE: &"muscle", Spell.Effect.DECOY: &"decoy", Spell.Effect.INVISIBLE: &"invisible",
-	Spell.Effect.CALM: &"calm", Spell.Effect.BURST: &"burst", Spell.Effect.BLADE: &"blade",
-	Spell.Effect.TELEPORT: &"teleport", Spell.Effect.DAZZLE: &"dazzle",
-}
 static var icons: Dictionary[StringName, AtlasTexture] = {}
 const Style := preload("res://factory/interface_finish.gd")
 const CommandHeight := preload("res://factory/playfield.gd").COMMAND_HEIGHT
@@ -135,14 +128,14 @@ static func symbol_texture(symbol: StringName) -> AtlasTexture:
 	return icons[symbol]
 
 static func spell_texture(spell: Spell) -> AtlasTexture:
-	if spell.effect == Spell.Effect.BLINK:
-		if not icons.has(&"blink"):
-			var icon := AtlasTexture.new()
-			icon.atlas = preload("res://factory/art/commands/blink.svg")
-			icon.region = Rect2(Vector2.ZERO, icon.atlas.get_size())
-			icons[&"blink"] = icon
-		return icons[&"blink"]
-	return symbol_texture(&"remote_unlock" if spell == RemoteUnlock else SpellSymbols[spell.effect])
+	if not spell.artwork: return symbol_texture(spell.symbol)
+	var key := StringName(spell.id)
+	if not icons.has(key):
+		var icon := AtlasTexture.new()
+		icon.atlas = spell.artwork
+		icon.region = Rect2(Vector2.ZERO, icon.atlas.get_size())
+		icons[key] = icon
+	return icons[key]
 
 static func footprints(canvas: CanvasItem, ink: Color) -> void:
 	for side in [-1,1]:

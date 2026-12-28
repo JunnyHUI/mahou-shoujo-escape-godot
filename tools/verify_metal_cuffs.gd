@@ -1,5 +1,6 @@
 extends "res://tools/verify_touch.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Alert := preload("res://factory/alert_rules.gd")
 const Loot := preload("res://factory_loot.gd")
 const Slots := preload("res://factory/save_slots.gd")
@@ -153,12 +154,12 @@ func _roll_rates() -> void:
 func _legacy() -> void:
 	check(Cuff == 21 and Kind.HANDCUFFS == 5 and Kind.TOE_CUFFS == 9 and Kind.VIBRATION_EGG == 20, "stable save IDs")
 	var item := Binding.new(Kind.TOE_CUFFS)
-	check(not item.is_shackle and Loot.tool(2).can_use_on(item) and item.allows(Method.OIL), "legacy toe cuff methods")
+	check(not item.is_shackle and Catalog.make(Catalog.ids("tool")[2]).can_use_on(item) and item.allows(Method.OIL), "legacy toe cuff methods")
 	item.set_fit(0.2)
 	check(item.allows(Method.SLIP, 10), "legacy toe cuff slip")
 	item = Binding.new(Kind.HANDCUFFS)
 	item.set_fit(0.2)
-	check(_fixed(item, Kind.HANDCUFFS) and Loot.tool(2).can_use_on(item) and not item.allows(Method.OIL) and not item.allows(Method.SLIP, 10), "even loose handcuffs require unlocking")
+	check(_fixed(item, Kind.HANDCUFFS) and Catalog.make(Catalog.ids("tool")[2]).can_use_on(item) and not item.allows(Method.OIL) and not item.allows(Method.SLIP, 10), "even loose handcuffs require unlocking")
 
 	var body := Body.new()
 	root.add_child(body)
@@ -167,7 +168,7 @@ func _legacy() -> void:
 	body.primary_family = Family.ROPE
 	body.equip_binding(Ankle)
 	var rope := body.binding_at(Ankle)
-	check(not body.add_lock(Ankle) and not Loot.tool(2).can_use_on(rope) and not Loot.master_key().can_use_on(rope), "rope has no lock")
+	check(not body.add_lock(Ankle) and not Catalog.make(Catalog.ids("tool")[2]).can_use_on(rope) and not Catalog.make(&"master_key").can_use_on(rope), "rope has no lock")
 	body.free()
 
 func _detector(p) -> void:
@@ -193,7 +194,7 @@ func _legacy_actions() -> void:
 	for way in [Method.OIL, Method.SLIP, Method.KEY]:
 		var p = current_scene.player
 		var body: Body = p.body
-		var tool := Loot.restraint_key() if way == Method.KEY else Loot.Oil.duplicate()
+		var tool := Catalog.make(&"binding_key") if way == Method.KEY else Catalog.template(&"oil").duplicate()
 		_hold(p, tool)
 		if way != Method.KEY:
 			body.equip_binding(Wrist)
@@ -272,7 +273,7 @@ func _rejections(p, kind: Binding.Kind, point: StringName) -> void:
 	for way in [Method.STRUGGLE, Method.UNTIE, Method.SLIP]:
 		check(not item.allows(way, 20) and not p.escape.start(point, way), "blocked method %d" % way)
 	var mana: float = p.mana
-	for tool in [Loot.Key.duplicate(), Loot.tool(4), Loot.tool(5)]:
+	for tool in [Catalog.Key.duplicate(), Catalog.make(Catalog.ids("tool")[4]), Catalog.make(Catalog.ids("tool")[5])]:
 		_hold(p, tool)
 		check(not p.escape.start(point, tool.use_method, Hand), "held " + tool.display_name)
 		check(not p.escape.telekinesis.use(Hand, tool, point), "remote " + tool.display_name)
@@ -292,7 +293,7 @@ func _hold(p, tool) -> void:
 	check(p.inventory.receive(tool, Hand, p.held_height(Hand), p.held_height(Hand)), "hold " + tool.display_name)
 
 func _unlock(p, sheet, kind: Binding.Kind, point: StringName, label: String) -> void:
-	var key := Loot.restraint_key()
+	var key := Catalog.make(&"binding_key")
 	_hold(p, key)
 	check(p.escape.start(point, Method.KEY, Hand), "begin unlocking")
 	p.escape.advance(0.1)
@@ -364,7 +365,7 @@ func _picks(p, kind: Binding.Kind, point: StringName) -> void:
 	for id in [&"wire", &"spring", &"picks"]:
 		var remote: bool = id == &"picks"
 		body.equip_binding(point, kind)
-		var tool := Loot.supply(id)
+		var tool := Catalog.supply(id)
 		_hold(p, tool)
 		var mana: float = p.mana
 		p._advance_cooldowns(maxf(p.control_left(),p.cooldown_left(p.UNLOCK)))
@@ -459,7 +460,7 @@ func _no_hands(kind: Binding.Kind, family: Binding.Family) -> void:
 	var drop = stage.GroundPickup.new()
 	stage.get_node("GroundItems").add_child(drop)
 	drop.global_position = p.global_position + Vector2(32, 0)
-	drop.stock(Loot.restraint_key(), p.support_height_at)
+	drop.stock(Catalog.make(&"binding_key"), p.support_height_at)
 	stage._register_ground(drop)
 	await physics_frame
 	var key = drop.item
@@ -473,7 +474,7 @@ func _no_hands(kind: Binding.Kind, family: Binding.Family) -> void:
 	check(not body.is_worn(Fingers) and key.uses_spent == 1 and p.mana == mana - 2 and p.inventory.hand_capacity == 1, "recover one hand with ground key")
 	await physics_frame
 	p.apply_fitted_posture(p.Posture.SITTING, p.global_position)
-	_hold(p, Loot.restraint_key())
+	_hold(p, Catalog.make(&"binding_key"))
 	check(p.escape.start(Ankle, Method.KEY, Hand), "seated ankle reach with one free hand")
 	p.escape.advance(20.0)
 	check(not body.is_worn(Ankle), "free ankles with recovered hand")
@@ -485,7 +486,7 @@ func _no_hands(kind: Binding.Kind, family: Binding.Family) -> void:
 	site.global_position = p.global_position + Vector2(12, 0)
 	site.height = Loot.Item.Height.MEDIUM
 	var feet = p.Inventory.Slot.FEET
-	key = Loot.master_key()
+	key = Catalog.make(&"master_key")
 	check(p.inventory.receive(key, feet, p.held_height(feet), p.held_height(feet)), "hold key with feet")
 	p._advance_cooldowns(maxf(p.control_left(),p.cooldown_left(p.UNLOCK)))
 	check(control.use(feet, key, site) and site.item == key, "install key with telekinesis")
@@ -566,7 +567,7 @@ func run() -> void:
 		check(_fixed(p.body.binding_at(point), kind), "restored locked " + label)
 		check(p.strength == (5 if kind in [Cuff, Stocks] else 4), "restored strength " + label)
 		_effects(p, kind)
-		var master := Loot.master_key()
+		var master := Catalog.make(&"master_key")
 		_hold(p, master)
 		p._advance_cooldowns(maxf(p.control_left(),p.cooldown_left(p.UNLOCK)))
 		check(p.escape.telekinesis.use(Hand, master, point), "remote master key")

@@ -1,5 +1,6 @@
 extends "res://tools/verify_touch.gd"
 
+const Catalog := preload("res://items/catalog.gd")
 const Slots = preload("res://factory/save_slots.gd")
 const Alert = preload("res://factory/alert_rules.gd")
 const Kind = State.Binding.Kind
@@ -178,8 +179,8 @@ func _check_shards(stage,site) -> void:
 	var b = p.body
 	var escape = p.escape
 	var wall = escape.WALL_SOURCE
-	var rare = stage.Loot.shard(stage.Loot.Item.Rarity.RARE)
-	var common = stage.Loot.shard(stage.Loot.Item.Rarity.UNCOMMON)
+	var rare = Catalog.make(&"sharp_shard")
+	var common = Catalog.make(&"pointed_shard")
 	b.equip_binding(&"suit",Kind.LATEX_SUIT_II)
 	var suit = b.binding_at(&"suit")
 	site.item = common
@@ -194,12 +195,12 @@ func _check_shards(stage,site) -> void:
 	check(escape.start(&"wrist",Method.CUT,wall),"restart wall puncture")
 	escape.advance(10.0)
 	check(suit.leaking and suit.durability==749.25 and not site.item and not rare.usable(),"first shard consumed for puncture only")
-	check(common.can_use_on(suit,&"palm") and not stage.Loot.Needle.can_use_on(suit,&"palm"),"ordinary cut only after puncture")
+	check(common.can_use_on(suit,&"palm") and not Catalog.make(&"needle").can_use_on(suit,&"palm"),"ordinary cut only after puncture")
 	b.set_sample_worn(&"suit",false)
 	b.equip_binding(&"suit",Kind.LATEX_SUIT_II)
 	suit = b.binding_at(&"suit")
-	var stack = stage.Loot.shard(stage.Loot.Item.Rarity.RARE)
-	stack.stack_members.append(stage.Loot.shard(stack.rarity))
+	var stack = Catalog.make(&"sharp_shard")
+	stack.stack_members.append(Catalog.shard(stack.rarity))
 	stack.quantity = 2
 	var ground = stage.GroundPickup.new()
 	stage.get_node("GroundItems").add_child(ground)

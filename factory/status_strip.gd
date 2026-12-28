@@ -8,7 +8,7 @@ const Atlas := preload("res://factory/art/commands/status_atlas.png")
 const Buffs := preload("res://factory/art/commands/buff_symbols.svg")
 const CommandFace := preload("res://factory/command_face.gd")
 const Build := preload("res://player/talent_build.gd")
-const SpellBuffs := [Build.MUSCLE, Build.INVISIBLE, Build.CALM]
+static var SpellBuffs: Array = Build.SPELLS.filter(func(spell): return not spell.status_text.is_empty())
 static var first_trait := Catalog.NAMES.size()
 static var first_spell := first_trait + Build.TRAITS.size()
 static var first_skill := first_spell + SpellBuffs.size()
@@ -51,6 +51,7 @@ var sheet
 var actor
 
 static func _static_init() -> void:
+	SpellBuffs.make_read_only()
 	for i in skill_ids.size():
 		skill_bits[skill_ids[i]] = 1 << i
 
@@ -59,7 +60,7 @@ static func _static_init() -> void:
 static func status_icon(index: int) -> AtlasTexture:
 	if index >= first_skill or index == Id.SAGE:
 		if index >= first_skill and skill_ids[index-first_skill] == &"projection": return CommandFace.spell_texture(Build.DECOY)
-		if index >= first_skill and skill_ids[index-first_skill] == &"bolt_mastery": return CommandFace.spell_texture(preload("res://player/magic_bolt_spell.tres"))
+		if index >= first_skill and skill_ids[index-first_skill] == &"bolt_mastery": return CommandFace.spell_texture(Build.BOLT)
 		if index >= first_skill and skill_ids[index-first_skill] == &"miracle":
 			var star := AtlasTexture.new()
 			star.atlas = preload("res://factory/art/miracle_icon.svg")
@@ -552,12 +553,9 @@ func _update_caption() -> void:
 		else: detail += Skills.description(skill,rank)
 	elif named >= first_spell:
 		var spell = SpellBuffs[named - first_spell]
-		if spell == Build.MUSCLE:
-			detail = "挣扎时力量、灵巧各 +2" + ("，剩余 %d 次" % count if count > 0 else "，本次生效")
-		elif spell == Build.INVISIBLE:
-			detail = "可穿过敌人 · 剩余 %d 秒" % count
-		else:
-			detail = "快感停止增长，降至施法时的 20%% · %d 秒" % count
+		var left := str(count)
+		if spell == Build.MUSCLE: left = "剩余 %d 次" % count if count > 0 else "本次生效"
+		detail = spell.text(spell.status_text, {"left": left})
 	elif named >= first_trait:
 		detail = Build.trait_detail(named - first_trait)
 	elif named == Id.INTERFERENCE:
