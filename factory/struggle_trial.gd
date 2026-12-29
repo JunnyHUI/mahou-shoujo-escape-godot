@@ -1042,6 +1042,9 @@ func _on_effort_spent(cost: float) -> void:
 		effort_spent.emit()
 
 func _advance_round(delta: float) -> void:
+	if live and inspector.actor.balance.checking():
+		_close()
+		return
 	if live and (get_tree().paused or inspector.actor.locked):
 		return
 	var slip := slip_board.trial

@@ -33,6 +33,7 @@ const GagCore := preload("res://items/models/gag_core.glb")
 var _gag_core: Node3D
 const Armbinder := preload("res://items/models/armbinder.glb")
 var fitting_mask := -1
+var _collar_lights := -1
 
 func show_armbinder(shoulders: bool, upper_band: bool, wrist_band: bool, asset: PackedScene = Armbinder) -> void:
 	show_model(asset, true, false, true)
@@ -196,6 +197,7 @@ func show_model(asset: PackedScene, front := false, pixel := false, equipment :=
 	viewport.msaa_3d = Viewport.MSAA_DISABLED if pixel else Viewport.MSAA_4X
 	texture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if pixel else CanvasItem.TEXTURE_FILTER_PARENT_NODE
 	fitting_mask = -1
+	_collar_lights = -1
 	source = asset
 	_leather_level = 2
 	_gag_core = null
@@ -292,6 +294,16 @@ func show_equipment(asset: PackedScene, kind: Binding.Kind, level: int, dildo_ga
 					finishes[level] = finish
 				finish = finishes[level]
 			part.set_surface_override_material(i,finish)
+	_render()
+
+func show_collar_lights(collar: Binding.ShockCollar) -> void:
+	if not model: return
+	var strength := collar.strength if collar and collar.ready else 0
+	if _collar_lights == strength: return
+	_collar_lights = strength
+	for i in 3:
+		var lamp := model.find_child("Power%d" % (i+1), true, false) as MeshInstance3D
+		if lamp: lamp.visible = i < strength
 	_render()
 
 func _visibility() -> void:

@@ -11,6 +11,7 @@ static var settings_path := "user://display.cfg":
 		scene_quality = _saved_quality()
 		imbalance_fx = _community("imbalance_fx",2)
 		k9_enabled = _community("k9",1) == 1
+		shock_collar_enabled = _community("shock_collar",1) == 1
 		moonlight_enabled = _community("moonlight",1) == 1
 
 const BORDERLESS := Vector2i.ZERO
@@ -59,6 +60,7 @@ static var scene_quality := _saved_quality()
 static var imbalance_fx := _community("imbalance_fx",2)
 static var moonlight_enabled := _community("moonlight",1) == 1
 static var k9_enabled := _community("k9",1) == 1
+static var shock_collar_enabled := _community("shock_collar",1) == 1
 
 static func _community(key: String, maximum: int) -> int:
 	var config := ConfigFile.new()
@@ -102,6 +104,8 @@ static func store_option(section: String, key: String, value: Variant) -> bool:
 		imbalance_fx = value
 	elif section == "community" and key == "k9":
 		k9_enabled = value == 1
+	elif section == "community" and key == "shock_collar":
+		shock_collar_enabled = value == 1
 	elif section == "community" and key == "moonlight":
 		moonlight_enabled = value == 1
 	elif section == "portrait" and key == "suit_black":

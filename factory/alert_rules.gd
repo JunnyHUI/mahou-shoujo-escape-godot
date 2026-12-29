@@ -6,6 +6,7 @@ const K9Terms = preload("res://mods/k9/k9_terms.gd")
 const Body := preload("res://player/body_parts.gd")
 const Binding := Body.Binding
 const Upper := Body.Upper
+const Options := preload("res://factory/display_options.gd")
 const NAMES := ["无警戒", "低警戒", "中警戒", "高警戒"]
 const INSPECTION_SECONDS := [240.0, 240.0, 180.0, 120.0]
 const BASE := [&"mouth", &"wrist", &"ankle", &"vagina_outer"]
@@ -348,8 +349,21 @@ func choose_sleeve(body: Body, kind: int, rng: RandomNumberGenerator, grade: int
 	return result
 
 func _roll_collar(rng: RandomNumberGenerator) -> Binding.Kind:
-	if tier >= 2 and rng.randi_range(0,1) == 1: return Binding.Kind.BELL_COLLAR
-	return Binding.Kind.COLLAR
+	if not Options.shock_collar_enabled:
+		if tier >= 2 and rng.randi_range(0,1) == 1: return Binding.Kind.BELL_COLLAR
+		return Binding.Kind.COLLAR
+	if value < 40: return Binding.Kind.COLLAR
+	if value >= 90: return Binding.Kind.SHOCK_COLLAR
+	# Each of leather and bell gets 3/8 at medium alert, then 2/8 at high.
+	var share := 3 if value < 70 else 2
+	var roll := rng.randi_range(0,7)
+	if roll < share: return Binding.Kind.COLLAR
+	if roll < share * 2: return Binding.Kind.BELL_COLLAR
+	return Binding.Kind.SHOCK_COLLAR
+
+func _keep_collar(item: Binding) -> bool:
+	if item.kind == Binding.Kind.SHOCK_COLLAR: return true
+	return (not Options.shock_collar_enabled or value < 90) and (item.kind == Binding.Kind.BELL_COLLAR or item.charm != Binding.Charm.NONE)
 
 func _keep_mouthpiece(item: Binding) -> bool:
 	return item.kind in [Binding.Kind.MOUTH_PLUG, Binding.Kind.OPENER]
@@ -384,14 +398,18 @@ func fit_uniform_piece(body: Body, point: StringName, rng := RandomNumberGenerat
 		_fit_limb(body, point, rng, locked, incoming, false, uniform_grade, value == 100 or order.has("suit") or order.has("heels"))
 		return
 	# Refitting the base piece would detach the core or cover, or reroll an enchantment.
-	var keep_collar := point == &"neck" and current != null and (current.kind == Binding.Kind.BELL_COLLAR or current.charm != Binding.Charm.NONE)
+	var keep_collar := point == &"neck" and current != null and _keep_collar(current)
 	var keep_gag := point == &"mouth" and current != null and (_keep_mouthpiece(current) or body.is_worn(Binding.MUZZLE))
 	if keep_collar or keep_gag:
-		if tier == 3: body.add_lock(point)
+		if tier == 3: body.add_lock(point, keep_collar and value >= 90)
 		return
 	var kind := body.default_kind(point)
 	var variant := false
 	match point:
+		&"neck":
+			if Options.shock_collar_enabled:
+				if value < 90 and body.covered_by_suit(point): return
+				kind = _roll_collar(rng)
 		Binding.SUIT_FRONT:
 			if body.is_worn(point): return
 			kind = Binding.Kind.LATEX_SUIT
@@ -695,5 +713,5 @@ func _fit_choice(body: Body, rng: RandomNumberGenerator, choice: Array, drone: b
 			if tier == 3 or not variant_gag: kind = Binding.Kind.HARNESS_GAG
 			if tier == 2 and not drone and not variant_gag:
 				kind = [Binding.Kind.HARNESS_GAG, Binding.Kind.OPENER, Binding.Kind.MOUTH_PLUG][rng.randi_range(0,2)]
-	body.equip_binding(point, kind, variant_gag, lock_added or tier == 3, grade == 3, grade == 4, fit, -1, false, controlled, rng)
+	body.equip_binding(point, kind, variant_gag, lock_added or tier == 3, grade == 3, grade == 4, fit, tier if kind == Binding.Kind.SHOCK_COLLAR else -1, false, controlled, rng)
 	return point if body.is_worn(point) else &""

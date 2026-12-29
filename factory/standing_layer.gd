@@ -67,8 +67,10 @@ static func _build(source: Texture2D) -> ArrayMesh:
 		atlas_size = source.atlas.get_size()
 	var rear := not source is AtlasTexture and region.size != CANVAS
 	# Only geometry and UV inputs identify a mesh. Never retain the layer texture here.
-	var key := [region, origin, atlas_size, rear]
+	var density := float(source.get_meta(&"pixels_per_unit", 1.0))
+	var key := [region, origin, atlas_size, rear, density]
 	if meshes.has(key): return meshes[key]
+	region.size /= density
 	var xs := _axis(origin.x, origin.x + region.size.x, 276 if rear else 216, 474 if rear else 456)
 	# Compact neck plates need enough vertical vertices to keep the buckle pinned.
 	var fine_bottom := 520 if origin.y >= 398 and origin.y < 456 and region.size.y <= 128 else 348
@@ -82,7 +84,7 @@ static func _build(source: Texture2D) -> ArrayMesh:
 		for x in xs.size():
 			var p := Vector2(xs[x], ys[y])
 			vertices.append(p)
-			uv.append((region.position + p - origin) / atlas_size)
+			uv.append((region.position + (p - origin) * density) / atlas_size)
 			if x > 0 and y > 0:
 				var b := vertices.size() - 1
 				var a := b - xs.size() - 1

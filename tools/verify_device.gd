@@ -126,11 +126,13 @@ func push_multi_devices():
 	]}})
 
 func run():
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	var slots := preload("res://player/player.gd").MOTOR_SLOTS
-	check(link.TOY_BINDINGS.size() == slots.size()+1,"binding count includes strongest")
+	check(link.TOY_BINDINGS.size() == slots.size()+2,"binding count includes strongest and shock_collar")
 	for slot in slots:
 		var index := link.toy_binding_index(slot)
 		check(index > 0 and link._resolve_toy_band({String(slot):2},link.TOY_BINDINGS[index].id) == 2,"binding follows game slot "+String(slot))
+	check(link.toy_binding_index(link.SHOCK_BINDING) > slots.size(), "binding includes shock_collar")
 	# Verify legacy global config migration before starting.
 	var legacy_cfg := ConfigFile.new()
 	legacy_cfg.set_value("device", "config", {
@@ -199,6 +201,39 @@ func run():
 	]}})
 	await settle()
 	check(link.devices["c30"].a == 15 and link.channel_limit("c30", 0) == 60, "deep merge preserves intensityMax")
+
+	# Offline limits remain readable (matching official T-Rex Runner), while live output stays blocked.
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "devices.snapshot", "devices": [
+		{"slotId": "off", "name": "离线3.0", "type": "COYOTE_030",
+			"props": {"power": 0, "connectState": "disconnected"},
+			"slotState": {"hasDevice": false,
+				"channelA": {"intensityMax": 0, "comfortLimit": {"comfortMax": null, "absoluteMax": 120}},
+				"channelB": {"comfortLimit": {"absoluteMax": 90}}}},
+	]}})
+	check(link.devices["off"].confirmed == 0 and not link.device_ready("off"), "offline slot stays not ready for live output")
+	check(link.channel_limit_reported("off", 0) == 120 and link.channel_limit("off", 1) == 90, "offline slot keeps readable absoluteMax and skips null comfortMax")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "props": {"connectState": "disconnected"}},
+	]}})
+	check(link.channel_limit("off", 0) == 120, "repeated disconnected patch keeps offline limit")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "slotState": {"channelA": {"comfortLimit": {"absoluteMax": 140}}}},
+	]}})
+	check(link.channel_limit("off", 0) == 140, "offline patch updates absoluteMax")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "slotState": {"channelB": {"intensityMax": 55, "comfortLimit": null}}},
+	]}})
+	check(link.channel_limit("off", 1) == 55, "null comfortLimit does not discard intensityMax")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "props": {"connectState": "connected"}},
+	]}})
+	check(link.devices["off"].confirmed == 0 and link.channel_limit("off", 0) == 140, "hasDevice=false still overrides connectState=connected while keeping readable offline limit")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [
+		{"slotId": "off", "props": {"connectState": "connected"}, "slotState": {"hasDevice": true}},
+	]}})
+	check(link.devices["off"].confirmed == 1 and link.channel_limit_reported("off", 0) == -1 and link.channel_limit("off", 0) == 0, "offline to online transition requires fresh limits")
+	push_multi_devices()
+	await settle()
 
 	# Configure COYOTE_030 (supports both HIT and EMPATHY).
 	check(not ui.buttons.mode_empathy.disabled and not ui.buttons.mode_hit.disabled, "COYOTE_030 enables both EMPATHY and HIT buttons")
@@ -438,6 +473,177 @@ func run():
 	reloaded.free()
 	link.set_channel_config("c30", 0, "random", false)
 
+	# A/B channel sync (Option A: merged A+B row, identical rolled values clamped per channel).
+	check(not link.get_device_config("c30").ab_sync and not link.get_device_config("ovc").ab_sync, "ab_sync defaults off")
+	link.set_editing_slot("c30")
+	await settle()
+	tap(ui.buttons.ab_sync)
+	await settle()
+	check(link.get_device_config("c30").ab_sync and ui._ch_ui.size() == 1 and ui.buttons.ch0_toggle.text.contains("A+B"), "ab_sync hides B row and shows A+B")
+	check(link.get_device_config("c30").channels[1].waveform == &"pulsating" and link.get_device_config("c30").channels[1].strength == 80, "ab_sync mirrors A to B immediately")
+	link.set_channel_config("c30", 1, "strength", 11)
+	check(link.get_device_config("c30").channels[1].strength == 80, "direct B write ignored while synced")
+	link.set_channel_config("c30", 0, "random", true)
+	link.set_channel_config("c30", 0, "rand_min", 20)
+	var sync_hit_ok := true
+	for _i in 8:
+		link._hit_last_ms.clear()
+		relay.sent.clear()
+		if link.trigger_hit(25.0):
+			var sops := parsed_ops(relay)
+			var va := -1
+			var vb := -1
+			for op in sops:
+				if op.data.t == 4 and op.data.c == 0: va = int(op.data.v)
+				if op.data.t == 4 and op.data.c == 1: vb = int(op.data.v)
+			if va < 20 or vb != mini(va, 50): sync_hit_ok = false
+		else:
+			sync_hit_ok = false
+	check(sync_hit_ok, "synced hit rolls one shared value clamped to B cap 50")
+	relay.sent.clear()
+	check(link.send_test_pulse("c30", 0), "synced test pulse succeeds")
+	var t_ops := parsed_ops(relay)
+	check(t_ops.size() == 4 and t_ops[0].data.c == 0 and t_ops[0].data.v == 60 and t_ops[2].data.c == 1 and t_ops[2].data.v == 50, "synced test pulse fires both A and B")
+	await settle()
+	check_page(ui)
+	await capture("paired_coyote_ab_sync")
+
+	# OVC_1 empathy sync: identical value on A (cap 80) and B (cap 100), dual clear on stop.
+	link.set_editing_slot("ovc")
+	await settle()
+	tap(ui.buttons.ab_sync)
+	await settle()
+	link.set_channel_config("ovc", 0, "follow", false)
+	link.set_channel_config("ovc", 0, "random", true)
+	link.set_channel_config("ovc", 0, "rand_min", 20)
+	link.sync_vibration({})
+	relay.sent.clear()
+	link.sync_vibration({"wand": 2})
+	var oe_ops := parsed_ops(relay)
+	var ova := -1
+	var ovb := -1
+	for op in oe_ops:
+		if op.data.t == 4 and op.data.c == 0: ova = int(op.data.v)
+		if op.data.t == 4 and op.data.c == 1: ovb = int(op.data.v)
+	check(ova >= 20 and ova <= 80 and ova % 10 == 0 and ova == ovb, "synced OVC empathy sends identical multiple-of-10 value to A and B")
+	relay.sent.clear()
+	link.sync_vibration({})
+	var oc_ops := parsed_ops(relay)
+	check(oc_ops.size() >= 2 and oc_ops[0].m == "device.op.clear", "synced OVC stop clears device")
+	await settle()
+	check_page(ui)
+	await capture("paired_ovc_ab_sync")
+
+	# Persist ab_sync round-trip & restore independent state for remaining checks.
+	var re_ab := OfflineLink.new()
+	re_ab.load_settings()
+	check(re_ab.device_configs["c30"].ab_sync and re_ab.device_configs["ovc"].ab_sync, "persists ab_sync flag")
+	re_ab.free()
+	link.set_ab_sync("c30", false)
+	link.set_ab_sync("ovc", false)
+	check(link.get_device_config("c30").channels[1].strength == 80, "disabling ab_sync retains mirrored B settings")
+	link.set_channel_config("c30", 0, "random", false)
+	link.set_channel_config("c30", 1, "enabled", false)
+	link.set_channel_config("ovc", 0, "random", false)
+	link.set_channel_config("ovc", 0, "follow", true)
+
+	# Shock collar empathy binding (Option A: discrete pulse using game FLASH_TIME duration).
+	var shock_ms := link.shock_pulse_ms()
+	check(shock_ms == 350, "shock pulse duration follows ShockCollar.FLASH_TIME (350ms)")
+	# Verify switching binding from active vibrating toy to shock_collar clears previous vibration.
+	link.set_channel_config("ovc", 0, "binding", &"wand")
+	link.set_channel_config("ovc", 0, "cap", 80)
+	link.set_channel_config("ovc", 0, "follow", true)
+	link.set_channel_config("ovc", 1, "enabled", false)
+	link.sync_vibration({"wand": 2})
+	relay.sent.clear()
+	link.set_channel_config("ovc", 0, "binding", link.SHOCK_BINDING)
+	var sw_clr := parsed_ops(relay)
+	check(sw_clr.size() >= 1 and sw_clr[0].m == "device.op.clear", "switching binding to shock_collar clears prior vibration")
+	# OVC_1 follow=true tiers 1/2/3 round to multiples of 10 with duration=shock_ms.
+	link.set_channel_config("ovc", 0, "waveform", &"pinpoint")
+	link.set_channel_config("ovc", 0, "random", false)
+	relay.sent.clear()
+	Options.shock_collar_enabled = false
+	check(not link.trigger_shock(1) and parsed_ops(relay).is_empty(), "disabled module blocks collar pulses")
+	Options.shock_collar_enabled = true
+	check(link.trigger_shock(1), "OVC_1 shock tier 1 triggers")
+	var sh1 := parsed_ops(relay)
+	check(sh1.size() == 2 and sh1[0].data.s == "ovc" and sh1[0].data.v == 20 and sh1[0].data.d == shock_ms and sh1[1].data.v == OvcWaves.frames_of(&"pinpoint"), "OVC_1 shock tier 1 (80*0.28=22.4->20) uses 350ms")
+	relay.sent.clear()
+	check(link.trigger_shock(2) and parsed_ops(relay)[0].data.v == 50, "OVC_1 shock tier 2 (80*0.62=49.6->50)")
+	relay.sent.clear()
+	check(link.trigger_shock(3) and parsed_ops(relay)[0].data.v == 80, "OVC_1 shock tier 3 hits cap 80")
+	# sync_vibration({}) must NOT clear shock_collar channel.
+	relay.sent.clear()
+	link.sync_vibration({})
+	check(parsed_ops(relay).is_empty(), "sync_vibration({}) does not clear shock_collar pulse")
+	# Option A: strongest channel ignores shock_collar discharges.
+	link.set_channel_config("ovc", 1, "enabled", true)
+	link.set_channel_config("ovc", 1, "binding", &"strongest")
+	relay.sent.clear()
+	check(link.trigger_shock(3), "trigger_shock ignores strongest-bound ch1")
+	var only_ch0 := parsed_ops(relay)
+	check(only_ch0.size() == 2 and only_ch0[0].data.c == 0, "only shock_collar-bound ch0 fires")
+	# follow=false fixed cap + random multiple-of-10 on OVC_1.
+	link.set_channel_config("ovc", 0, "follow", false)
+	link.set_channel_config("ovc", 0, "random", true)
+	link.set_channel_config("ovc", 0, "rand_min", 20)
+	var sh_rand_ok := true
+	for _i in 8:
+		relay.sent.clear()
+		if link.trigger_shock(2):
+			var sv := int(parsed_ops(relay)[0].data.v)
+			if sv < 20 or sv > 80 or sv % 10 != 0: sh_rand_ok = false
+		else:
+			sh_rand_ok = false
+	check(sh_rand_ok, "OVC_1 random shock stays multiple of 10 in [20,80]")
+	# ab_sync with shock_collar fires identical value to both channels (clamped per channel).
+	link.set_ab_sync("ovc", true)
+	relay.sent.clear()
+	check(link.trigger_shock(2), "ab_sync shock triggers both channels")
+	var sab := parsed_ops(relay)
+	var sva := -1
+	var svb := -1
+	for op in sab:
+		if op.data.t == 4 and op.data.c == 0: sva = int(op.data.v)
+		if op.data.t == 4 and op.data.c == 1: svb = int(op.data.v)
+	check(sva >= 20 and sva <= 80 and sva % 10 == 0 and sva == svb, "ab_sync shock sends identical value to A and B")
+	link.set_ab_sync("ovc", false)
+	link.set_channel_config("ovc", 1, "enabled", false)
+	# COYOTE_030 in HIT mode must NOT respond to trigger_shock.
+	link.set_channel_config("ovc", 0, "enabled", false)
+	relay.sent.clear()
+	check(not link.trigger_shock(2) and parsed_ops(relay).is_empty(), "HIT mode c30 does not respond to shock collar")
+	# Persistence round-trip for shock_collar binding.
+	link.set_channel_config("ovc", 0, "enabled", true)
+	var re_sh := OfflineLink.new()
+	re_sh.load_settings()
+	check(re_sh.device_configs["ovc"].channels[0].binding == link.SHOCK_BINDING, "persists shock_collar binding")
+	re_sh.free()
+	# Mute / overheat block trigger_shock.
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [{"slotId": "ovc", "slotState": {"channelA": {"isMuted": true}}}]}})
+	relay.sent.clear()
+	check(not link.trigger_shock(2) and parsed_ops(relay).is_empty(), "muted channel blocks shock collar pulse")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [{"slotId": "ovc", "slotState": {"channelA": {"isMuted": false, "comfortLimit": {"overheat": true}}}}]}})
+	link.set_device_enabled("ovc", true)
+	relay.sent.clear()
+	check(not link.trigger_shock(2) and parsed_ops(relay).is_empty(), "overheat blocks shock collar pulse")
+	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [{"slotId": "ovc", "slotState": {"channelA": {"comfortLimit": {"overheat": false}}}}]}})
+	link.set_device_enabled("ovc", true)
+	# Restore OVC_1 defaults for remaining checks (keep ovc ch0 shock_collar ready for play-scene test).
+	link.set_channel_config("ovc", 0, "random", false)
+	link.set_channel_config("ovc", 0, "follow", true)
+	link.set_channel_config("ovc", 1, "enabled", false)
+	link.set_channel_config("ovc", 1, "binding", &"egg_1")
+	link.set_channel_config("ovc", 1, "follow", false)
+
+	# Capture empathy UI showing 电击项圈 binding.
+	link.set_editing_slot("ovc")
+	await settle()
+	check_page(ui)
+	await capture("paired_ovc_shock_collar")
+
 	# Both mute and overheat block output.
 	frame({"type": "message", "clientId": "phone", "data": {"t": "ev", "ev": "slots.patch", "slots": [{"slotId": "c30", "slotState": {"channelA": {"isMuted": true}}}]}})
 	link._hit_last_ms.clear()
@@ -457,6 +663,19 @@ func run():
 	check(link.channel_limit("c30",0) == 31,"lowest reported limit wins")
 	relay.sent.clear()
 	check(link.send_test_pulse("c30",0) and parsed_ops(relay)[0].data.v == 31,"test obeys comfort limit")
+	# Raising limits via partial slots.patch follows upward instead of pinning to stale lower fields.
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"intensityMax":65}}}]}})
+	check(link.channel_limit("c30",0) == 65,"raising intensityMax clears stale lower comfortMax")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"comfortMax":40,"absoluteMax":40}}}}]}})
+	check(link.channel_limit("c30",0) == 40,"lowering comfort+absolute updates limit down to 40")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"absoluteMax":80}}}}]}})
+	check(link.channel_limit("c30",0) == 80,"raising absoluteMax in simple/default mode follows upward to 80")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"mode":"complex","comfortMax":35,"absoluteMax":90}}}}]}})
+	check(link.channel_limit("c30",0) == 35,"complex mode respects comfortMax below absoluteMax")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"comfortLimit":{"absoluteMax":110}}}}]}})
+	check(link.channel_limit("c30",0) == 35,"complex mode keeps comfortMax when only absoluteMax rises")
+	frame({"type":"message","clientId":"phone","data":{"t":"ev","ev":"slots.patch","slots":[{"slotId":"c30","slotState":{"channelA":{"intensityMax":60,"comfortLimit":{"comfortMax":65,"absoluteMax":70}}}}]}})
+	check(link.channel_limit("c30",0) == 60,"restores c30 limit to 60")
 	tap(ui.buttons.stop)
 	await settle()
 	relay.sent.clear()
@@ -491,6 +710,14 @@ func run():
 	relay.sent.clear()
 	var lost: float = encounter.damage_player(14.0)
 	check(lost > 0.0 and parsed_ops(relay).size() == 2 and parsed_ops(relay)[0].data.s == "c30" and parsed_ops(relay)[0].data.v == 45, "damage_player triggers c30 hit output scaled to 45")
+	# Play scene shock collar integration -> ovc ch0 bound to shock_collar.
+	link.set_device_enabled("ovc", true)
+	var actor = current_scene.get_node("Player")
+	actor.body.equip_binding(&"neck", actor.Body.Binding.Kind.SHOCK_COLLAR)
+	relay.sent.clear()
+	actor._collar_shock(2)
+	var sc_ops := parsed_ops(relay)
+	check(sc_ops.size() == 2 and sc_ops[0].data.s == "ovc" and sc_ops[0].data.c == 0 and sc_ops[0].data.v == 50 and sc_ops[0].data.d == shock_ms, "player _collar_shock(2) triggers OVC_1 empathy pulse 50/350ms")
 	relay.sent.clear()
 	await back()
 	var pause = current_scene.get_node("Overlay/Location/PauseMenu")

@@ -23,7 +23,7 @@ func _ready() -> void:
 	center.add_child(panel)
 	Night.frame(panel)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation",20)
+	column.add_theme_constant_override("separation",12)
 	panel.add_child(column)
 	var header := HBoxContainer.new()
 	column.add_child(header)
@@ -46,6 +46,9 @@ func _ready() -> void:
 	_section(column,"k9","K9 收押","@xinghuozhong",Paw,
 		"新增前后爪套、尾巴和爬行动作。警戒越高，配发的装备越强。\n启用后，在「特别收押条例」的「收押规格」里选择 K9 档位。",
 		["关闭","启用"],int(Options.k9_enabled))
+	_section(column,"shock_collar","电击项圈","@Mitki-code",Color("#ffd27d"),
+		"警戒达到 40 后可能配发，90 起收押时必配。可选条例「挣扎检测」。\n关闭后停止配发，存档中已有的项圈仍会生效。",
+		["关闭","启用"],int(Options.shock_collar_enabled))
 	if preload("res://factory/build_mode.gd").allows_tools():
 		_section(column,"moonlight","月光工坊","@cjw28166 · @Annywer",Night.Gold,
 			"重启后按 F10 管理本地模组，或连接模组市场。\n模组会在电脑上运行代码，请只安装你信任的模组。",
@@ -101,7 +104,9 @@ func _section(column: Control, key: String, title: String, author: String, tint:
 
 func _emblem(c: Control, p: Vector2, tint: Color, key: String) -> void:
 	Night.orbit(c,p,43,tint)
-	if key == "moonlight":
+	if key == "shock_collar":
+		c.draw_texture_rect(preload("res://factory/art/commands/shock_collar.svg"),Rect2(p-Vector2(31,31),Vector2(62,62)),false)
+	elif key == "moonlight":
 		c.draw_circle(p,25,tint,true,-1,true)
 		c.draw_circle(p+Vector2(10,-8),22,Color("#222a40"),true,-1,true)
 		Style.spark(c,p+Vector2(14,-9),10,tint)

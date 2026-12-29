@@ -7,6 +7,7 @@ signal devices_changed
 const Options := preload("res://factory/display_options.gd")
 const CoyoteWaves := preload("res://factory/device/coyote_waveforms.gd")
 const OvcWaves := preload("res://factory/device/ovc_waveforms.gd")
+const ShockCollar := preload("res://player/shock_collar.gd")
 
 const RELAY = "wss://trex.dungeon-lab.cn/v4"
 const SAFETY_PAGES = 3
@@ -16,11 +17,13 @@ const DEFAULT_LIMIT = 0
 const MAX_LIMIT = 200
 const REF_DAMAGE = 25.0
 const MIN_DAMAGE_SCALE = 0.25
+const MIN_PULSE_MS = 100
 const MIN_DURATION_MS = 500
 const MAX_DURATION_MS = 3000
 const TEST_DURATION_MS = 1000
 const EMPATHY_DURATION_MS = 1500
 const EMPATHY_REFRESH_MS = 1000
+const SHOCK_BINDING := &"shock_collar"
 const MOTOR_LIGHT := [0.0, 0.28, 0.62, 1.0]
 const LOST = "配对已断开，请检查网络或 App 后重新扫码。"
 const DEVICE_LABELS := {
@@ -38,6 +41,7 @@ const TOY_BINDINGS := [
 	{"id": &"egg_1", "name": "跳蛋 1"},
 	{"id": &"egg_2", "name": "跳蛋 2"},
 	{"id": &"egg_3", "name": "跳蛋 3"},
+	{"id": SHOCK_BINDING, "name": "电击项圈"},
 ]
 
 enum { IDLE, CONNECTING, SCAN, PAIRED }
@@ -104,6 +108,7 @@ static func _default_config_for(dev_type: String) -> Dictionary:
 	return {
 		"type": dev_type,
 		"enabled": false,
+		"ab_sync": false,
 		"mode": Mode.NONE,
 		"duration_ms": 1000,
 		"channels": [
@@ -141,6 +146,9 @@ static func _sanitize_config(dev_type: String, raw: Dictionary) -> Dictionary:
 				"rand_min": clampi(int(row.get("rand_min", 0)), 0, MAX_LIMIT),
 			}
 	# Output authorization lasts only for this pairing.
+	cfg.ab_sync = bool(raw.get("ab_sync", false))
+	if cfg.ab_sync:
+		_mirror_a_to_b(cfg)
 	return cfg
 
 
@@ -195,6 +203,7 @@ func save_settings() -> bool:
 			})
 		out[slot_id] = {
 			"type": dev_type,
+			"ab_sync": bool(cfg.get("ab_sync", false)),
 			"mode": int(cfg.mode),
 			"duration_ms": clampi(int(cfg.duration_ms), MIN_DURATION_MS, MAX_DURATION_MS),
 			"channels": chans,
@@ -282,11 +291,32 @@ func set_hit_duration_ms(slot_id: String, ms: int) -> void:
 	save_settings()
 
 
+static func _mirror_a_to_b(cfg: Dictionary) -> void:
+	cfg.channels[1] = cfg.channels[0].duplicate(true)
+
+
+func set_ab_sync(slot_id: String, on: bool) -> void:
+	var cfg := get_device_config(slot_id)
+	if cfg.is_empty() or bool(cfg.get("ab_sync", false)) == on:
+		return
+	cfg.ab_sync = on
+	if on:
+		_mirror_a_to_b(cfg)
+		_empathy_state.erase(slot_id + ":1")
+		if not bool(cfg.channels[0].enabled):
+			_clear_channel(slot_id, 1)
+	save_settings()
+	devices_changed.emit()
+
+
 func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -> void:
 	if ch not in [0, 1]:
 		return
 	var cfg := get_device_config(slot_id)
 	if cfg.is_empty():
+		return
+	var synced := bool(cfg.get("ab_sync", false))
+	if synced and ch == 1:
 		return
 	var row: Dictionary = cfg.channels[ch]
 	match key:
@@ -295,6 +325,9 @@ func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -
 			if not row.enabled:
 				_clear_channel(slot_id, ch)
 				_empathy_state.erase(slot_id + ":" + str(ch))
+				if synced:
+					_clear_channel(slot_id, 1)
+					_empathy_state.erase(slot_id + ":1")
 		"strength":
 			row.strength = clampi(int(value), 0, MAX_LIMIT)
 		"cap":
@@ -305,19 +338,29 @@ func set_channel_config(slot_id: String, ch: int, key: String, value: Variant) -
 			else:
 				row.waveform = CoyoteWaves.find(StringName(str(value))).id
 		"binding":
+			var prev_binding: StringName = row.binding
 			row.binding = _valid_binding_id(str(value))
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
+			if row.binding == SHOCK_BINDING and prev_binding != SHOCK_BINDING:
+				_clear_channel(slot_id, ch)
+				if synced: _clear_channel(slot_id, 1)
 		"follow":
 			row.follow = bool(value)
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
 		"random":
 			row.random = bool(value)
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
 		"rand_min":
 			row.rand_min = clampi(int(value), 0, MAX_LIMIT)
 			_empathy_state.erase(slot_id + ":" + str(ch))
+			if synced: _empathy_state.erase(slot_id + ":1")
 		_:
 			return
+	if synced:
+		_mirror_a_to_b(cfg)
 	save_settings()
 
 
@@ -431,6 +474,54 @@ func _deep_merge(base: Dictionary, patch: Dictionary) -> Dictionary:
 	return out
 
 
+func _valid_limit_value(v: Variant) -> int:
+	if (v is int or v is float) and is_finite(v) and v >= 0:
+		return int(v)
+	return -1
+
+
+# Partial slots.patch frames often omit unchanged limit fields; drop older cached
+# values that are strictly below a newly reported higher limit so raising limits follows.
+func _reconcile_channel_limits(in_ch: Dictionary, merged_ch: Dictionary, is_live: bool) -> void:
+	var in_comfort = in_ch.get("comfortLimit")
+	var comfort = merged_ch.get("comfortLimit")
+	var has_comfort := comfort is Dictionary
+	var in_int := _valid_limit_value(in_ch.get("intensityMax")) if in_ch.has("intensityMax") else -1
+	var in_comf := _valid_limit_value(in_comfort.get("comfortMax")) if (in_comfort is Dictionary and in_comfort.has("comfortMax")) else -1
+	var in_abs := _valid_limit_value(in_comfort.get("absoluteMax")) if (in_comfort is Dictionary and in_comfort.has("absoluteMax")) else -1
+	if in_int >= 0 and has_comfort:
+		if in_comf < 0 and comfort.has("comfortMax"):
+			var old_c := _valid_limit_value(comfort.get("comfortMax"))
+			if old_c >= 0 and old_c < in_int:
+				comfort.erase("comfortMax")
+		if in_abs < 0 and comfort.has("absoluteMax"):
+			var old_a := _valid_limit_value(comfort.get("absoluteMax"))
+			if old_a >= 0 and old_a < in_int:
+				comfort.erase("absoluteMax")
+	var warm_scale: float = float(merged_ch.get("warmUpScale", 1.0)) if (merged_ch.get("warmUpScale") is int or merged_ch.get("warmUpScale") is float) else 1.0
+	var overheated: bool = has_comfort and comfort.get("overheat", false) == true
+	var can_drop_int: bool = (not is_live) or (not overheated and warm_scale >= 0.999)
+	if in_comf >= 0:
+		if in_abs < 0 and has_comfort and comfort.has("absoluteMax"):
+			var old_a := _valid_limit_value(comfort.get("absoluteMax"))
+			if old_a >= 0 and old_a < in_comf:
+				comfort.erase("absoluteMax")
+		if in_int < 0 and can_drop_int and merged_ch.has("intensityMax"):
+			var old_i := _valid_limit_value(merged_ch.get("intensityMax"))
+			if old_i >= 0 and old_i < in_comf:
+				merged_ch.erase("intensityMax")
+	if in_abs >= 0:
+		var is_complex: bool = has_comfort and str(comfort.get("mode", "")) == "complex"
+		if in_comf < 0 and has_comfort and comfort.has("comfortMax") and ((not is_live) or (not is_complex)):
+			var old_c := _valid_limit_value(comfort.get("comfortMax"))
+			if old_c >= 0 and old_c < in_abs:
+				comfort.erase("comfortMax")
+		if in_int < 0 and can_drop_int and merged_ch.has("intensityMax"):
+			var old_i := _valid_limit_value(merged_ch.get("intensityMax"))
+			if old_i >= 0 and old_i < in_abs:
+				merged_ch.erase("intensityMax")
+
+
 func _sync_editing_slot() -> void:
 	if not editing_slot.is_empty() and devices.has(editing_slot):
 		return
@@ -482,8 +573,25 @@ func _update_slot(d, now, create):
 		row.name = str(d.name)
 	var props = d.get("props")
 	var state = d.get("slotState")
+	var was_confirmed: int = int(row.confirmed)
+	var merged_props: Dictionary = _deep_merge(row.props, props) if props is Dictionary else row.props
+	var merged_state: Dictionary = _deep_merge(row.slotState, state) if state is Dictionary else row.slotState
+	# A negative report from either source overrides an older positive report.
+	var connected = merged_props.get("connectState")
+	var present = merged_state.get("hasDevice")
+	var next_confirmed := -1
+	if (merged_props.has("connectState") and connected != "connected") or (merged_state.has("hasDevice") and present != true):
+		next_confirmed = 0
+	elif connected == "connected" or present == true:
+		next_confirmed = 1
+	# On connect/disconnect transitions, clear stale cached channels before merging so only
+	# limits explicitly sent in this frame remain (keeps offline limits readable while
+	# ensuring reconnects still wait for fresh limits before live output).
+	if (was_confirmed == 1 and next_confirmed == 0) or (was_confirmed == 0 and next_confirmed == 1):
+		row.slotState.erase("channelA")
+		row.slotState.erase("channelB")
+	row.props = merged_props
 	if props is Dictionary:
-		row.props = _deep_merge(row.props, props)
 		for key in ["a", "b"]:
 			var n = props.get("intensity" + key.to_upper())
 			if (n is int or n is float) and n >= 0 and n <= MAX_LIMIT:
@@ -494,19 +602,15 @@ func _update_slot(d, now, create):
 				row.a = int(p_int)
 	if state is Dictionary:
 		row.slotState = _deep_merge(row.slotState, state)
-	# A negative report from either source overrides an older positive report.
-	var connected = row.props.get("connectState")
-	var present = row.slotState.get("hasDevice")
-	if (row.props.has("connectState") and connected != "connected") or (row.slotState.has("hasDevice") and present != true):
-		row.confirmed = 0
+		for ch_key in ["channelA", "channelB"]:
+			var in_ch = state.get(ch_key)
+			var merged_ch = row.slotState.get(ch_key)
+			if in_ch is Dictionary and merged_ch is Dictionary:
+				_reconcile_channel_limits(in_ch, merged_ch, next_confirmed == 1)
+	row.confirmed = next_confirmed
+	if next_confirmed == 0:
 		row.a = -1
 		row.b = -1
-		row.slotState.erase("channelA")
-		row.slotState.erase("channelB")
-	elif connected == "connected" or present == true:
-		row.confirmed = 1
-	else:
-		row.confirmed = -1
 	if is_controllable(slot):
 		var cfg := get_device_config(slot)
 		if cfg.enabled:
@@ -592,15 +696,25 @@ func _channel_state(slot_id: String, ch: int) -> Dictionary:
 
 func channel_limit_reported(slot_id: String, ch: int) -> int:
 	var st := _channel_state(slot_id, ch)
-	var comfort = st.get("comfortLimit",{})
-	if not comfort is Dictionary: return -1
+	var comfort = st.get("comfortLimit", {})
+	if not comfort is Dictionary:
+		comfort = {}
+	var is_live: bool = devices.has(slot_id) and int(devices[slot_id].confirmed) == 1
 	var limit := -1
-	for field in ["intensityMax","comfortMax","absoluteMax"]:
+	var offline_fallback := -1
+	for field in ["intensityMax", "comfortMax", "absoluteMax"]:
 		var source: Dictionary = st if field == "intensityMax" else comfort
-		if not source.has(field): continue
+		if not source.has(field) or source[field] == null:
+			continue
 		var n = source[field]
-		if not (n is int or n is float) or not is_finite(n) or n < 0: return -1
-		limit = mini(MAX_LIMIT if limit < 0 else limit,int(n))
+		if not (n is int or n is float) or not is_finite(n) or n < 0:
+			return -1
+		var v := int(n)
+		limit = mini(MAX_LIMIT if limit < 0 else limit, v)
+		if field != "intensityMax" and v > 0:
+			offline_fallback = mini(MAX_LIMIT if offline_fallback < 0 else offline_fallback, v)
+	if not is_live and limit == 0 and offline_fallback > 0:
+		return offline_fallback
 	return limit
 
 
@@ -649,7 +763,7 @@ func _send_channel_pulse(slot_id: String, ch: int, intensity: int, duration_ms: 
 	var ceiling := int(row.strength if cfg.mode == Mode.HIT else row.cap)
 	var safe_v := mini(intensity,mini(ceiling,channel_limit(slot_id,ch)))
 	if safe_v <= 0 or frames.is_empty(): return false
-	var dur := clampi(duration_ms, MIN_DURATION_MS, MAX_DURATION_MS)
+	var dur := clampi(duration_ms, MIN_PULSE_MS, MAX_DURATION_MS)
 	var ok_int := _send_message({
 		"t": "req",
 		"reqId": _next_req_id(),
@@ -736,25 +850,97 @@ func trigger_hit(damage: float) -> bool:
 		if now - int(_hit_last_ms.get(slot_id, -100000)) < dur:
 			continue
 		var dev_sent := false
-		for ch in 2:
-			var row: Dictionary = cfg.channels[ch]
-			if not row.enabled:
-				continue
-			var cap := channel_limit(slot_id, ch)
-			var hi := _scaled_hit_strength(int(row.strength), damage, cap)
-			var strength := 0
-			if bool(row.random):
-				var lo := _scaled_hit_strength(mini(int(row.rand_min), int(row.strength)), damage, cap)
-				strength = _roll_intensity(cfg.type, lo, hi, cap)
-			else:
-				strength = _step_for_type(cfg.type, float(hi), cap)
-			if strength <= 0:
-				continue
-			if _send_channel_pulse(slot_id, ch, strength, dur, _waves_for_type(cfg.type, row.waveform)):
-				dev_sent = true
+		if bool(cfg.get("ab_sync", false)):
+			var row: Dictionary = cfg.channels[0]
+			if row.enabled:
+				var cap_a := channel_limit(slot_id, 0)
+				var hi := _scaled_hit_strength(int(row.strength), damage, cap_a)
+				var shared_v := 0
+				if bool(row.random):
+					var lo := _scaled_hit_strength(mini(int(row.rand_min), int(row.strength)), damage, cap_a)
+					shared_v = _roll_intensity(cfg.type, lo, hi, cap_a)
+				else:
+					shared_v = _step_for_type(cfg.type, float(hi), cap_a)
+				if shared_v > 0:
+					var frames := _waves_for_type(cfg.type, row.waveform)
+					for ch in 2:
+						var ch_cap := channel_limit(slot_id, ch)
+						var ch_v := _step_for_type(cfg.type, float(mini(shared_v, ch_cap)), ch_cap)
+						if ch_v > 0 and _send_channel_pulse(slot_id, ch, ch_v, dur, frames):
+							dev_sent = true
+		else:
+			for ch in 2:
+				var row: Dictionary = cfg.channels[ch]
+				if not row.enabled:
+					continue
+				var cap := channel_limit(slot_id, ch)
+				var hi := _scaled_hit_strength(int(row.strength), damage, cap)
+				var strength := 0
+				if bool(row.random):
+					var lo := _scaled_hit_strength(mini(int(row.rand_min), int(row.strength)), damage, cap)
+					strength = _roll_intensity(cfg.type, lo, hi, cap)
+				else:
+					strength = _step_for_type(cfg.type, float(hi), cap)
+				if strength <= 0:
+					continue
+				if _send_channel_pulse(slot_id, ch, strength, dur, _waves_for_type(cfg.type, row.waveform)):
+					dev_sent = true
 		if dev_sent:
 			_hit_last_ms[slot_id] = now
 			any_sent = true
+	return any_sent
+
+
+static func shock_pulse_ms() -> int:
+	return roundi(ShockCollar.FLASH_TIME * 1000.0)
+
+
+func _compute_empathy_target(dev_type: String, row: Dictionary, band: int, eff_cap: int) -> int:
+	var factor := float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0
+	var raw_max := float(eff_cap) * factor
+	if bool(row.random):
+		var hi := _step_for_type(dev_type, raw_max, eff_cap)
+		var raw_min := float(mini(int(row.rand_min), eff_cap)) * factor
+		var lo := _step_for_type(dev_type, raw_min, eff_cap) if raw_min > 0.0 else 0
+		return _roll_intensity(dev_type, lo, hi, eff_cap)
+	return _step_for_type(dev_type, raw_max, eff_cap)
+
+
+func trigger_shock(strength: int) -> bool:
+	if not Options.shock_collar_enabled or phase != PAIRED or strength <= 0:
+		return false
+	var band := clampi(strength, 1, 3)
+	var dur := shock_pulse_ms()
+	var any_sent := false
+	for slot_id: String in devices:
+		if not is_controllable(slot_id):
+			continue
+		var cfg := get_device_config(slot_id)
+		if not cfg.enabled or cfg.mode != Mode.EMPATHY:
+			continue
+		if bool(cfg.get("ab_sync", false)):
+			var row: Dictionary = cfg.channels[0]
+			if not row.enabled or row.binding != SHOCK_BINDING:
+				continue
+			var eff_cap := mini(int(row.cap), channel_limit(slot_id, 0))
+			var shared_v := _compute_empathy_target(cfg.type, row, band, eff_cap)
+			if shared_v <= 0:
+				continue
+			var frames := _waves_for_type(cfg.type, row.waveform)
+			for ch in 2:
+				var ch_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+				var ch_v := _step_for_type(cfg.type, float(mini(shared_v, ch_cap)), ch_cap)
+				if ch_v > 0 and _send_channel_pulse(slot_id, ch, ch_v, dur, frames):
+					any_sent = true
+			continue
+		for ch in 2:
+			var row: Dictionary = cfg.channels[ch]
+			if not row.enabled or row.binding != SHOCK_BINDING:
+				continue
+			var eff_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+			var target_v := _compute_empathy_target(cfg.type, row, band, eff_cap)
+			if target_v > 0 and _send_channel_pulse(slot_id, ch, target_v, dur, _waves_for_type(cfg.type, row.waveform)):
+				any_sent = true
 	return any_sent
 
 
@@ -768,8 +954,52 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 		var cfg := get_device_config(slot_id)
 		if not cfg.enabled or cfg.mode != Mode.EMPATHY:
 			continue
+		if bool(cfg.get("ab_sync", false)):
+			var row: Dictionary = cfg.channels[0]
+			if row.binding == SHOCK_BINDING:
+				continue
+			var key_a := slot_id + ":0"
+			var key_b := slot_id + ":1"
+			var prev: Dictionary = _empathy_state.get(key_a, {"band": 0, "v": 0, "ms": -100000})
+			if not row.enabled:
+				if prev.v > 0:
+					_clear_device(slot_id)
+				continue
+			var band := _resolve_toy_band(toy_bands, row.binding)
+			if band <= 0:
+				if prev.v > 0:
+					_clear_device(slot_id)
+				continue
+			var eff_cap := mini(int(row.cap), channel_limit(slot_id, 0))
+			var band_changed: bool = band != int(prev.get("band", 0))
+			var shared_v := int(prev.v)
+			if band_changed or shared_v <= 0 or shared_v > eff_cap:
+				shared_v = _compute_empathy_target(cfg.type, row, band, eff_cap)
+			if shared_v <= 0:
+				if prev.v > 0:
+					_clear_device(slot_id)
+				continue
+			if band_changed or shared_v != int(prev.v) or now - int(prev.ms) >= EMPATHY_REFRESH_MS:
+				var frames := _waves_for_type(cfg.type, row.waveform)
+				var sent_any := false
+				for ch in 2:
+					var ch_cap := mini(int(row.cap), channel_limit(slot_id, ch))
+					var ch_v := _step_for_type(cfg.type, float(mini(shared_v, ch_cap)), ch_cap)
+					if ch_v <= 0 or channel_overheat(slot_id, ch):
+						if _empathy_state.get(slot_id + ":" + str(ch), {}).get("v", 0) > 0:
+							_clear_channel(slot_id, ch)
+							_empathy_state.erase(slot_id + ":" + str(ch))
+						continue
+					if _send_channel_pulse(slot_id, ch, ch_v, EMPATHY_DURATION_MS, frames):
+						_empathy_state[slot_id + ":" + str(ch)] = {"band": band, "v": ch_v, "ms": now}
+						sent_any = true
+				if sent_any:
+					_empathy_state[key_a] = {"band": band, "v": shared_v, "ms": now}
+			continue
 		for ch in 2:
 			var row: Dictionary = cfg.channels[ch]
+			if row.binding == SHOCK_BINDING:
+				continue
 			var state_key := slot_id + ":" + str(ch)
 			var prev: Dictionary = _empathy_state.get(state_key, {"band": 0, "v": 0, "ms": -100000})
 			if not row.enabled:
@@ -787,15 +1017,7 @@ func sync_vibration(toy_bands: Dictionary) -> void:
 			var band_changed: bool = band != int(prev.get("band", 0))
 			var target_v := int(prev.v)
 			if band_changed or target_v <= 0 or target_v > eff_cap:
-				var factor := float(MOTOR_LIGHT[band]) if bool(row.follow) else 1.0
-				var raw_max := float(eff_cap) * factor
-				if bool(row.random):
-					var hi := _step_for_type(cfg.type, raw_max, eff_cap)
-					var raw_min := float(mini(int(row.rand_min), eff_cap)) * factor
-					var lo := _step_for_type(cfg.type, raw_min, eff_cap) if raw_min > 0.0 else 0
-					target_v = _roll_intensity(cfg.type, lo, hi, eff_cap)
-				else:
-					target_v = _step_for_type(cfg.type, raw_max, eff_cap)
+				target_v = _compute_empathy_target(cfg.type, row, band, eff_cap)
 			if target_v <= 0 or channel_overheat(slot_id, ch):
 				if prev.v > 0:
 					_clear_channel(slot_id, ch)
@@ -814,14 +1036,18 @@ func send_test_pulse(slot_id: String, ch: int) -> bool:
 		return false
 	var row: Dictionary = cfg.channels[ch]
 	var cap := channel_limit(slot_id, ch)
-	if cfg.mode == Mode.HIT:
-		var target_v := _step_for_type(cfg.type, float(clampi(int(row.strength), 0, cap)), cap)
-		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, _waves_for_type(cfg.type, row.waveform))
-	if cfg.mode == Mode.EMPATHY:
-		var eff_cap := mini(int(row.cap), cap)
-		var target_v := _step_for_type(cfg.type, float(eff_cap), eff_cap)
-		return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, _waves_for_type(cfg.type, row.waveform))
-	return false
+	var base_v := clampi(int(row.strength), 0, cap) if cfg.mode == Mode.HIT else mini(int(row.cap), cap)
+	var target_v := _step_for_type(cfg.type, float(base_v), cap)
+	var frames := _waves_for_type(cfg.type, row.waveform)
+	if bool(cfg.get("ab_sync", false)) and ch == 0:
+		var ok_any := false
+		for target_ch in 2:
+			var ch_cap := channel_limit(slot_id, target_ch)
+			var ch_v := _step_for_type(cfg.type, float(mini(target_v, ch_cap)), ch_cap)
+			if _send_channel_pulse(slot_id, target_ch, ch_v, TEST_DURATION_MS, frames):
+				ok_any = true
+		return ok_any
+	return _send_channel_pulse(slot_id, ch, target_v, TEST_DURATION_MS, frames)
 
 
 func _clear_channel(slot_id: String, ch: int) -> void:

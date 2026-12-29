@@ -117,7 +117,9 @@ var egg_layers: Array[StandingLayer] = [StandingLayer.new(), StandingLayer.new()
 var egg_motors: Array[Body.Binding.Motor] = [null,null,null]
 const BellArt := preload("res://factory/art/portrait_bell_ring.tres")
 const BellCollar := preload("res://factory/art/portrait_bell_collar.tres")
+const ShockCollars := preload("res://factory/art/portrait_shock_collar.tres")
 var collar_material := ShaderMaterial.new()
+var shock_collar: Body.Binding.ShockCollar
 var bell_angle := 0.0
 var bell_speed := 0.0
 var ring_material := ShaderMaterial.new()
@@ -528,8 +530,13 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	leg_material.set_shader_parameter("cuff_level", ankle.level if pose and ankle else 0)
 	leg_material.set_shader_parameter("wearing_heels", body.wearing_heels)
 	var has_bell := collar.visible and neck.kind == Body.Binding.Kind.BELL_COLLAR
-	collar.texture = BellCollar if has_bell else _belt_frame(Face, &"collar", 0, neck)
-	collar.surface.material = collar_material if has_bell else cloth_material
+	shock_collar = neck.shock if collar.visible else null
+	if shock_collar:
+		collar.texture = ShockCollars.get_frame_texture(&"collar", clampi(neck.level - 2, 0, 2))
+	else:
+		collar.texture = BellCollar if has_bell else _belt_frame(Face, &"collar", 0, neck)
+	collar.surface.material = collar_material if has_bell or shock_collar else cloth_material
+	_sync_shock_light()
 	var full := body.active_effects.has(Body.Status.Id.ARMS_BOUND)
 	var grade := 3 if full else body.arm_impairment
 	if reveal:
@@ -902,9 +909,17 @@ func _bell_impulse(power: int) -> void:
 	if not _visible_bell(): return
 	bell_speed = clampf(bell_speed + (-1.0 if bell_speed < 0.0 else 1.0) * (4.0 + power * 3.5), -15.0, 15.0)
 
+func _sync_shock_light() -> void:
+	var state := Vector2(-1, 0)
+	if shock_collar:
+		state.x = shock_collar.strength if shock_collar.ready else 0
+		state.y = shock_collar.flash / shock_collar.FLASH_TIME
+	collar_material.set_shader_parameter(&"shock_state", state)
+
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
+	if shock_collar: _sync_shock_light()
 	if egg_lead.texture: _sync_lights()
 	if insert_motor: _sync_insert_light()
 	if wand_motor: _sync_wand_light()

@@ -519,6 +519,9 @@ func change_alert(delta: int, forged := false) -> String:
 		var notice: String = alert.loadout.notice
 		if alert.security_stage == 4 and actor.body.primary_family == Actor.Body.Binding.Family.ROPE:
 			notice = "加固单手套或背祷拘束袋"
+		if alert.Options.shock_collar_enabled:
+			if alert.security_stage == 2: notice += "、电击项圈"
+			if alert.security_stage == 4: notice += "，收押时换用电击项圈"
 		actor.action_reported.emit("警戒 %d · 敌人可追加%s" % [alert.value,notice], &"enemy")
 	alert_changed.emit()
 	var applied := alert.value - before
@@ -809,7 +812,7 @@ func _inspection_result(check_decoy := false) -> void:
 		var notice := _check_result(true)
 		actor.report_action(tr("巡逻检查正常 · ") + notice, &"machine", Patrol.portrait(Patrol.Kind.BOX))
 	actor.body.refill_beads()
-	var changes := actor.recharge_motors(true)
+	var changes := actor.recharge_equipment(true)
 	var powered := not changes.is_empty()
 	if tightened: changes.insert(0,"收紧 %d 件" % tightened)
 	_remember_loadout()
@@ -1461,7 +1464,7 @@ func _crossing(door: Node2D, direction: float) -> void:
 
 func _recharge_for_custody() -> void:
 	# Arrival uses the new alert after capture. Earlier top-ups must not prefill it.
-	actor.recharge_motors(false, maxi(50, alert.value))
+	actor.recharge_equipment(false, maxi(50, alert.value))
 
 func finish_iron_grip() -> void:
 	if try_iron_escort(true): return

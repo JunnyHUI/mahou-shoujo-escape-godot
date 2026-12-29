@@ -84,7 +84,8 @@ const BINDINGS := {
 	Kind.UPPER_ROPE:["双肩、大臂、小臂、手腕", "正背两种绑法配成一套，每处耐久独立。\n箱式肩绳固定大臂上侧，日式前缚还固定手肘上方。日式后缚的肩绳固定小臂中间和手腕。三种背缚都可另加掌绳、指绳或胶带。\n站、坐、躺时，日式后缚的手能碰到大臂或小臂中部能碰到的地方。后手观音缚的手与双肩范围相同。这两种绑法下，手都够不到脚。", "两侧肩绳都在时，受固定的部位不能滑脱。只剩一侧时，滑脱伤害减半。" + ROPE_NOTE],
 	Kind.TAPE_SEPARATE:["手掌、手指", "左右手的胶带各有一条耐久，可分别挣脱或割断。", "双手共用一个道具栏，两侧胶带都脱落后恢复两个。"],
 	Kind.TAPE_TOGETHER:["手掌、手指", "双手缠在一起，共用一条耐久。双手无法持物。", "可缠在其他手部拘束具外，位于单手套内。先挣脱或割断这层胶带，才能处理里面的装备。"],
-	Kind.BELL_COLLAR:["颈部", Status.IMPACT[Id.NECK_PRESSURE] + "。行动会响铃，4 级铃声提高一档。", "中警戒起可能出现。双臂自由时可用空手按住铃铛。与铃铛乳环同戴时取较响的一件。无锁可徒手取下，也可切断。"],
+	Kind.BELL_COLLAR:["颈部", Status.IMPACT[Id.NECK_PRESSURE] + "。行动会响铃，4 级铃声提高一档。", "警戒达到 40 后可能配发。启用电击项圈时仅限 40～89。双臂自由时可用空手按住铃铛。与铃铛乳环同戴时取较响的一件。无锁可徒手取下，也可切断。"],
+	Kind.SHOCK_COLLAR:["颈部", Status.IMPACT[Id.NECK_PRESSURE] + "。每隔 12～20 秒随机放电。奔跑和加速跳跃累计移动 3 秒也会放电，停下保留进度。开启「挣扎检测」后，挣扎和滑脱用力共用这段时间。", "在「社区模组」中启用。两种电击可连续触发。一档每次耗电 15，扣 5 点体力，增加摔倒阈值的 10% 和 1 点基础快感。二、三档按 2、3 倍结算。遥控器可关机或升档。关机和断电保留压迫与附魔。无锁可徒手取下，也可切断。"],
 	Kind.COLLAR:["颈部", Status.IMPACT[Id.NECK_PRESSURE] + "。可与呼吸不畅同时生效。", "项圈不能挣扎或滑脱。无锁时可以徒手解开，也可以用切割降低耐久上限。"],
 	Kind.BLINDFOLD:["眼部", "视野受限，无法使用魔力控物。马具口球还会固定眼罩。", "眼罩不能靠挣扎取下。戴着马具口球时，主动滑脱眼罩的效果减半。"],
 	Kind.CLOTH_GAG:["口部", "无法用嘴携带道具。口部和手部施法成功率均 −%d%%。" % Binding.BIT_GAG_PENALTY_PERCENT, "取下白布口塞后，施法成功率恢复。"],
@@ -200,6 +201,8 @@ static func binding_facts(binding: Binding) -> Dictionary:
 		facts["电量上限"] = str(int(binding.motor.capacity))
 	elif binding.kind in Binding.PULL_KINDS or (not binding.is_accessory and binding.family != Binding.Family.CUFF and binding.kind not in [Kind.LATEX_SUIT,Kind.LATEX_SUIT_II]):
 		facts["初始耐久"] = str(int(binding.initial_for(Method.STRUGGLE)))
+	if binding.shock:
+		facts["电量上限"] = str(int(binding.shock.capacity))
 	if binding.has_slip_track:
 		facts["滑脱耐久"] = str(int(binding.initial_for(Method.SLIP)))
 	facts["解除方式"] = "、".join(methods)
@@ -316,7 +319,7 @@ static func _spells(touch: bool) -> Array:
 
 const Id := Status.Id
 const EFFECTS := {
-	Id.NECK_PRESSURE:["体力","皮革项圈或铃铛项圈处于紧勒、贴身状态",Status.IMPACT[Id.NECK_PRESSURE] + "。可与假阳具口球的呼吸不畅同时生效。","切割至松脱，或取下项圈。"],
+	Id.NECK_PRESSURE:["体力","皮革项圈、铃铛项圈或电击项圈处于紧勒、贴身状态",Status.IMPACT[Id.NECK_PRESSURE] + "。可与假阳具口球的呼吸不畅同时生效。","切割至松脱，或取下项圈。"],
 	Id.BREATHLESS:["体力","戴着假阳具口球、布团、口栓内件、Ⅱ型全身拘束衣或尚未松脱的口套",Status.IMPACT[Id.BREATHLESS] + "，多件不叠加。","口套松脱后不再影响呼吸，其他装备需取下。"],
 	Id.GAG:["口部","口部被拘束",Status.IMPACT[Id.GAG] + "。","改用手部或足部栏。"],
 	Id.INTERFERENCE:["施法","口部被拘束","Ⅱ型全身拘束衣封住口部施法。白布口塞干扰口部和手部施法。口衔、X形胶带堵嘴、布团、口栓、口球和开口器只干扰口部施法。","取下口部拘束具后恢复。"],

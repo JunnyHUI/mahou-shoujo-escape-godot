@@ -76,6 +76,7 @@ var _pending_bolt := {}
 var bolt_pending: bool:
 	get: return not _pending_bolt.is_empty()
 const Charm := Body.Binding.Charm
+const ShockCollar := Body.Binding.ShockCollar
 signal collar_ping(origin: Vector2)
 var _monitor_stride := 0.0
 signal manual_unlock
@@ -2194,6 +2195,8 @@ func _physics_process(delta: float) -> void:
 
 # Paused panels tick conditions and casts without polling world controls.
 func advance_condition(delta: float, with_controls := false) -> bool:
+	# The inspector can tick recovery while it owns a pause. The collar uses game time.
+	var run_collar := not menu_paused and not get_tree().paused
 	_advance_cooldowns(delta)
 	var near_water: bool = surface_source != null and surface_source.has_water_nearby() and not in_jump()
 	body.update_wet_ropes(delta, surface_source.water_contact if near_water else Callable())
@@ -2208,7 +2211,6 @@ func advance_condition(delta: float, with_controls := false) -> bool:
 		invisible_cooldown = maxf(0.0, invisible_cooldown - delta)
 		if is_zero_approx(invisible_cooldown):
 			invisible_cooldown = 0.0
-	_advance_collar(delta)
 	_refill_mana(delta)
 	# Count down before motor events so the triggering tick cannot poll held movement.
 	vibration_pause_left = maxf(0.0, vibration_pause_left - delta)
@@ -2250,6 +2252,8 @@ func advance_condition(delta: float, with_controls := false) -> bool:
 				_recover_scooting(delta)
 			elif not escape.target and not restraint_moving:
 				_rest(delta)
+	# Finish the frame's actual movement before an independent shock can interrupt it.
+	_advance_collar(delta, run_collar)
 	# Resolve the shot after steering and any interruption caused by movement.
 	if casting:
 		_advance_cast(delta)
@@ -2286,15 +2290,44 @@ func _collar_notice(slot: StringName, item: Body.Binding, event: StringName) -> 
 		if body.binding_at(slot) != item: body.tighten_collar()
 
 func _monitor_run(distance: float, sprinting: bool, delta: float) -> void:
-	if not sprinting or posture != Posture.STANDING or body.collar_charm != Charm.MOTION: return
+	if not sprinting or posture != Posture.STANDING or distance <= 0.01: return
+	_collar_activity(delta)
+	if body.collar_charm != Charm.MOTION: return
 	_monitor_stride -= stride_fraction(distance, delta)
 	if _monitor_stride <= 0.0:
 		_monitor_stride += 1.0
 		noise_made.emit(NoiseCue.MONITOR, global_position)
 
-func _advance_collar(delta: float) -> void:
+func shock_collar() -> ShockCollar:
 	var neck := body.binding_at(&"neck")
-	if not neck or neck.charm not in [Charm.TRACK,Charm.TIGHTEN]: return
+	return neck.shock if neck else null
+
+func record_escape_effort(seconds: float) -> void:
+	if seconds > 0.0 and Terms.rank("shock_detection"):
+		_collar_activity(seconds)
+
+func _collar_activity(seconds: float) -> void:
+	var collar := shock_collar()
+	if collar: collar.add_activity(seconds, _collar_shock)
+
+func _collar_shock(strength: int) -> void:
+	# Direct loss must not pay the pressure surcharge or stimulate other equipment.
+	stamina -= ShockCollar.STAMINA * strength
+	pleasure.gain(float(strength))
+	if not has_back_support():
+		var limit := fall_limit()
+		if balance.accumulate(fall_baseline(), limit, 1.0, limit * ShockCollar.FALL_RATIO * strength):
+			_interrupt_movement()
+	report_action("电击项圈放电", &"info", body.binding_at(&"neck"))
+	var device_link := get_node_or_null("/root/DeviceLink")
+	if device_link != null:
+		device_link.trigger_shock(strength)
+
+func _advance_collar(delta: float, run_shock := true) -> void:
+	var neck := body.binding_at(&"neck")
+	if not neck: return
+	if run_shock and neck.shock: neck.shock.advance(delta, _collar_shock)
+	if neck.charm not in [Charm.TRACK,Charm.TIGHTEN]: return
 	neck.charm_elapsed += delta
 	while neck.charm_elapsed >= 60.0:
 		neck.charm_elapsed -= 60.0
@@ -2353,7 +2386,7 @@ func try_raise_motors(rng: RandomNumberGenerator) -> bool:
 		raised = true
 	return raised
 
-func recharge_motors(restart := false, target_percent := 100) -> PackedStringArray:
+func recharge_equipment(restart := false, target_percent := 100, motors_only := false) -> PackedStringArray:
 	var charged := false
 	var started := false
 	for motor: Body.Binding.Motor in _active_motors.values():
@@ -2364,10 +2397,24 @@ func recharge_motors(restart := false, target_percent := 100) -> PackedStringArr
 		if restart and motor.switched_off:
 			motor.switch_on()
 			started = true
+	var collar := null if motors_only else shock_collar()
+	var collar_started := false
+	if collar:
+		var target := collar.capacity * target_percent / 100.0
+		if collar.charge < target:
+			collar.charge = target
+			charged = true
+		if restart and collar.switched_off:
+			collar.switched_off = false
+			collar_started = true
 	var changes := PackedStringArray()
 	if charged: changes.append("已充满电" if target_percent == 100 else "电量已补至 %d%%" % target_percent)
 	if started: changes.append("震动已开启")
+	if collar_started: changes.append("电击项圈已开启")
 	return changes
+
+func recharge_motors(restart := false, target_percent := 100) -> PackedStringArray:
+	return recharge_equipment(restart, target_percent, true)
 
 func start_overdrive(seconds := OVERDRIVE_SECONDS) -> void:
 	overdrive_left = maxf(overdrive_left, seconds)
@@ -2467,11 +2514,15 @@ func apply_remote(rare: bool, rng: RandomNumberGenerator) -> bool:
 		report_action("无限火力期间无法遥控", &"blocked", preload("res://items/remote.svg"))
 		return false
 	var targets := _active_motors.keys().filter(func(slot): return _active_motors[slot].charge > 0.0)
-	if targets.is_empty():
-		report_action("震动装备电量耗尽" if has_motors() else "没有可控制的装备", &"blocked", preload("res://items/remote.svg"))
+	var collar := shock_collar()
+	var powered := collar != null and collar.charge > 0.0
+	if targets.is_empty() and not powered:
+		var reason := "震动装备电量耗尽" if has_motors() else "没有可控制的装备"
+		if collar: reason = "装备电量耗尽" if has_motors() else "电击项圈电量耗尽"
+		report_action(reason, &"blocked", preload("res://items/remote.svg"))
 		return false
 	# A single press sends one command. Standby still counts as powered on.
-	var restart := targets.all(func(slot): return _active_motors[slot].switched_off)
+	var restart := (not powered or collar.switched_off) and targets.all(func(slot): return _active_motors[slot].switched_off)
 	var shutdown := not restart and (rare or rng.randi_range(0, 99) < 10)
 	var raised := false
 	for slot: StringName in targets:
@@ -2482,8 +2533,15 @@ func apply_remote(rare: bool, rng: RandomNumberGenerator) -> bool:
 		if motor.clip < 0: motor_channels[slot].stop()
 		raised = raised or motor.drive_tier > before
 	var message := "震动频率已提高" if raised else "已是最高档"
-	if restart: message = "震动已开启"
-	elif shutdown: message = "震动已关闭"
+	var device := "震动"
+	if powered and (restart or not collar.switched_off):
+		device = "电击项圈" if targets.is_empty() else "装备"
+		var before := collar.tier
+		collar.respond_to_remote(shutdown)
+		if collar.tier > before:
+			message = "震动频率和电击强度已提高" if raised else "电击强度已提高"
+	if restart: message = device + "已开启"
+	elif shutdown: message = device + "已关闭"
 	report_action(message, &"info", preload("res://items/remote.svg"))
 	return true
 
@@ -2633,9 +2691,11 @@ func _on_climax(scale: float) -> void:
 
 func _advance_step(delta: float) -> void:
 	var airborne := posture == Posture.STANDING
+	var fast_hop := airborne and _hop_sprinting
 	var cost := step.advance(self, delta)
 	if airborne and not step.active: jump_landing_frame = Engine.get_physics_frames()
 	_settle_step(airborne, cost)
+	if fast_hop: _collar_activity(step.moving_seconds)
 
 func _hop_cost(sprinting: bool) -> float:
 	var surcharge := (HOP_SPRINT_COST - HOP_COST) * sprint_cost_factor() if sprinting else 0.0

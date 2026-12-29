@@ -115,7 +115,10 @@ func check_recapture() -> void:
 				check(gag.dildo_gag and (gag.kind==Kind.HARNESS_GAG or (kind==Kind.BALL_GAG and points<40 and rules.order.is_empty())),"custody: preserve gag variant during upgrade")
 			check(cuffs!=null and body.binding_at(&"ankle")==cuffs and cuffs.has_lock,"custody: no random replacement of leather ankle cuffs")
 			check(wrist!=null and finger!=null and body.binding_at(&"wrist")==wrist and body.binding_at(&"fingers")==finger,"custody: keep hand and finger cuffs under sleeve")
-			check(body.binding_at(&"neck")==neck and neck.charm_elapsed==3.0 and neck.charm==Alert.Binding.Charm.GUARD,"custody: keep collar enchantment")
+			if points >= 90:
+				check(body.binding_at(&"neck").kind==Kind.SHOCK_COLLAR,"custody: replace even enchanted leather at 90")
+			else:
+				check(body.binding_at(&"neck")==neck and neck.charm_elapsed==3.0 and neck.charm==Alert.Binding.Charm.GUARD,"custody: keep collar enchantment")
 			check(bell!=null and body.binding_at(&"nipples")==bell,"custody: preserve bell ring")
 			if points>=70:
 				check(body.binding_at(&"armbinder").kind==(Kind.ARMBINDER if points<90 else Kind.REINFORCED_ARMBINDER),"custody: choose a compatible sleeve")
@@ -162,6 +165,7 @@ func check_recapture() -> void:
 	rope.free()
 
 func _initialize()->void:
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	check_opening()
 	check_recapture()
 	var choice_mark:={"mark":2,"permanent_mark":1}
@@ -203,10 +207,10 @@ func _initialize()->void:
 	check(not Terms.valid({"rest":6}) and not Terms.valid({"unknown":1}),"invalid terms")
 	Terms.install(selected)
 	check(Terms.danger==Terms.points(selected) and Terms.danger>20,"all danger counts")
-	check(Terms.danger==190 and Terms.factor("search")==30,"maximum clauses")
+	check(Terms.danger==191 and Terms.factor("search")==30,"maximum clauses")
 	for pair in [[0,0],[4,0],[5,150],[19,450],[20,600],[25,800],[40,1400],[60,2400],[80,3600],[100,5000],[120,6600]]:
 		check(Terms.bonus(pair[0])==Vector2i(floori(pair[0]/5.0)*300,pair[1]),"danger steps")
-	for raw in [0,3,39,40,41,100,190]:
+	for raw in [0,3,39,40,41,100,191]:
 		check(Terms.effective(raw,true)==raw+40 and Terms.effective(raw,false)==raw,"flat hardcore danger %d"%raw)
 	# Danger bonuses are added to the table's own odds before the roll: the flat hardcore bonus first,
 	# then the common share is held at 2000 while the rare one keeps its 5000 cap.

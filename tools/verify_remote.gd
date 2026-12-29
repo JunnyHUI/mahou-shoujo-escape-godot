@@ -16,6 +16,7 @@ func use_key() -> void:
 	press(KEY_U,false)
 
 func run() -> void:
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	change_scene_to_file(Slots.DEBUG_MAP)
 	await scene_changed
 	await physics_frame
@@ -40,6 +41,14 @@ func run() -> void:
 	var initial=stage.drop_rng.state
 	use_key()
 	check(stage.drop_rng.state==initial and common.ready_at==0,"no active motors")
+	actor.body.equip_binding(&"neck",State.Binding.Kind.SHOCK_COLLAR)
+	var collar = actor.shock_collar()
+	collar.charge = 0.0
+	use_key()
+	check(stage.drop_rng.state==initial and common.ready_at==0,"empty collar spends no roll or cooldown")
+	collar.charge = 135.0
+	collar.activity = 1.25
+	collar.switch_mode(Motor.Mode.LOW)
 	var slot=actor.body.equip_egg(&"anus_inner")
 	var other=actor.body.equip_egg(&"vagina_inner")
 	var a=actor.body.binding_at(slot).motor
@@ -52,6 +61,7 @@ func run() -> void:
 	rng.randi_range(0,99)
 	use_key()
 	check(a.tier==1 and b.tier==2 and stage.drop_rng.state==rng.state,"one roll for all motors at 10")
+	check(collar.strength==2 and collar.charge==135.0 and collar.activity==1.25,"same roll raises collar without a discharge")
 	check(button.disabled and common.cooldown_left(stage.run_seconds)==60 and rare.ready_at==0,"independent cooldown")
 	stage.run_seconds+=59.99
 	use_key()
@@ -72,6 +82,7 @@ func run() -> void:
 		click.pressed=down
 		root.push_input(click,true)
 	check(a.switched_off and b.switched_off and not a.running and a.clip==-1 and stage.drop_rng.state==initial,"button shutdown without roll")
+	check(collar.switched_off and collar.strength==3,"rare remote stops collar and motors together")
 	var charge=a.charge
 	a.advance(300.0,Callable(),Callable())
 	check(charge==a.charge and not a.running,"no further drain or pulses")
@@ -86,6 +97,8 @@ func run() -> void:
 	rare=bag.item_at(right)
 	check(common.cooldown_left(stage.run_seconds)==60 and rare.cooldown_left(stage.run_seconds)==60 and rare.rarity==3,"persist timers and rarity")
 	check(actor.body.binding_at(slot).motor.switched_off and actor.body.binding_at(other).motor.switched_off,"persist shutdown")
+	collar = actor.shock_collar()
+	check(collar.switched_off and collar.activity==1.25 and collar.charge==135.0,"collar restored alongside motors")
 	a=actor.body.binding_at(slot).motor
 	b=actor.body.binding_at(other).motor
 	bag.select(right)
@@ -96,6 +109,7 @@ func run() -> void:
 	initial=stage.drop_rng.state
 	use_key()
 	check(a.running and b.running and a.tier==2 and b.tier==2 and a.charge==charge, "rare remote restarts at previous tier after load")
+	check(not collar.switched_off and collar.strength==3,"rare remote restarts collar at saved strength")
 	check(stage.drop_rng.state==initial and rare.cooldown_left(stage.run_seconds)==60, "restart consumes cooldown without a roll")
 	actor._advance_vibration(0.05)
 	check(a.clip>=0 and a.charge<charge,"restart resumes playback and battery drain")
@@ -104,6 +118,8 @@ func run() -> void:
 	stage.drop_rng.seed=roll_seed(9)
 	use_key()
 	check(a.switched_off and b.switched_off, "common shutdown after restart")
+	check(collar.switched_off,"10 percent shutdown includes collar")
+	actor.body._remove_binding(&"neck")
 	var third=actor.body.equip_egg(&"anus_inner")
 	var c=actor.body.binding_at(third).motor
 	bag.move_pocket_item(right,bag.Slot.size(),1)

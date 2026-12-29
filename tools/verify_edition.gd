@@ -227,9 +227,15 @@ func _check_rope_tools(whitebox: bool, menu) -> void:
 			"set refill follows edition")
 	check(body.remove_upper_rope() == whitebox and (body.upper_rope == null) == whitebox, "remove set follows edition")
 	check(body.equip_upper_rope(1, 2, 4, 1.0, true) == whitebox, "sample fitting follows edition")
+	body.equip_binding(&"neck",body.Binding.Kind.SHOCK_COLLAR,false,true,false,true,1.0,3)
+	var collar = body.binding_at(&"neck").shock
+	var hits := []
+	collar.add_activity(3.0,func(strength): hits.append(strength))
+	check(hits == [3] and collar.charge == 675.0, "collar triggers in both editions")
 	body.free()
 
 func verify() -> void:
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	var edition := OS.get_cmdline_user_args()[0]
 	var whitebox := edition == "whitebox"
 	var mode = load("res://factory/build_mode.gd")
@@ -319,6 +325,9 @@ func verify() -> void:
 	check(sheet.backdrop.visible, "body details")
 	check((sheet.trial != null) == whitebox and (sheet.add_lock != null) == whitebox and (sheet.equip != null) == whitebox, "equipment tools")
 	check((sheet.nipple_rings != null) == whitebox and (sheet.motor_mode != null) == whitebox, "ring controls follow edition")
+	check((sheet.shock_mode != null) == whitebox, "collar intensity control follows edition")
+	for asset in ["items/models/gear/shock_collar.glb", "factory/art/commands/shock_collar.svg"]:
+		check(ResourceLoader.exists("res://" + asset), "collar runtime art in both editions: " + asset)
 	check(sheet.add_egg_buttons.size() == (2 if whitebox else 0), "egg tools follow edition")
 	sheet._select(&"wrist")
 	sheet._close()

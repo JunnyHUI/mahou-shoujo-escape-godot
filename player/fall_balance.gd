@@ -49,7 +49,8 @@ func accumulate(pleasure: float, maximum: float, raw: float, base_gain: float, l
 	idle = 0.0
 	# Apply the leg adjustment before saturation so adding a restraint never reduces the gain.
 	added += base_gain * multiplier(raw * LEG_GAIN_FACTORS[leg], dex)
-	if pleasure + added < maximum:
+	# A second impact still adds load, but cannot replace an active input sequence.
+	if checking() or pleasure + added < maximum:
 		return false
 	cursor = 0
 	# The balance sequence still uses the unadjusted load.

@@ -110,6 +110,7 @@ func check_arm_shortcut():
 	root.push_input(event)
 
 func run():
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	var dims := OS.get_cmdline_user_args()
 	var touch := dims.size()==2
 	if touch:
@@ -205,8 +206,19 @@ func run():
 	var g=a.controls.game
 	check(g!=null,"touch to start")
 	if not g:quit(1);return
+	State.Terms.install({"shock_detection":1})
+	p.body.equip_binding(&"neck",State.Binding.Kind.SHOCK_COLLAR)
+	var collar = p.shock_collar()
+	collar.switch_mode(State.Binding.Motor.Mode.LOW)
+	collar.activity=2.95
+	collar.remaining=20.0
 	var side:int=g.active_side
 	hold_side(side,true,touch,true)
+	# A low-strength round can take over three more seconds before the first zone.
+	await tick(10)
+	check(collar.charge==345.0 and collar.activity<0.25,"live grip struggle triggers the shared three-second clock")
+	p.body._remove_binding(&"neck")
+	State.Terms.install()
 	for i in 270:
 		await physics_frame
 		if a.hp<12:break

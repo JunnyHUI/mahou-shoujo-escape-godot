@@ -1,0 +1,27 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_shock_collar.png" id="1"]
+
+[sub_resource type="AtlasTexture" id="Grade2"]
+atlas = ExtResource("1")
+region = Rect2(28, 2, 714, 301)
+margin = Rect2(271, 423, -52, 2109)
+filter_clip = true
+metadata/pixels_per_unit = 7.0
+
+[sub_resource type="AtlasTexture" id="Grade3"]
+atlas = ExtResource("1")
+region = Rect2(913, 2, 714, 301)
+margin = Rect2(271, 423, -52, 2109)
+filter_clip = true
+metadata/pixels_per_unit = 7.0
+
+[sub_resource type="AtlasTexture" id="Grade4"]
+atlas = ExtResource("1")
+region = Rect2(1800, 2, 714, 301)
+margin = Rect2(271, 423, -52, 2109)
+filter_clip = true
+metadata/pixels_per_unit = 7.0
+
+[resource]
+animations = [{"name": &"collar", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Grade2")}, {"duration": 1.0, "texture": SubResource("Grade3")}, {"duration": 1.0, "texture": SubResource("Grade4")}]}]

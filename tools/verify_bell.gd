@@ -15,7 +15,7 @@ func check_collars(p, panel, cues: Array) -> void:
 	p.recover_stamina(0.1)
 	var normal: float = p.stamina - 5
 	b.equip_binding(&"mouth", Kind.BALL_GAG, true)
-	for kind in [Kind.COLLAR, Kind.BELL_COLLAR]:
+	for kind in [Kind.COLLAR, Kind.SHOCK_COLLAR, Kind.BELL_COLLAR]:
 		for grade in [2,3,4]:
 			b.equip_binding(Neck,kind,false,false,grade==3,grade==4)
 			var neck = b.binding_at(Neck)
@@ -57,9 +57,10 @@ func check_pool() -> void:
 	var rules := Alert.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 318
-	for alert in [0,39,40,69,70,100]:
+	for alert in [0,39,40,69,70,89,90,100]:
 		rules.value = alert
 		var bells := 0
+		var shocks := 0
 		var enchanted := 0
 		for i in 24:
 			var body := Alert.Body.new()
@@ -77,9 +78,11 @@ func check_pool() -> void:
 			check(neck.has_lock == (i%2==0 or alert>=70), "collar lock by source")
 			if neck.charm: enchanted += 1
 			if neck.kind==Kind.BELL_COLLAR: bells+=1
+			if neck.kind==Kind.SHOCK_COLLAR: shocks+=1
 			body.free()
 		check(enchanted>0,"random source rolls charms")
-		check(bells==0 if alert<40 else bells>0 and bells<24,"bell collar threshold "+str(alert))
+		check(bells==0 if alert<40 or alert>=90 else bells>0 and bells<24,"bell collar threshold "+str(alert))
+		check(shocks==24 if alert>=90 else (shocks==0 if alert<40 else shocks>0 and shocks<24),"shock collar threshold "+str(alert))
 
 func check_charms(p, cues: Array) -> void:
 	const C := State.Binding.Charm
@@ -92,7 +95,7 @@ func check_charms(p, cues: Array) -> void:
 		var seen := {}
 		var count := 0
 		for i in 500:
-			b.equip_binding(N,Kind.COLLAR if i%2 else Kind.BELL_COLLAR,false,false,grade==3,grade==4,0.5,-1,false,false,rng)
+			b.equip_binding(N,[Kind.COLLAR,Kind.BELL_COLLAR,Kind.SHOCK_COLLAR][i%3],false,false,grade==3,grade==4,0.5,-1,false,false,rng)
 			var roll = b.binding_at(N).charm
 			if roll: count += 1
 			seen[roll] = true
@@ -154,6 +157,7 @@ func check_charms(p, cues: Array) -> void:
 	check(b.take_off(N) and cues==[Cue.BELL_MEDIUM] and b.collar_charm==C.NONE,"alarm and cleanup")
 
 func run() -> void:
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
 	await scene_changed
 	await physics_frame

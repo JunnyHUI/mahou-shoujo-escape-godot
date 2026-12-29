@@ -165,6 +165,7 @@ func _ready() -> void:
 	rules.value=alert
 	if not viewing:
 		if not Options.k9_enabled: selected.erase(Terms.K9Terms.KEY)
+		if not Options.shock_collar_enabled: selected.erase("shock_detection")
 		rules.prune(selected)
 	page(-1 if viewing and not selected.is_empty() else 0)
 	start.grab_focus()
@@ -236,6 +237,7 @@ func page(index: int) -> void:
 		return
 	var keys := Terms.RULES.keys().filter(func(key): return selected.has(key) if group==-1 else Terms.RULES[key][0]==group)
 	if not Options.k9_enabled and not (viewing and selected.has(Terms.K9Terms.KEY)): keys.erase(Terms.K9Terms.KEY)
+	if not Options.shock_collar_enabled and not (viewing and selected.has("shock_detection")): keys.erase("shock_detection")
 	var stride := clampi(ListHeight/maxi(1,keys.size()),65,104)
 	rows.custom_minimum_size.y = keys.size()*stride
 	list.scroll_vertical = 0
@@ -252,6 +254,7 @@ func _describe_preset(row: Dictionary, data: Dictionary) -> String:
 	for n in range(0,titles.size(),4):
 		lines.append("、".join(titles.slice(n,n+4)))
 	row.names.tooltip_text = "\n".join(lines)
+	if data.selected.has("shock_detection") and not Options.shock_collar_enabled: return "需启用电击项圈"
 	return "需启用 K9" if data.selected.has(Terms.K9Terms.KEY) and not Options.k9_enabled else ""
 
 func _apply_preset(data: Dictionary) -> void:

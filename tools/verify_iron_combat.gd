@@ -559,6 +559,9 @@ func _legacy_transfer(s,p,b) -> void:
 	boss.global_position = edge-inward*15
 	boss.begin_chase(false)
 	patrol.alert.value = 90
+	body.equip_binding(&"neck",body.Binding.Kind.BELL_COLLAR)
+	var old_collar = body.binding_at(&"neck")
+	old_collar.charm = body.Binding.Charm.GUARD
 	p.stamina = 10
 	var offset: Vector2 = p.global_position-boss.global_position
 	check(offset.length()>boss.BOX_REACH and boss.lanes.mouth(p.global_position).is_finite() and boss.has_line_to(p.global_position),"target inside spur beyond normal pickup range")
@@ -571,11 +574,17 @@ func _legacy_transfer(s,p,b) -> void:
 	patrol._physics_process(1.0/60)
 	check(not patrol._dispatch and patrol._summon_left==0 and patrol._carrier==boss,"no box dispatched after hammer")
 	check(patrol.is_towing() and body.wearing_stocks and not body.sealed_suit,"pickup keeps stocks")
+	check(body.binding_at(&"neck")==old_collar,"escort waits for arrival before replacing the collar")
 	patrol._route.assign([{"at":boss.global_position}])
 	patrol._advance_escort(0.0)
 	check(patrol._stage==patrol.Transfer.FITTING and body.sealed_suit and not body.wearing_stocks,"arrival replaces stocks")
 	check(body.upper_back_method==body.Upper.Back.STRAIGHT and body.binding_at(&"shoulder_left")==shoulder,"convert only incompatible rear rope")
 	check(Slots._can_restore(current_scene.RunState.capture(current_scene)),"save after boss defeat")
+	check(patrol.alert.value==100 and &"neck" in patrol._fitting_slots,"iron escort raises alert to 100 before fitting")
+	while &"neck" in patrol._fitting_slots: patrol._advance_fitting()
+	var fitted = body.binding_at(&"neck")
+	check(body.sealed_suit and fitted.shock and fitted.level==4 and fitted.has_lock and fitted.shock.strength==3,"iron custody replaces enchanted collar under the suit")
+	check(Slots._can_restore(current_scene.RunState.capture(current_scene)),"save fitted shock collar during escort")
 
 # Optional controlled opening exchange. Stop on capture, fall, exhaustion or timeout.
 func _spar(p,b,e) -> void:
@@ -634,6 +643,7 @@ func _spar(p,b,e) -> void:
 			print("DUEL ",stat," wave ",skill," dmg ",damages," frames ",times," hit ",hits)
 
 func run() -> void:
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	Progress.storage_path = "user://iron-"+str(Time.get_ticks_usec())+".cfg"
 	var s = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 	var p = s.get_node("Player")

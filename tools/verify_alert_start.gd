@@ -32,13 +32,14 @@ func check_presets(terms) -> void:
 	click(terms.tabs[0])
 	terms.toggle("weak",2)
 	terms.toggle("no_cargo",1)
+	terms.toggle("shock_detection",1)
 	click(terms.preset_button)
 	await process_frame
 	click(terms.preset_rows[2].save)
 	check(terms.preset_rows[2].save.disabled and terms.pack.disabled,"profile includes no-cargo restriction")
 	click(terms.preset_rows[0].save)
 	click(terms.preset_rows[0].apply)
-	check(terms.edit_slot==-1 and terms.hardcore and terms.selected.size()==2,"cancel overwrite keeps draft")
+	check(terms.edit_slot==-1 and terms.hardcore and terms.selected.size()==3,"cancel overwrite keeps draft")
 	var row: Dictionary = terms.preset_rows[1]
 	tap(row.rename)
 	check(row.field.has_focus(),"rename focuses text field")
@@ -54,7 +55,7 @@ func check_presets(terms) -> void:
 	click(terms.preset_button)
 	await process_frame
 	click(terms.preset_rows[2].apply)
-	check(terms.hardcore and terms.alert==80 and terms.selected=={"weak":2,"no_cargo":1} and terms.group==-1 and terms.pack.disabled,"apply restores alert, hardcore, clauses and preview")
+	check(terms.hardcore and terms.alert==80 and terms.selected=={"weak":2,"no_cargo":1,"shock_detection":1} and terms.group==-1 and terms.pack.disabled,"apply restores alert, hardcore, clauses and preview")
 	terms.toggle("weak",3)
 	click(terms.preset_button)
 	await process_frame
@@ -91,6 +92,7 @@ func stock() -> Array:
 	return result
 
 func run() -> void:
+	preload("res://factory/display_options.gd").shock_collar_enabled = true
 	var prefix := "user://alert_start_%d_" % OS.get_process_id()
 	Progress.storage_path = prefix+"progress.cfg"
 	Build.storage_path = prefix+"talents.cfg"
@@ -149,6 +151,14 @@ func run() -> void:
 	await check_presets(terms)
 	terms.set_alert(10)
 	terms.page(7)
+	await process_frame
+	terms.list.ensure_control_visible(terms.options.shock_detection.panel)
+	await process_frame
+	click(terms.options.shock_detection.more)
+	check(terms.selected=={"shock_detection":1} and terms.options.repeat.more.disabled,"detection is a standalone custody option")
+	click(terms.options.shock_detection.less)
+	terms.list.scroll_vertical=0
+	await process_frame
 	click(terms.options.mask.more)
 	click(terms.options.harness.more)
 	click(terms.options.sleeve.more)
@@ -184,10 +194,11 @@ func run() -> void:
 	terms.toggle("weak_start",2)
 	terms.toggle("empty_mana",1)
 	terms.toggle("no_cargo",1)
+	terms.toggle("shock_detection",1)
 	terms.page(-2)
 	var expected:=equipment(terms.preview_area.model)
 	var total := Terms.points(terms.selected)
-	check(terms.selected.size()==49 and total>20,"all rules selected")
+	check(terms.selected.size()==50 and total>20,"all rules selected")
 	check(terms.summary.gains[1].text=="+%.1f%%"%(Terms.bonus(total+Terms.alert_points(80)).y*.01),"preview uses full danger")
 	click(terms.start)
 	await scene_changed
@@ -230,7 +241,7 @@ func run() -> void:
 	await scene_changed
 	await physics_frame
 	check(not has_meta(&"load_error") and current_scene.initial_alert==80 and current_scene.get_node("PatrolEncounter").alert.value==85,"independent live alert")
-	check(current_scene.Terms.rank("tough")==1 and Terms.danger==total and Terms.active.size()==49,"terms retained on restore")
+	check(current_scene.Terms.rank("tough")==1 and Terms.rank("shock_detection")==1 and Terms.danger==total and Terms.active.size()==50,"terms retained on restore")
 	check(current_scene.traps.rearm.get(reset_cell,0)>81 and current_scene.traps.spent.has(reset_cell),"plate timer restored")
 	check(before==stock(),"same box contents on load")
 	await test_abandon_and_hardcore()
@@ -272,7 +283,7 @@ func test_abandon_and_hardcore() -> void:
 	click(title.alert_button)
 	check(title.hardcore.visible and slider.is_visible_in_tree(),"title: open alert controls")
 	var toggle: CheckButton = title.hardcore
-	check(slider.value==80 and not toggle.disabled and not toggle.button_pressed and title.draft.size()==49,"previous departure restored after loading and abandoning")
+	check(slider.value==80 and not toggle.disabled and not toggle.button_pressed and title.draft.size()==50 and title.draft.get("shock_detection")==1,"previous departure restored after loading and abandoning")
 	check(title.presets.entries.slot3.selected.weak==2,"auto save keeps manual presets")
 	slider.value = 40
 	click(toggle)
@@ -296,7 +307,7 @@ func test_abandon_and_hardcore() -> void:
 	check(terms.alert==slider.value,"terms inherit alert")
 	check(terms.hardcore and terms.selected.has("capacity") and terms.selected.get("sleeve")==2,"restored rules follow edited title alert")
 	click(terms.clear)
-	check(terms.selected.is_empty() and Presets.new().entries.last.selected.size()==49,"clearing draft does not overwrite previous launch")
+	check(terms.selected.is_empty() and Presets.new().entries.last.selected.size()==50,"clearing draft does not overwrite previous launch")
 	terms.toggle("elite",1)
 	terms.set_alert(30)
 	check(not terms.hardcore and terms.selected.is_empty(),"lower alert removes elite repair and hardcore")

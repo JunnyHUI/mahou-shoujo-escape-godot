@@ -4,7 +4,7 @@ const Terms := preload("res://factory/terms.gd")
 
 const SensitiveEquipment := preload("res://player/sensitive_equipment.gd")
 const Upper := preload("res://player/upper_rope_set.gd")
-enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND, JACKET, JACKET_BAND, BELL_COLLAR, ANAL_HOOK, PRAYER_ARMBINDER, ANKLE_STOCKS, PRAYER_BAG, K9_FRONT, K9_HIND, K9_TAIL }
+enum Kind { BELT, FINE_BELT, BALL_GAG, BLINDFOLD, CROTCH_BELT, HANDCUFFS, HARNESS_GAG, COLLAR, LEATHER_ANKLE_CUFFS, TOE_CUFFS, HIGH_HEELS, ARMBINDER, SHOULDER_STRAP, REINFORCED_ARMBINDER, REINFORCEMENT_BELT, LATEX_SUIT, BIT_GAG, VIBRATION_RING, ROPE, FINE_ROPE, VIBRATION_EGG, FINGER_CUFFS, SHORT_ANKLE_SHACKLES, ANKLE_SHACKLES, UPPER_ROPE, TENSION_RING, TAPE_SEPARATE, TAPE_TOGETHER, CROTCH_ROPE, GARTER, CLOTH_GAG, CHASTITY_BELT, WAND, BEADS, X_GAG, OPENER, MUZZLE, CLOTH_WAD, MOUTH_PLUG, PLUG_CORE, BELL_RING, LATEX_SUIT_II, INSERT_WAND, JACKET, JACKET_BAND, BELL_COLLAR, ANAL_HOOK, PRAYER_ARMBINDER, ANKLE_STOCKS, PRAYER_BAG, K9_FRONT, K9_HIND, K9_TAIL, SHOCK_COLLAR }
 const K9Plus = preload("res://mods/k9/plus.gd")
 const K9Catalog = preload("res://mods/k9/catalog.gd")
 const K9_IDS := {Kind.K9_FRONT: K9Catalog.FRONT, Kind.K9_HIND: K9Catalog.HIND, Kind.K9_TAIL: K9Catalog.TAIL}
@@ -81,7 +81,7 @@ const CUFFS_BY_SLOT := {
 }
 const BELT_GRADES := ["普通", "高级", "强化"]
 const BELT_NAMES := {Kind.BELT: "拘束皮带", Kind.FINE_BELT: "细拘束皮带"}
-const ACCESSORY_NAMES := {Kind.CROTCH_BELT: "股间皮带", Kind.COLLAR: "皮革项圈", Kind.BELL_COLLAR: "铃铛项圈"}
+const ACCESSORY_NAMES := {Kind.CROTCH_BELT: "股间皮带", Kind.COLLAR: "皮革项圈", Kind.BELL_COLLAR: "铃铛项圈", Kind.SHOCK_COLLAR: "电击项圈"}
 const ROPE_NAMES := {Kind.ROPE: "拘束绳", Kind.FINE_ROPE: "细拘束绳", Kind.UPPER_ROPE: "上身绳缚", Kind.CROTCH_ROPE: "股绳"}
 const CROTCH_KINDS := [Kind.CROTCH_BELT, Kind.CROTCH_ROPE]
 const ChastityGear := preload("res://items/chastity_belt.tres")
@@ -89,6 +89,7 @@ const CHASTITY := &"chastity_front"
 const CHASTITY_BACK := &"chastity_back"
 const CrotchGear := preload("res://items/crotch_belt.tres")
 const Motor := preload("res://player/vibration/motor.gd")
+const ShockCollar := preload("res://player/shock_collar.gd")
 const BEADS := &"anus_inner"
 const PULL_KINDS := [Kind.BEADS, Kind.ANAL_HOOK]
 const BEAD_SIZES := {
@@ -107,6 +108,7 @@ const EGG_SITES := {&"anus_inner":"后庭内", &"vagina_inner":"小穴内"}
 var egg_site := &""
 const RING_RELEASE_GAIN := {Kind.TENSION_RING: 2.0, Kind.BELL_RING: 2.0, Kind.VIBRATION_RING: Motor.RELEASE_GAIN}
 var motor: Motor
+var shock: ShockCollar
 const ACCESSORIES:= RINGS + [Kind.VIBRATION_EGG, Kind.K9_TAIL, Kind.GARTER, Kind.WAND, Kind.INSERT_WAND] + PULL_KINDS
 var is_accessory: bool:
 	get: return kind in ACCESSORIES
@@ -162,6 +164,7 @@ const TYPES := {
 	Kind.TOE_CUFFS: {"name": "趾铐", "family": Family.CUFF, "level": 0, "maximum": METAL_CUFF_DURABILITY},
 	Kind.HARNESS_GAG: {"name": "马具口球", "dildo_name": "马具假阳具口球", "level": 3, "maximum": 60.0},
 	Kind.BELL_COLLAR: {"name": BELT_GRADES[0] + ACCESSORY_NAMES[Kind.BELL_COLLAR], "family": Family.COLLAR, "level": 2, "maximum": 60.0},
+	Kind.SHOCK_COLLAR: {"name": BELT_GRADES[0] + ACCESSORY_NAMES[Kind.SHOCK_COLLAR], "family": Family.COLLAR, "level": 2, "maximum": 60.0},
 	Kind.COLLAR: {"name": BELT_GRADES[0] + ACCESSORY_NAMES[Kind.COLLAR], "family": Family.COLLAR, "level": 2, "maximum": 60.0},
 	Kind.LEATHER_ANKLE_CUFFS: {"name": "皮革踝铐", "family": Family.LEATHER, "level": 2, "maximum": 90.0},
 }
@@ -190,6 +193,13 @@ static func charm_limit(grade: int) -> int:
 func roll_charm(rng: RandomNumberGenerator) -> void:
 	if rng.randi_range(0,99) < CHARM_CHANCE.get(level,0):
 		charm = rng.randi_range(1,charm_limit(level)) as Charm
+
+func set_belt_grade(black: bool, blue: bool) -> void:
+	advanced = black
+	navy = blue
+	if charm > charm_limit(level):
+		charm = Charm.NONE
+		charm_elapsed = 0.0
 
 const COLLAR_STAMINA_FACTORS := [1.25, 1.10, 1.0, 1.0]
 const STRUGGLE_SCALE := 2.0
@@ -221,9 +231,13 @@ var is_sleeve: bool:
 	get: return kind in SLEEVES
 var reinforcements: Array = []
 var navy := false:
-	set(value): navy = value and supports_advanced_belt(kind)
+	set(value):
+		navy = value and supports_advanced_belt(kind)
+		if shock: shock.set_level(level)
 var advanced := false:
-	set(value): advanced = value and supports_advanced_belt(kind)
+	set(value):
+		advanced = value and supports_advanced_belt(kind)
+		if shock: shock.set_level(level)
 var dildo_gag := false
 # Reconstructed from the independently saved core when the equipment set is refreshed.
 var plug_open := false
@@ -412,6 +426,7 @@ func _init(type: Kind, practice_level:= 0, advanced_belt:= false, spec := "") ->
 		gear = TYPES[kind].gear.duplicate()
 	_practice_level = 0 if is_tape or is_shackle or kind in JACKET_PARTS or kind in [Kind.LATEX_SUIT, Kind.LATEX_SUIT_II, Kind.INSERT_WAND] else clampi(practice_level, 0, MAX_LEVEL)
 	if kind in [Kind.VIBRATION_RING, Kind.VIBRATION_EGG, Kind.K9_TAIL, Kind.WAND, Kind.INSERT_WAND]: motor = Motor.new(level, kind in [Kind.WAND, Kind.INSERT_WAND])
+	if kind == Kind.SHOCK_COLLAR: shock = ShockCollar.new(level)
 	max_durability = initial_for(Method.STRUGGLE)
 	durability = max_durability
 	slip_max_durability = original_durability if has_slip_track else 0.0
@@ -431,7 +446,7 @@ static func is_ordinary(type: Kind) -> bool:
 	return BELT_NAMES.has(type) or (type in [Kind.ROPE, Kind.FINE_ROPE])
 
 static func supports_advanced_belt(type: Kind) -> bool:
-	return is_ordinary(type) or type in CROTCH_KINDS or type in [Kind.CHASTITY_BELT, Kind.COLLAR, Kind.BELL_COLLAR, Kind.LEATHER_ANKLE_CUFFS]
+	return is_ordinary(type) or type in CROTCH_KINDS or type in [Kind.CHASTITY_BELT, Kind.COLLAR, Kind.BELL_COLLAR, Kind.SHOCK_COLLAR, Kind.LEATHER_ANKLE_CUFFS]
 
 static func is_chest_rope_at(slot: StringName, type: int) -> bool:
 	return type == Kind.ROPE and slot in CHEST_SLOTS

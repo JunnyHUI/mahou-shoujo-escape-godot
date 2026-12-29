@@ -266,7 +266,7 @@ func _step(delta: float) -> void:
 		# Both baseline checks share the saved contact flag and run once per visit.
 		charged = true
 		var tightened := actor.body.retighten_tension()
-		var changes := actor.recharge_motors(true)
+		var changes := actor.recharge_equipment(true)
 		var powered := not changes.is_empty()
 		if tightened:
 			changes.insert(0,tr("收紧 %d 件装备") % tightened)
