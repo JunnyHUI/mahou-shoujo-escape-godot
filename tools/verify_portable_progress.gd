@@ -1,0 +1,117 @@
+extends SceneTree
+
+const Progress := preload("res://factory/portable_progress/progress.gd")
+var failures := 0
+var checks := 0
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		printerr("FAILED ", label)
+
+func _initialize() -> void:
+	var home := "user://progress-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	if DirAccess.dir_exists_absolute(home):
+		quit(1)
+		return
+	var p := Progress.new(home)
+	var path := home.path_join("g2_escape_progress.cfg")
+	var other := home.path_join("display.cfg")
+	var slot := home.path_join("g2_run_24.sav")
+	var talents := home.path_join("g2_talents.cfg")
+	var preset := home.path_join("g2_talents_preset.cfg")
+	var document := home.path_join("progress.json")
+	var a := "[escape]\ncredit=17800\n".to_utf8_buffer()
+	var b := "[escape]\ncredit=24000\n".to_utf8_buffer()
+	var skills := "[build]\npoints=Vector3i(4, 3, 5)\nexchanged=1\nextra_slots=1\nextra_spell_slots=2\nspells=Array[String]([])\n".to_utf8_buffer()
+	var empty := PackedByteArray()
+	check(p.startup_error() == "" and not p.summary().exists, "fresh home")
+	check(p.backup(2) != "" and p.restore(2) != "" and p.undo() != "", "empty actions")
+	check(p.backup(-1) != "" and p.restore(5) != "" and p.erase(0) != "", "range")
+	check(p._write_bytes(other, b) and p._write_bytes(path, a) and p._write_bytes(talents, skills), "fixtures")
+	check(p._write_bytes(home.path_join("g2_talents_slots.cfg"), empty), "empty preset")
+	check(p._write_bytes(preset, skills), "preset")
+	check(p.summary().points == "天赋 30 点 · 剩余 13 点" and p.summary().detail.ends_with("含预设档"), "summary")
+	for i in range(1, 5):
+		var err := p.backup(i, "测试%d" % i)
+		check(err == "" and p.summary(i).name == "测试%d" % i and p.summary(i).points == p.summary().points, "backup %d %s" % [i, err])
+	check(p.can_undo() and p.undo() == "" and not p.summary(4).exists, "undo write")
+	check(p.erase(2) == "" and not p.summary(2).exists and p.can_undo(), "erase")
+	check(p.undo() == "" and p.summary(2).name == "测试2", "undo erase")
+	var out := p.export_file(document)
+	check(out == "", "export " + out)
+	var original := FileAccess.get_file_as_string(document)
+	var doc = JSON.parse_string(original)
+	if not doc is Dictionary:
+		printerr("Invalid exported JSON")
+		quit(1)
+		return
+	check(not doc.manifest.files.has("display.cfg"), "exclude unrelated files")
+	p._write_bytes(path, b)
+	p._drop(preset)
+	check(p.backup(1) == "" and p.summary(1).name == "测试1", "preserve label")
+	check(p.restore(2) == "" and p._read_bytes(path) == a and p._read_bytes(preset) == skills, "restore primary and preset")
+	check(p.undo() == "" and p._read_bytes(path) == b and not FileAccess.file_exists(preset), "undo restore exact set")
+	var err := p.import_file(document)
+	check(err == "" and p._read_bytes(path) == a and p._read_bytes(preset) == skills, "import " + err)
+	check(p.undo() == "" and p._read_bytes(path) == b and not FileAccess.file_exists(preset), "undo import")
+	for invalid in [original.replace("escape_progress.cfg", "../display.cfg"), original.replace("0.04", "0.05"), original.left(-7), original + "{}", original.replace(FileAccess.get_sha256(talents), "c".repeat(64))]:
+		p._write_bytes(document, invalid.to_utf8_buffer())
+		check(p.import_file(document) != "" and p._read_bytes(path) == b, "malformed archive")
+	check(p._read_bytes(other) == b, "unrelated unchanged")
+	p._write_bytes(path, '[escape]\ncredit=10\nother=Object(Node,"name":"bad")'.to_utf8_buffer())
+	check(p.backup(2) != "" and p.summary(2).name == "测试2", "no constructors")
+	p._write_bytes(path, a)
+	p._write_bytes(slot, a)
+	check(p.backup(1) != "", "reject corrupt run")
+	var body := var_to_bytes({"debug": false, "id": "0".repeat(32)})
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(body)
+	var packed := "MGSV".to_ascii_buffer() + PackedByteArray([2,0,0,0]) + context.finish() + body
+	p._write_bytes(slot, packed)
+	p._write_bytes(slot + ".bak", packed)
+	check(p.backup(4) == "" and p.summary(4).detail.begins_with("局内存档 1 个"), "run 24 and fallback")
+	check(p.restore(1) == "" and not FileAccess.file_exists(slot) and not FileAccess.file_exists(slot + ".bak"), "remove stale run")
+	p._write_bytes(path, a)
+	check(not p.can_undo(), "reject stale undo")
+	p._write_bytes(path, b)
+	check(p._write_bytes(p._marker(), PackedByteArray([1])), "simulate interruption")
+	var recovered := Progress.new(home)
+	check(recovered.startup_error() == "" and p._read_bytes(path) == a and p._read_bytes(slot + ".bak") == packed, "startup rollback")
+	check(not recovered.can_undo(), "rollback clears undo")
+	p._write_bytes(p._file(p._directory(4), "run_24.sav"), a)
+	check(p.restore(4) != "" and p._read_bytes(slot) == packed, "reject damaged snapshot")
+	check(p._write_bytes(p._marker(), PackedByteArray([1])) and not Progress.new(home).startup_error().is_empty(), "lost journal blocks launch")
+	var legacy_home := home.path_join("legacy")
+	DirAccess.make_dir_recursive_absolute(legacy_home)
+	var legacy := legacy_home.path_join("v0.03_")
+	p._write_bytes(legacy + "talents.cfg", skills)
+	var q := Progress.new(legacy_home)
+	check(q.summary().points == "天赋 30 点 · 剩余 13 点", "legacy starter allowance")
+	p._write_bytes(legacy + "escape_progress.cfg", a)
+	p._write_bytes(legacy + "escape_progress_preset.cfg", b)
+	p._write_bytes(legacy + "talents_preset.cfg", skills)
+	var terms := ConfigFile.new()
+	terms.set_value("opening", "last", {"selected": {}, "hardcore": false, "alert": 20})
+	var presets := ConfigFile.new()
+	presets.set_value("talents", "slot1", {"points": Vector3i(4, 3, 5), "name": "玩家(甲)"})
+	for profile in ["", "_preset"]:
+		terms.save(legacy + "talents%s_terms.cfg" % profile)
+		presets.save(legacy + "talents%s_slots.cfg" % profile)
+	for i in range(1, 25):
+		q._write_bytes(legacy + "run_%d.sav" % i, packed)
+		q._write_bytes(legacy + "run_%d.sav.bak" % i, packed)
+	check(q.summary().detail == "局内存档 24 个 · 含预设档", "all run slots")
+	check(q.backup(2, "满档") == "" and q.export_file(document) == "", "all 56 files")
+	var dest := Progress.new(home.path_join("fresh"))
+	var migrated := dest.import_file(document)
+	check(migrated == "" and dest.summary().points == q.summary().points, "import into another profile " + migrated)
+	for key in q._keys:
+		check(q._read_bytes(legacy + key) == dest._read_bytes(dest._file(dest._home, key)), "byte roundtrip " + key)
+	check(dest.undo() == "" and not dest.summary().exists, "undo first import into empty profile")
+	p._write_bytes(legacy + "escape_progress.cfg", "[escape]\ncredit=300\ntapes={\"id\": -1}\n".to_utf8_buffer())
+	check(q.backup(1) != "", "invalid profile fields")
+	print("ML_PROGRESS checks: %d, failures: %d" % [checks, failures])
+	quit(1 if failures else 0)

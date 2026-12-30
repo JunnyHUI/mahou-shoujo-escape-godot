@@ -266,6 +266,8 @@ func _ready() -> void:
 	Finish.reveal($Menu)
 	if get_tree().has_meta(&"load_error"):
 		_open_saves()
+	if (OS.has_feature("android") or OS.has_feature("progress_test")) and not OS.has_feature("moonlight_integrated"):
+		preload("res://factory/portable_progress/entry.gd").mount(self)
 
 var profile_level: int
 
