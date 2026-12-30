@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([string]$Godot = $env:GODOT_EXE, [string]$Sdk = $env:ANDROID_HOME, [string]$Jdk = $env:JAVA_HOME)
+param([string]$Godot = $env:GODOT_EXE, [string]$Sdk = $env:ANDROID_HOME, [string]$Jdk = $env:JAVA_HOME, [switch]$ProgressBridge)
 $ErrorActionPreference = 'Stop'
 if (!$Godot) { $Godot = "$HOME\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe" }
 $Godot = (Resolve-Path -LiteralPath $Godot).Path
@@ -27,7 +27,14 @@ function Invoke-AndroidStep([string]$Label,[string]$Command,[string[]]$Arguments
 try {
     Invoke-AndroidStep 'import' $Godot @('--headless','--path',$PSScriptRoot,'--import')
     Invoke-AndroidStep 'export' $Godot @('--headless','--path',$PSScriptRoot,'--export-release','Android',"$temp\unsigned.apk")
-    Invoke-AndroidStep 'align' "$tools\zipalign.exe" @('-P','16','4',"$temp\unsigned.apk","$temp\aligned.apk")
+    $exported = "$temp\unsigned.apk"
+    if ($ProgressBridge) {
+        $helper = Join-Path $PSScriptRoot 'tools\android_progress\package_progress.py'
+        $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+        Invoke-AndroidStep 'progress' $python @('-I',$helper,'--sdk',$Sdk,'--jdk',$Jdk,'--tools',$tools,'--source',$exported,'--output',"$temp\progress.apk")
+        $exported = "$temp\progress.apk"
+    }
+    Invoke-AndroidStep 'align' "$tools\zipalign.exe" @('-P','16','4',$exported,"$temp\aligned.apk")
     # Keep the signing identity outside the project, protected by the current Windows account.
     if (!(Test-Path -LiteralPath $passFile) -and !(Test-Path -LiteralPath $store)) {
         $secret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
